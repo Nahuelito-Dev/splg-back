@@ -58,6 +58,10 @@ export const TABLAS_EXCLUIDAS: ReadonlySet<string> = new Set([
   // Lectura por persona de las conversaciones (mensajería, §6.4): cambia con
   // cada lectura, igual que la lectura de los avisos.
   'conversation_read_state',
+  // Sesión de un usuario en un dispositivo: una escritura por ingreso y por
+  // latido de uso (`last_seen_at`). El hecho que importa ya queda asentado en
+  // la auditoría de sesión, con `Ingreso` y `Salida` (`SesionAuditService`).
+  'user_session',
 ]);
 
 /**

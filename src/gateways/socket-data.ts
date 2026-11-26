@@ -47,3 +47,20 @@ export function tokenDelHandshake(client: SocketDeSplg): string | null {
   const [, token] = client.handshake.headers.authorization?.split(' ') ?? [];
   return token || null;
 }
+
+/** Aviso antes de cortar un handshake rechazado: por qué no entró. */
+export const EVENTO_ACCESO_RECHAZADO = 'server:auth-rejected';
+
+/**
+ * Le dice al cliente por qué se le corta la conexión, con el mismo `code` que
+ * el 401 de la API (`TOKEN_EXPIRED`, `ACCOUNT_BLOCKED`,
+ * `INVALID_CLIENT_SOURCE_ROLE`…). Cortar la conexión sigue siendo cosa del
+ * gateway.
+ */
+export function avisarRechazo(
+  client: SocketDeSplg,
+  code: string,
+  message: string,
+): void {
+  client.emit(EVENTO_ACCESO_RECHAZADO, { code, message });
+}

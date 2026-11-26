@@ -188,6 +188,13 @@ const PLATAFORMA = [
   'POST /v2/platform/ticket-templates',
   'PATCH /v2/platform/ticket-templates/:id',
   'DELETE /v2/platform/ticket-templates/:id',
+  // La sesión de la cuenta (v3): es del usuario, no de una empresa. Con
+  // `@SinDistribuidora()` no mira `X-Support-Session` ni `X-Distributor`, así
+  // que el super admin entra, consulta su cuenta y sale aunque tenga una sesión
+  // de soporte activa o vencida (salir no es una escritura de soporte).
+  'GET /v3/auth/me',
+  'POST /v3/auth/session',
+  'POST /v3/auth/logout',
 ];
 
 const AMBOS = [

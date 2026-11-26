@@ -391,6 +391,8 @@ export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
   noDriverExpiryMinutes: 'Minutos sin chofer antes de cancelar el pedido',
   noticeId: 'Aviso',
   notificationToken: 'Token de notificaciones',
+  deviceId: 'Identificador del dispositivo',
+  revokeAll: 'Salir de todos los dispositivos',
   notification_token: 'Token de notificaciones',
   occurredAt: 'Fecha del hecho',
   odometerCorrection: 'Corrección del odómetro',

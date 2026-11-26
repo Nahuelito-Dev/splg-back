@@ -10,6 +10,8 @@ import { PermissionGuard } from '../admin/guards/permission.guard';
 import { StaffPermissionsService } from '../admin/staff-permissions.service';
 import { AuthService } from '../auth/auth.service';
 import { AuthGuard } from '../auth/guards/jwt-auth.guard';
+import { IdentidadDeSesionService } from '../auth/identidad/identidad-de-sesion.service';
+import { identidadPorCorreo } from '../auth/testing/identidad-por-correo';
 import { RoleType } from '../common/constants/role-type.enum';
 import { soporteTerminado } from '../common/errors/soporte';
 import { GlobalExceptionFilter } from '../common/filters/global-exception.filter';
@@ -127,6 +129,15 @@ async function levantar(
               : Promise.reject(new Error('no existe'));
           }),
         },
+      },
+      {
+        provide: IdentidadDeSesionService,
+        useValue: identidadPorCorreo((email) => {
+          const cuenta = CUENTAS[email];
+          return cuenta
+            ? Promise.resolve(cuenta)
+            : Promise.reject(new Error('no existe'));
+        }),
       },
       {
         provide: DistributorService,
@@ -513,7 +524,7 @@ describe('POST /api/graphql: informes de ventas (matriz)', () => {
       const res = await consultar(app, SOLO_RESUMEN);
       expect(primerError(res)).toEqual([
         401,
-        'UNAUTHORIZED',
+        'MISSING_CLIENT_SOURCE',
         'Falta el encabezado X-Client-Source o no es válido',
       ]);
       expect(reports.getSalesSummary).not.toHaveBeenCalled();
@@ -525,7 +536,7 @@ describe('POST /api/graphql: informes de ventas (matriz)', () => {
       });
       expect(primerError(res)).toEqual([
         401,
-        'UNAUTHORIZED',
+        'MISSING_TOKEN',
         'Falta el token de acceso',
       ]);
     });

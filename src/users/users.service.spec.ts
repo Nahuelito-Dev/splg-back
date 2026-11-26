@@ -5,7 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
+import { auditContext } from '../audit/data/audit-context';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { UsersService } from './users.service';
 import { User } from './entities/user.entity';
@@ -936,6 +937,115 @@ describe('UsersService', () => {
         User,
         { userId: 'u1' },
         { blocked: true },
+      );
+    });
+  });
+  describe('identidad de la sesión', () => {
+    let actualizar: jest.Mock;
+
+    beforeEach(() => {
+      actualizar = jest.fn().mockResolvedValue({ affected: 1 });
+      Object.assign(manager, { update: actualizar });
+      Object.assign(users, { update: jest.fn() });
+    });
+
+    it('findParaSesion por uid: filtra por firebaseUid con las relaciones del perfil completo', async () => {
+      users.findOne.mockResolvedValue({ userId: 'u-1' });
+
+      await service.findParaSesion({ firebaseUid: 'uid-1' }, 'completo');
+
+      expect(users.findOne).toHaveBeenCalledWith({
+        where: { firebaseUid: 'uid-1' },
+        relations: [
+          'role',
+          'customer',
+          'customer.declaredCylinderType',
+          'delivery',
+          'cars',
+          'addresses',
+          'admins',
+        ],
+      });
+    });
+
+    it('findParaSesion por correo, perfil liviano: sólo rol, admins y delivery', async () => {
+      users.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.findParaSesion({ email: 'Ana@SPLG.com' }, 'liviano'),
+      ).resolves.toBeNull();
+
+      const [consulta] = users.findOne.mock.calls[0] as [
+        { where: Record<string, unknown>; relations: string[] },
+      ];
+      expect(Object.keys(consulta.where)).toEqual(['email']);
+      expect(consulta.relations).toEqual(['role', 'admins', 'delivery']);
+    });
+
+    it('vincularFirebaseUid: sólo actualiza la fila que todavía no tiene uid', async () => {
+      await expect(service.vincularFirebaseUid('u-1', 'uid-1')).resolves.toBe(
+        true,
+      );
+
+      const [, donde, cambios] = actualizar.mock.calls[0] as [
+        unknown,
+        { userId: string; firebaseUid: unknown },
+        unknown,
+      ];
+      expect(donde.userId).toBe('u-1');
+      // La condición `firebase_uid IS NULL` viaja en el mismo UPDATE.
+      expect(donde.firebaseUid).toEqual(IsNull());
+      expect(cambios).toEqual({ firebaseUid: 'uid-1' });
+    });
+
+    it('vincularFirebaseUid: si la fila ya tenía uid no cambia nada y devuelve false', async () => {
+      actualizar.mockResolvedValue({ affected: 0 });
+
+      await expect(service.vincularFirebaseUid('u-1', 'uid-2')).resolves.toBe(
+        false,
+      );
+    });
+
+    it('vincularFirebaseUid: un uid que ya es de otra cuenta (único violado) devuelve false', async () => {
+      actualizar.mockRejectedValue(
+        Object.assign(new Error('duplicate key'), {
+          driverError: { code: '23505' },
+        }),
+      );
+
+      await expect(service.vincularFirebaseUid('u-1', 'uid-1')).resolves.toBe(
+        false,
+      );
+    });
+
+    it('vincularFirebaseUid: otra falla de la base se propaga', async () => {
+      actualizar.mockRejectedValue(new Error('connection terminated'));
+
+      await expect(service.vincularFirebaseUid('u-1', 'uid-1')).rejects.toThrow(
+        'connection terminated',
+      );
+    });
+
+    it('vincularFirebaseUid: el cambio queda a nombre del propio usuario', async () => {
+      let actor: string | null | undefined;
+      actualizar.mockImplementation(() => {
+        actor = auditContext.getStore()?.userId;
+        return Promise.resolve({ affected: 1 });
+      });
+
+      await service.vincularFirebaseUid('u-1', 'uid-1');
+
+      expect(actor).toBe('u-1');
+    });
+
+    it('marcarEmailVerificado: sólo toca la fila que no estaba verificada', async () => {
+      const update = (users as unknown as { update: jest.Mock }).update;
+
+      await service.marcarEmailVerificado('u-1');
+
+      expect(update).toHaveBeenCalledWith(
+        { userId: 'u-1', emailVerified: false },
+        { emailVerified: true },
       );
     });
   });

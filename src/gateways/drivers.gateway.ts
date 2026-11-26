@@ -17,7 +17,8 @@ import { SocketIdentityService } from './socket-identity.service';
 import { CustomersGateway } from './customers.gateway';
 import { AdminGateway } from './admin.gateway';
 import { errorMessage } from '../common/errors/error-message';
-import { salaDeUsuario, type SocketDeSplg } from './socket-data';
+import { avisarRechazo, salaDeUsuario, type SocketDeSplg } from './socket-data';
+import { CODIGOS_DE_ERROR } from '../common/errors/con-codigo';
 import { ParticipacionEnConversaciones } from './participacion-en-conversaciones.service';
 import {
   pedirEscribiendo,
@@ -77,6 +78,11 @@ export class DriversGateway
     ) {
       this.logger.warn(
         `🚫 ${identidad.email} quiso entrar al namespace de choferes con rol ${identidad.role}`,
+      );
+      avisarRechazo(
+        client,
+        CODIGOS_DE_ERROR.INVALID_CLIENT_SOURCE_ROLE,
+        'Tu rol no tiene acceso a esta aplicación',
       );
       client.disconnect();
       return;

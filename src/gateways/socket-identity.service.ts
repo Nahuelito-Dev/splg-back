@@ -1,10 +1,15 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { UsersService } from '../users/users.service';
-import { AuthService } from '../auth/auth.service';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
+import {
+  AuthService,
+  MENSAJE_TOKEN_INVALIDO,
+  type TokenDecodificado,
+} from '../auth/auth.service';
+import { IdentidadDeSesionService } from '../auth/identidad/identidad-de-sesion.service';
+import { CODIGOS_DE_ERROR } from '../common/errors/con-codigo';
 import { User } from '../users/entities/user.entity';
 import { RoleType } from '../common/constants/role-type.enum';
 import { errorMessage } from '../common/errors/error-message';
-import { SocketDeSplg, tokenDelHandshake } from './socket-data';
+import { avisarRechazo, SocketDeSplg, tokenDelHandshake } from './socket-data';
 
 /** Quién es, de verdad, el que está del otro lado del socket. */
 export interface IdentidadDeSocket {
@@ -43,55 +48,77 @@ export class SocketIdentityService {
   private readonly logger = new Logger(SocketIdentityService.name);
 
   constructor(
-    private readonly usersService: UsersService,
     private readonly authService: AuthService,
+    private readonly identidad: IdentidadDeSesionService,
   ) {}
 
   /**
    * Valida el token del handshake, resuelve el usuario interno y lo guarda en
-   * el socket. Devuelve `null` si no hay token, si no es válido o si el email
-   * no corresponde a ningún usuario activo: el gateway corta la conexión.
+   * el socket. Devuelve `null` si no hay token, si no es válido o si no
+   * corresponde a ningún usuario activo (por `firebase_uid`, con el respaldo
+   * por correo verificado: la misma regla que el `AuthGuard`): el gateway corta
+   * la conexión. Antes le avisa al cliente el motivo (`server:auth-rejected`).
    */
   async identificar(client: SocketDeSplg): Promise<IdentidadDeSocket | null> {
     const token = tokenDelHandshake(client);
 
     if (!token) {
+      avisarRechazo(
+        client,
+        CODIGOS_DE_ERROR.MISSING_TOKEN,
+        'Falta el token de acceso',
+      );
       return null;
     }
 
-    let email: string;
-    let exp: number | undefined;
+    let decoded: TokenDecodificado;
     try {
-      const decoded = await this.authService.decodeToken(token);
-      email = decoded.email;
-      exp = decoded.exp;
+      decoded = await this.authService.decodeToken(token);
     } catch (error) {
       this.logger.warn(`Token de socket inválido: ${errorMessage(error)}`);
+      const rechazo = rechazoDelToken(error);
+      avisarRechazo(client, rechazo.code, rechazo.message);
       return null;
     }
+    const { email, exp } = decoded;
 
     if (!email) {
+      avisarRechazo(
+        client,
+        CODIGOS_DE_ERROR.TOKEN_INVALID,
+        MENSAJE_TOKEN_INVALIDO,
+      );
       return null;
     }
 
-    // Sólo la relación que hace falta para decidir el permiso (+ delivery/
-    // admins, livianas, para resolver la distribuidora del staff).
-    const user = await this.usersService.findOneWithRoleByEmail(email);
+    // Perfil liviano: sólo el rol (+ delivery/admins, para resolver la
+    // distribuidora del staff).
+    const user = await this.identidad.resolver(decoded, 'liviano');
 
     if (!user) {
-      this.logger.warn(`Socket con email sin usuario: ${email}`);
+      this.logger.warn(`Socket con un token sin usuario: ${email}`);
+      avisarRechazo(
+        client,
+        CODIGOS_DE_ERROR.USER_NOT_FOUND,
+        'Usuario inexistente o sin un rol válido para esta aplicación',
+      );
       return null;
     }
 
     if (user.blocked) {
       this.logger.warn(`Socket de un usuario bloqueado: ${email}`);
+      avisarRechazo(
+        client,
+        CODIGOS_DE_ERROR.ACCOUNT_BLOCKED,
+        'La cuenta está bloqueada. Comuníquese con la distribuidora.',
+      );
       return null;
     }
 
     const role = user.role?.type as RoleType;
     const identidad: IdentidadDeSocket = {
       userId: user.userId,
-      email,
+      email: user.email ?? email,
       // Un usuario sin rol no puede operar: el gateway lo rechaza por rol.
       role,
       distributorId: this.resolverDistribuidora(user, role),
@@ -134,4 +161,22 @@ export class SocketIdentityService {
     }
     return null;
   }
+}
+
+/** El código y el texto de un token rechazado (los de `AuthService.decodeToken`). */
+function rechazoDelToken(error: unknown): { code: string; message: string } {
+  if (error instanceof HttpException) {
+    const cuerpo = error.getResponse();
+    if (
+      typeof cuerpo === 'object' &&
+      'authCode' in cuerpo &&
+      typeof cuerpo.authCode === 'string'
+    ) {
+      return { code: cuerpo.authCode, message: error.message };
+    }
+  }
+  return {
+    code: CODIGOS_DE_ERROR.TOKEN_INVALID,
+    message: MENSAJE_TOKEN_INVALIDO,
+  };
 }

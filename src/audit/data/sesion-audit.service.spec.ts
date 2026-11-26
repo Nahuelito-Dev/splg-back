@@ -95,4 +95,58 @@ describe('SesionAuditService', () => {
       }),
     ).resolves.toBeUndefined();
   });
+  describe('registrarSalida', () => {
+    const SALIDA = {
+      userId: 'u-1',
+      email: 'a@b.com',
+      canal: 'panel' as const,
+      origen: 'panel-app',
+      ip: '10.0.0.1',
+      todosLosDispositivos: false,
+    };
+
+    it('es la acción Salida (8) a nombre de la cuenta y de su distribuidora', async () => {
+      conCuenta(CUENTA);
+      await service.registrarSalida(SALIDA);
+      const [sql, params] = insercion();
+      expect(sql).toContain("'Sesion'");
+      expect(params.slice(1, 6)).toEqual([8, 'u-1', 'd-1', 'u-1', '10.0.0.1']);
+      expect(detalles()).toEqual([
+        { field: 'email', value: 'a@b.com' },
+        { field: 'canal', value: 'panel' },
+        { field: 'origen', value: 'panel-app' },
+        { field: 'alcance', value: 'este dispositivo' },
+      ]);
+    });
+
+    it('busca la distribuidora por el id de la cuenta, no por el correo', async () => {
+      conCuenta(CUENTA);
+      await service.registrarSalida(SALIDA);
+      const [sql, params] = query.mock.calls[0] as [string, unknown[]];
+      expect(sql).toContain('u.user_id = $1::uuid');
+      expect(params).toEqual(['u-1']);
+    });
+
+    it('salir de todos los dispositivos queda en el detalle', async () => {
+      conCuenta(null);
+      await service.registrarSalida({
+        ...SALIDA,
+        origen: null,
+        todosLosDispositivos: true,
+      });
+      const [, params] = insercion();
+      // Sin perfil de admin ni de chofer (un cliente): sin distribuidora.
+      expect(params.slice(1, 5)).toEqual([8, 'u-1', null, 'u-1']);
+      expect(detalles()).toEqual([
+        { field: 'email', value: 'a@b.com' },
+        { field: 'canal', value: 'panel' },
+        { field: 'alcance', value: 'todos los dispositivos' },
+      ]);
+    });
+
+    it('si la auditoría falla no rompe la salida', async () => {
+      query.mockRejectedValue(new Error('base caída'));
+      await expect(service.registrarSalida(SALIDA)).resolves.toBeUndefined();
+    });
+  });
 });

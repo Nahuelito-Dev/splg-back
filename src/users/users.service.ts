@@ -12,7 +12,14 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, Brackets, EntityManager, In } from 'typeorm';
+import {
+  Repository,
+  DataSource,
+  Brackets,
+  EntityManager,
+  In,
+  IsNull,
+} from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { User } from './entities/user.entity';
 import {
@@ -32,7 +39,8 @@ import { bloquearCuentaParaBaja } from '../common/locks/cuenta-lock';
 import { FirebaseAuthPort } from '../firebase/ports/firebase-auth.port';
 
 import { traducirErrorDeBase } from '../common/errors/db-exceptions';
-import { errorMessage } from '../common/errors/error-message';
+import { errorCode, errorMessage } from '../common/errors/error-message';
+import { auditContext } from '../audit/data/audit-context';
 import { RoleType } from '../common/constants/role-type.enum';
 import { MessageResponseDto } from '../common/dtos/message-response.dto';
 import {
@@ -53,6 +61,32 @@ import {
 /** Intentos para deshabilitar la cuenta de Firebase tras una baja, y la espera entre uno y otro. */
 const INTENTOS_DESHABILITAR_CUENTA = 3;
 const ESPERA_ENTRE_INTENTOS_MS = 200;
+
+/** Cuánto del usuario se carga al identificar una sesión. */
+export type PerfilDeSesion = 'completo' | 'liviano';
+
+const RELACIONES_DE_SESION: Record<PerfilDeSesion, readonly string[]> = {
+  completo: [
+    'role',
+    'customer',
+    'customer.declaredCylinderType',
+    'delivery',
+    'cars',
+    'addresses',
+    'admins',
+  ],
+  liviano: ['role', 'admins', 'delivery'],
+};
+
+/** SQLSTATE de una restricción única violada. */
+const UNICO_VIOLADO = '23505';
+
+function codigoDeLaBase(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const propio = errorCode(error);
+  if (propio) return propio;
+  return 'driverError' in error ? errorCode(error.driverError) : undefined;
+}
 
 /** Lo que el alta guarda en la fila del usuario. */
 export interface DatosDeUsuarioNuevo {
@@ -243,6 +277,69 @@ export class UsersService {
     }
 
     return user;
+  }
+
+  /**
+   * El usuario activo de una sesión, por el `uid` de Firebase o por correo, o
+   * `null`. `completo` trae lo mismo que `findOneByEmail` (lo que el guard
+   * necesita para resolver el tenant y lo que devuelve `auth/me`); `liviano`,
+   * lo de `findOneWithRoleByEmail` (handshake de los sockets).
+   */
+  findParaSesion(
+    criterio: { firebaseUid: string } | { email: string },
+    perfil: PerfilDeSesion,
+  ): Promise<User | null> {
+    return this.userRepository.findOne({
+      where:
+        'firebaseUid' in criterio
+          ? { firebaseUid: criterio.firebaseUid }
+          : { email: emailIgualA(criterio.email) },
+      relations: [...RELACIONES_DE_SESION[perfil]],
+    });
+  }
+
+  /**
+   * Guarda el `uid` de Firebase de un usuario que todavía no tiene ninguno.
+   * Nunca pisa uno ya guardado: la condición `firebase_uid IS NULL` va en el
+   * mismo `UPDATE`, así que dos requests a la vez vinculan una sola vez. Si el
+   * `uid` ya es de otra fila (también de una dada de baja), la restricción
+   * única lo rechaza. Devuelve si quedó vinculado por esta llamada.
+   *
+   * Corre en una transacción a nombre del propio usuario: el guard todavía no
+   * abrió el contexto de auditoría, y el cambio es de su cuenta.
+   */
+  async vincularFirebaseUid(
+    userId: string,
+    firebaseUid: string,
+  ): Promise<boolean> {
+    try {
+      const resultado = await auditContext.run(
+        { userId, ip: null, distributorId: null },
+        () =>
+          this.dataSource.transaction((manager) =>
+            manager.update(
+              User,
+              { userId, firebaseUid: IsNull() },
+              { firebaseUid },
+            ),
+          ),
+      );
+      return resultado.affected === 1;
+    } catch (error) {
+      if (codigoDeLaBase(error) !== UNICO_VIOLADO) throw error;
+      this.logger.warn(
+        `El uid de Firebase ${firebaseUid} ya es de otra cuenta: no se vincula a ${userId}`,
+      );
+      return false;
+    }
+  }
+
+  /** Deja `email_verified` en `true` si todavía no lo estaba. */
+  async marcarEmailVerificado(userId: string): Promise<void> {
+    await this.userRepository.update(
+      { userId, emailVerified: false },
+      { emailVerified: true },
+    );
   }
 
   findOneByPhone(phoneNumber: string): Promise<User | null> {

@@ -16,6 +16,8 @@ import { SinDistribuidora } from '../../common/decorators/sin-distribuidora.deco
 import { Auth } from '../../common/decorators/auth.decorator';
 import { soporteTerminado } from '../../common/errors/soporte';
 import { SupportSessionResolver } from '../../support/application/support-session.resolver';
+import { identidadPorCorreo } from '../testing/identidad-por-correo';
+import { IdentidadDeSesionService } from '../identidad/identidad-de-sesion.service';
 
 /** Un resolvedor de sesiones de soporte que falla si alguien lo llama. */
 function soporteNoUsado(): SupportSessionResolver {
@@ -121,6 +123,9 @@ describe('AuthGuard — @SinDistribuidora() ignora el header, no el tenant', () 
       usersService as unknown as UsersService,
       distributorService as unknown as DistributorService,
       soporteNoUsado(),
+      identidadPorCorreo((email) =>
+        (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
+      ),
     );
   });
 
@@ -238,6 +243,9 @@ describe('AuthGuard — @PublicIdentificable()', () => {
       usersService as unknown as UsersService,
       distributorService as unknown as DistributorService,
       soporteNoUsado(),
+      identidadPorCorreo((email) =>
+        (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
+      ),
     );
   });
 
@@ -340,6 +348,9 @@ describe('AuthGuard — mensajes del 401', () => {
       usersService as unknown as UsersService,
       {} as unknown as DistributorService,
       soporteNoUsado(),
+      identidadPorCorreo((email) =>
+        (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
+      ),
     );
   });
 
@@ -446,6 +457,9 @@ describe('AuthGuard — modo soporte del super admin', () => {
       usersService as unknown as UsersService,
       distributorService as unknown as DistributorService,
       soporte as unknown as SupportSessionResolver,
+      identidadPorCorreo((email) =>
+        (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
+      ),
     );
   });
 
@@ -593,6 +607,9 @@ describe('AuthGuard — empresa propia de la plataforma', () => {
       usersService as unknown as UsersService,
       distributorService as unknown as DistributorService,
       soporte as unknown as SupportSessionResolver,
+      identidadPorCorreo((email) =>
+        (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
+      ),
     );
   });
 
@@ -715,5 +732,462 @@ describe('AuthGuard — empresa propia de la plataforma', () => {
     expect(request.distributorId).toBe(PROPIA);
     expect(request.ownedCompanyId).toBeUndefined();
     expect(request.user?.actuaComoEmpresaPropia).toBe(false);
+  });
+});
+
+/** El cuerpo del 401 que rechaza el guard, o `null` si no rechazó. */
+async function rechazo(
+  promesa: Promise<unknown>,
+): Promise<{ statusCode: number; message: string; code?: string } | null> {
+  try {
+    await promesa;
+    return null;
+  } catch (error) {
+    if (!(error instanceof UnauthorizedException)) throw error;
+    return error.getResponse() as {
+      statusCode: number;
+      message: string;
+      code?: string;
+    };
+  }
+}
+
+/**
+ * Cada rechazo del guard conserva el texto y el status de siempre y suma un
+ * `code` fijo, que es lo que el panel y las apps mapean a un mensaje.
+ */
+describe('AuthGuard — cada 401 trae su código', () => {
+  const reflector = new Reflector();
+  let authService: { decodeToken: jest.Mock };
+  let usersService: { findOneByEmail: jest.Mock };
+  let distributorService: { findBySlug: jest.Mock; assertActive: jest.Mock };
+  let guard: AuthGuard;
+
+  const conToken = (origen: string, extra: Record<string, string> = {}) =>
+    requestCon({
+      authorization: 'Bearer token',
+      'x-client-source': origen,
+      ...extra,
+    });
+
+  const cuenta = (datos: Record<string, unknown>) =>
+    ({ email: 'x@splg.com', blocked: false, ...datos }) as unknown as User;
+
+  beforeEach(() => {
+    authService = {
+      decodeToken: jest.fn().mockResolvedValue({ email: 'x@splg.com' }),
+    };
+    usersService = { findOneByEmail: jest.fn() };
+    distributorService = {
+      findBySlug: jest.fn().mockRejectedValue(new NotFoundException()),
+      assertActive: jest.fn(),
+    };
+    guard = new AuthGuard(
+      reflector,
+      authService as unknown as AuthService,
+      usersService as unknown as UsersService,
+      distributorService as unknown as DistributorService,
+      soporteNoUsado(),
+      identidadPorCorreo((email) =>
+        (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
+      ),
+    );
+  });
+
+  it('sin X-Client-Source: MISSING_CLIENT_SOURCE', async () => {
+    await expect(
+      rechazo(guard.canActivate(contextoCon(requestCon({})))),
+    ).resolves.toEqual({
+      statusCode: 401,
+      error: 'Unauthorized',
+      message: 'Falta el encabezado X-Client-Source o no es válido',
+      code: 'MISSING_CLIENT_SOURCE',
+    });
+  });
+
+  it('un X-Client-Source desconocido: MISSING_CLIENT_SOURCE', async () => {
+    await expect(
+      rechazo(guard.canActivate(contextoCon(conToken('otra-app')))),
+    ).resolves.toMatchObject({ code: 'MISSING_CLIENT_SOURCE' });
+  });
+
+  it('sin token: MISSING_TOKEN', async () => {
+    await expect(
+      rechazo(
+        guard.canActivate(
+          contextoCon(requestCon({ 'x-client-source': 'panel-app' })),
+        ),
+      ),
+    ).resolves.toMatchObject({
+      statusCode: 401,
+      message: 'Falta el token de acceso',
+      code: 'MISSING_TOKEN',
+    });
+  });
+
+  it('login sin correo en el cuerpo: LOGIN_EMAIL_REQUIRED', async () => {
+    const request = {
+      headers: { 'x-client-source': 'panel-app' },
+      method: 'POST',
+      url: '/auth/login',
+      body: {},
+    } as unknown as Request;
+
+    await expect(
+      rechazo(guard.canActivate(contextoCon(request))),
+    ).resolves.toMatchObject({
+      statusCode: 401,
+      message: 'Falta el correo para iniciar sesión',
+      code: 'LOGIN_EMAIL_REQUIRED',
+    });
+  });
+
+  it('login de un cliente en el panel: INVALID_CLIENT_SOURCE_ROLE con el texto de siempre', async () => {
+    usersService.findOneByEmail.mockResolvedValue(
+      cuenta({ role: { type: RoleType.CUSTOMER } }),
+    );
+    const request = {
+      headers: { 'x-client-source': 'panel-app' },
+      method: 'POST',
+      url: '/auth/login',
+      body: { email: 'x@splg.com' },
+    } as unknown as Request;
+
+    await expect(
+      rechazo(guard.canActivate(contextoCon(request))),
+    ).resolves.toMatchObject({
+      statusCode: 401,
+      message: 'Tu rol no tiene acceso a esta aplicación',
+      code: 'INVALID_CLIENT_SOURCE_ROLE',
+    });
+  });
+
+  it('token sin correo: TOKEN_INVALID', async () => {
+    authService.decodeToken.mockResolvedValue({});
+
+    await expect(
+      rechazo(guard.canActivate(contextoCon(conToken('panel-app')))),
+    ).resolves.toMatchObject({
+      statusCode: 401,
+      message: MENSAJE_TOKEN_INVALIDO,
+      code: 'TOKEN_INVALID',
+    });
+  });
+
+  it('el rechazo del token (vencido) pasa tal cual lo arma auth.service', async () => {
+    const vencido = new UnauthorizedException({
+      statusCode: 401,
+      message: 'El token venció: volvé a iniciar sesión',
+      code: 'auth/id-token-expired',
+      authCode: 'TOKEN_EXPIRED',
+    });
+    authService.decodeToken.mockRejectedValue(vencido);
+
+    await expect(
+      guard.canActivate(contextoCon(conToken('panel-app'))),
+    ).rejects.toBe(vencido);
+  });
+
+  it('token válido sin usuario: USER_NOT_FOUND', async () => {
+    usersService.findOneByEmail.mockResolvedValue(null);
+
+    await expect(
+      rechazo(guard.canActivate(contextoCon(conToken('panel-app')))),
+    ).resolves.toMatchObject({
+      statusCode: 401,
+      message: 'Usuario inexistente o sin un rol válido para esta aplicación',
+      code: 'USER_NOT_FOUND',
+    });
+  });
+
+  it('token válido de un usuario sin rol: USER_WITHOUT_ROLE, con el texto que no da pistas', async () => {
+    usersService.findOneByEmail.mockResolvedValue(cuenta({}));
+
+    await expect(
+      rechazo(guard.canActivate(contextoCon(conToken('panel-app')))),
+    ).resolves.toMatchObject({
+      statusCode: 401,
+      message: 'Usuario inexistente o sin un rol válido para esta aplicación',
+      code: 'USER_WITHOUT_ROLE',
+    });
+  });
+
+  it.each([
+    ['un cliente en el panel', RoleType.CUSTOMER, 'panel-app'],
+    ['un chofer en el panel', RoleType.DELIVERY, 'panel-app'],
+    ['un admin en la app del cliente', RoleType.ADMIN, 'customer-app'],
+    ['un cliente en la app del chofer', RoleType.CUSTOMER, 'driver-app'],
+    [
+      'un super admin en la app del chofer',
+      RoleType.SUPER_ADMIN,
+      'delivery-app',
+    ],
+  ])('%s: INVALID_CLIENT_SOURCE_ROLE', async (_caso, rol, origen) => {
+    usersService.findOneByEmail.mockResolvedValue(
+      cuenta({ role: { type: rol } }),
+    );
+
+    await expect(
+      rechazo(guard.canActivate(contextoCon(conToken(origen)))),
+    ).resolves.toMatchObject({
+      statusCode: 401,
+      message: 'Usuario inexistente o sin un rol válido para esta aplicación',
+      code: 'INVALID_CLIENT_SOURCE_ROLE',
+    });
+  });
+
+  it('cuenta bloqueada: ACCOUNT_BLOCKED', async () => {
+    usersService.findOneByEmail.mockResolvedValue(
+      cuenta({ blocked: true, role: { type: RoleType.CUSTOMER } }),
+    );
+
+    await expect(
+      rechazo(guard.canActivate(contextoCon(conToken('customer-app')))),
+    ).resolves.toMatchObject({
+      statusCode: 401,
+      message: 'La cuenta está bloqueada. Comuníquese con la distribuidora.',
+      code: 'ACCOUNT_BLOCKED',
+    });
+  });
+
+  it('una cuenta bloqueada con el rol equivocado: gana el rol (no revela el bloqueo en otra app)', async () => {
+    usersService.findOneByEmail.mockResolvedValue(
+      cuenta({ blocked: true, role: { type: RoleType.CUSTOMER } }),
+    );
+
+    await expect(
+      rechazo(guard.canActivate(contextoCon(conToken('panel-app')))),
+    ).resolves.toMatchObject({ code: 'INVALID_CLIENT_SOURCE_ROLE' });
+  });
+
+  it('chofer sin distribuidora: DRIVER_WITHOUT_DISTRIBUTOR', async () => {
+    usersService.findOneByEmail.mockResolvedValue(
+      cuenta({ role: { type: RoleType.DELIVERY }, delivery: {} }),
+    );
+
+    await expect(
+      rechazo(guard.canActivate(contextoCon(conToken('delivery-app')))),
+    ).resolves.toMatchObject({
+      statusCode: 401,
+      message: 'El chofer no tiene una distribuidora asignada',
+      code: 'DRIVER_WITHOUT_DISTRIBUTOR',
+    });
+  });
+
+  it('admin sin distribuidora: ADMIN_WITHOUT_DISTRIBUTOR', async () => {
+    usersService.findOneByEmail.mockResolvedValue(
+      cuenta({ role: { type: RoleType.ADMIN }, admins: [] }),
+    );
+
+    await expect(
+      rechazo(guard.canActivate(contextoCon(conToken('panel-app')))),
+    ).resolves.toMatchObject({
+      statusCode: 401,
+      message: 'El admin no tiene una distribuidora asignada',
+      code: 'ADMIN_WITHOUT_DISTRIBUTOR',
+    });
+  });
+
+  it('cliente con un X-Distributor que no existe: INVALID_DISTRIBUTOR', async () => {
+    usersService.findOneByEmail.mockResolvedValue(
+      cuenta({ role: { type: RoleType.CUSTOMER } }),
+    );
+
+    await expect(
+      rechazo(
+        guard.canActivate(
+          contextoCon(conToken('customer-app', { 'x-distributor': 'no-hay' })),
+        ),
+      ),
+    ).resolves.toMatchObject({
+      statusCode: 401,
+      message: "Distribuidora 'no-hay' inválida o no disponible",
+      code: 'INVALID_DISTRIBUTOR',
+    });
+  });
+
+  it('una caída de la base al buscar el usuario no es un 401', async () => {
+    usersService.findOneByEmail.mockRejectedValue(
+      new Error('connection terminated'),
+    );
+
+    await expect(
+      guard.canActivate(contextoCon(conToken('panel-app'))),
+    ).rejects.toThrow('connection terminated');
+  });
+});
+
+/**
+ * El guard con la regla real de identidad (`IdentidadDeSesionService`): el
+ * usuario se busca por el uid del token; el correo es el respaldo condicionado.
+ */
+describe('AuthGuard — identidad por firebase_uid', () => {
+  const reflector = new Reflector();
+  let authService: { decodeToken: jest.Mock };
+  let usersService: {
+    findOneByEmail: jest.Mock;
+    findParaSesion: jest.Mock;
+    vincularFirebaseUid: jest.Mock;
+  };
+  let guard: AuthGuard;
+  let porUid: Record<string, User>;
+  let porEmail: Record<string, User>;
+
+  const admin = (datos: Partial<User>): User =>
+    ({
+      userId: 'u-admin',
+      email: 'admin@splg.com',
+      blocked: false,
+      role: { type: RoleType.ADMIN },
+      admins: [{ distributorId: 'dist-a' }],
+      ...datos,
+    }) as unknown as User;
+
+  const request = () =>
+    requestCon({
+      authorization: 'Bearer token',
+      'x-client-source': 'panel-app',
+    });
+
+  beforeEach(() => {
+    porUid = {};
+    porEmail = {};
+    authService = { decodeToken: jest.fn() };
+    usersService = {
+      findOneByEmail: jest.fn(() => {
+        throw new Error('el guard ya no busca por correo');
+      }),
+      findParaSesion: jest.fn(
+        (criterio: { firebaseUid?: string; email?: string }) =>
+          Promise.resolve(
+            (criterio.firebaseUid !== undefined
+              ? porUid[criterio.firebaseUid]
+              : porEmail[criterio.email ?? '']) ?? null,
+          ),
+      ),
+      vincularFirebaseUid: jest.fn().mockResolvedValue(true),
+    };
+    guard = new AuthGuard(
+      reflector,
+      authService as unknown as AuthService,
+      usersService as unknown as UsersService,
+      {} as unknown as DistributorService,
+      soporteNoUsado(),
+      new IdentidadDeSesionService(usersService as unknown as UsersService),
+    );
+  });
+
+  it('con uid: entra el usuario del uid, con su distribuidora y el token en la request', async () => {
+    porUid['uid-admin'] = admin({ firebaseUid: 'uid-admin' });
+    const token = {
+      uid: 'uid-admin',
+      email: 'admin@splg.com',
+      emailVerified: false,
+      authTime: 1_800_000_000,
+    };
+    authService.decodeToken.mockResolvedValue(token);
+    const req = request();
+
+    await expect(guard.canActivate(contextoCon(req))).resolves.toBe(true);
+
+    expect(req.user).toMatchObject({
+      user_id: 'u-admin',
+      email: 'admin@splg.com',
+      role: RoleType.ADMIN,
+      distributor_id: 'dist-a',
+    });
+    expect(req.distributorId).toBe('dist-a');
+    expect(req.tokenDeAcceso).toBe(token);
+    expect(usersService.findParaSesion).toHaveBeenCalledWith(
+      { firebaseUid: 'uid-admin' },
+      'completo',
+    );
+    expect(usersService.vincularFirebaseUid).not.toHaveBeenCalled();
+  });
+
+  it('el uid manda sobre el correo del token: con el correo de OTRA cuenta sigue siendo el del uid', async () => {
+    porUid['uid-admin'] = admin({ firebaseUid: 'uid-admin' });
+    porEmail['otro@splg.com'] = admin({
+      userId: 'u-otro',
+      email: 'otro@splg.com',
+      firebaseUid: 'uid-otro',
+      admins: [{ distributorId: 'dist-b' }] as never,
+    });
+    authService.decodeToken.mockResolvedValue({
+      uid: 'uid-admin',
+      email: 'otro@splg.com',
+      emailVerified: true,
+    });
+    const req = request();
+
+    await guard.canActivate(contextoCon(req));
+
+    expect(req.user?.user_id).toBe('u-admin');
+    expect(req.distributorId).toBe('dist-a');
+  });
+
+  it('sin uid en la base y correo verificado: se vincula y entra', async () => {
+    porEmail['admin@splg.com'] = admin({ firebaseUid: undefined });
+    authService.decodeToken.mockResolvedValue({
+      uid: 'uid-nuevo',
+      email: 'admin@splg.com',
+      emailVerified: true,
+    });
+    const req = request();
+
+    await expect(guard.canActivate(contextoCon(req))).resolves.toBe(true);
+
+    expect(usersService.vincularFirebaseUid).toHaveBeenCalledWith(
+      'u-admin',
+      'uid-nuevo',
+    );
+    expect(req.distributorId).toBe('dist-a');
+  });
+
+  it('sin uid en la base y correo SIN verificar: 401 USER_NOT_FOUND, sin vincular', async () => {
+    porEmail['admin@splg.com'] = admin({ firebaseUid: undefined });
+    authService.decodeToken.mockResolvedValue({
+      uid: 'uid-nuevo',
+      email: 'admin@splg.com',
+      emailVerified: false,
+    });
+
+    await expect(
+      rechazo(guard.canActivate(contextoCon(request()))),
+    ).resolves.toMatchObject({ statusCode: 401, code: 'USER_NOT_FOUND' });
+    expect(usersService.vincularFirebaseUid).not.toHaveBeenCalled();
+  });
+
+  it('otra cuenta de Firebase con el correo de un usuario que ya tiene uid: 401, no se pisa', async () => {
+    porEmail['admin@splg.com'] = admin({ firebaseUid: 'uid-admin' });
+    authService.decodeToken.mockResolvedValue({
+      uid: 'uid-impostor',
+      email: 'admin@splg.com',
+      emailVerified: true,
+    });
+    const req = request();
+
+    await expect(
+      rechazo(guard.canActivate(contextoCon(req))),
+    ).resolves.toMatchObject({ statusCode: 401, code: 'USER_NOT_FOUND' });
+    expect(usersService.vincularFirebaseUid).not.toHaveBeenCalled();
+    expect(req.user).toBeUndefined();
+  });
+
+  it('@PublicIdentificable con un token que no es de nadie: queda anónima, sin token en la request', async () => {
+    authService.decodeToken.mockResolvedValue({
+      uid: 'uid-nadie',
+      email: 'nadie@splg.com',
+      emailVerified: true,
+    });
+    const req = request();
+
+    await expect(
+      guard.canActivate(contextoCon(req, ControladorPublicoIdentificable)),
+    ).resolves.toBe(true);
+
+    expect(req.user).toBeUndefined();
+    expect(req.distributorId).toBeNull();
+    expect(req.tokenDeAcceso).toBeUndefined();
   });
 });

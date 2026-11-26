@@ -1,0 +1,186 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  InternalServerErrorException,
+  Post,
+  Req,
+} from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiOperation,
+  ApiServiceUnavailableResponse,
+  ApiTags,
+  ApiTooManyRequestsResponse,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import type { Request } from 'express';
+import { Alcance } from '../../common/decorators/alcance.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { SinDistribuidora } from '../../common/decorators/sin-distribuidora.decorator';
+import { UserResponseDto } from '../../users/dto/user-response.dto';
+import { UserPhotoService } from '../../users/user-photo.service';
+import { UserMapper } from '../../users/user.mapper';
+import { UsersService } from '../../users/users.service';
+import { RequestSource, requestSourceDe } from '../enum/request-source.enum';
+import { AbrirSesionDto, CerrarSesionDto } from './dto/sesion-request.dto';
+import {
+  EstadoDeLaSesion,
+  SesionAbiertaDto,
+  SesionCerradaDto,
+  SesionDelDispositivoDto,
+} from './dto/sesion-response.dto';
+import { OrigenDeLaSesion, SesionesService } from './sesiones.service';
+
+/** Los 401 del `AuthGuard`, con el `code` que el cliente mapea a un mensaje. */
+const RECHAZOS_DEL_GUARD =
+  'Sin `X-Client-Source` (`MISSING_CLIENT_SOURCE`), sin token (`MISSING_TOKEN`), token vencido o inválido ' +
+  '(`code` de Firebase y `authCode` `TOKEN_EXPIRED` o `TOKEN_INVALID`), el token no es de un usuario activo ' +
+  '(`USER_NOT_FOUND`), la cuenta no tiene rol (`USER_WITHOUT_ROLE`), el rol no es de esta aplicación ' +
+  '(`INVALID_CLIENT_SOURCE_ROLE`: por ejemplo un cliente en el panel), la cuenta está bloqueada ' +
+  '(`ACCOUNT_BLOCKED`) o el personal no tiene distribuidora (`ADMIN_WITHOUT_DISTRIBUTOR`, `DRIVER_WITHOUT_DISTRIBUTOR`)';
+
+const CUPO = { default: { limit: 20, ttl: 60_000 } };
+
+/**
+ * La sesión del usuario (API v3). Son de la cuenta y no de una empresa: no
+ * miran `X-Distributor` ni `X-Support-Session` (`@SinDistribuidora()`, alcance
+ * de plataforma), así que una sesión de soporte terminada o una distribuidora
+ * que ya no existe no impiden entrar, consultar la cuenta ni salir. Entran los
+ * cuatro roles, cada uno desde su aplicación: no hay 403 por rol (el rol
+ * equivocado para la aplicación es el 401 `INVALID_CLIENT_SOURCE_ROLE`).
+ */
+@ApiTags('Auth')
+@ApiBearerAuth()
+@SinDistribuidora()
+@Alcance('plataforma')
+@Controller({ path: 'auth', version: '3' })
+export class AuthV3Controller {
+  constructor(
+    private readonly sesiones: SesionesService,
+    private readonly users: UsersService,
+    private readonly fotos: UserPhotoService,
+  ) {}
+
+  @Get('me')
+  @ApiOperation({
+    summary: 'El usuario de la sesión',
+    description:
+      'El usuario del token, con su rol, su perfil (cliente o chofer) y sus direcciones: lo mismo que devolvía ' +
+      '`GET /users/email/:email` para la cuenta propia. El usuario sale del token (por su `firebase_uid`), nunca ' +
+      'de un parámetro: no hay forma de pedir el de otro.',
+  })
+  @ApiOkResponse({ type: UserResponseDto })
+  @ApiUnauthorizedResponse({ description: RECHAZOS_DEL_GUARD })
+  @ApiTooManyRequestsResponse({ description: 'Demasiados pedidos' })
+  me(@CurrentUser() user: AuthenticatedUser): Promise<UserResponseDto> {
+    return this.usuario(user.user_id);
+  }
+
+  @Post('session')
+  @HttpCode(HttpStatus.OK)
+  @Throttle(CUPO)
+  @ApiOperation({
+    summary: 'Abrir la sesión después de ingresar con Firebase',
+    description:
+      'El paso de ingreso de las tres aplicaciones: se llama después del `signIn` de Firebase (y se puede llamar ' +
+      'en cada arranque). Crea la sesión del dispositivo o reusa la que ya está abierta (una por `deviceId`; sin ' +
+      '`deviceId`, una por usuario y aplicación), asienta el `Ingreso` en la auditoría (una vez por cada inicio de ' +
+      'sesión de Firebase, no por cada llamada), sincroniza `email_verified` desde el token y devuelve el usuario. ' +
+      'La sesión vence a los 30 días sin uso. Cupo: 20 por minuto.',
+  })
+  @ApiOkResponse({ type: SesionAbiertaDto })
+  @ApiBadRequestResponse({
+    description: '`deviceId` inválido o un campo que no existe',
+  })
+  @ApiUnauthorizedResponse({ description: RECHAZOS_DEL_GUARD })
+  @ApiTooManyRequestsResponse({ description: 'Demasiados pedidos' })
+  async session(
+    @Body() dto: AbrirSesionDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ): Promise<SesionAbiertaDto> {
+    const token = req.tokenDeAcceso;
+    const { sesion } = await this.sesiones.abrir(
+      {
+        userId: user.user_id,
+        email: user.email,
+        emailVerified: token?.emailVerified === true,
+        authTime: token?.authTime,
+      },
+      origenDe(req, dto.deviceId),
+    );
+    return {
+      status: EstadoDeLaSesion.AUTHENTICATED,
+      user: await this.usuario(user.user_id),
+      session: SesionDelDispositivoDto.desde(sesion),
+    };
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  @Throttle(CUPO)
+  @ApiOperation({
+    summary: 'Cerrar la sesión',
+    description:
+      'Se llama antes del `signOut` de Firebase. Cierra la sesión del dispositivo, asienta la `Salida` en la ' +
+      'auditoría y, si `notificationToken` es el token de push que la cuenta tiene guardado, lo desvincula. Con ' +
+      '`revokeAll` cierra todas las sesiones de la cuenta y revoca sus refresh tokens (los otros dispositivos ' +
+      'tienen que volver a ingresar cuando venza su token, como mucho en una hora). Es idempotente: repetirla ' +
+      'responde 200 con `closedSessions: 0`. Cupo: 20 por minuto.',
+  })
+  @ApiOkResponse({ type: SesionCerradaDto })
+  @ApiBadRequestResponse({
+    description:
+      '`deviceId`, `notificationToken` o `revokeAll` inválidos, o un campo que no existe',
+  })
+  @ApiUnauthorizedResponse({ description: RECHAZOS_DEL_GUARD })
+  @ApiTooManyRequestsResponse({ description: 'Demasiados pedidos' })
+  @ApiServiceUnavailableResponse({
+    description:
+      'Con `revokeAll`: las sesiones se cerraron pero el proveedor de acceso no respondió para revocar los tokens. Se puede reintentar',
+  })
+  logout(
+    @Body() dto: CerrarSesionDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ): Promise<SesionCerradaDto> {
+    return this.sesiones.cerrar(
+      { userId: user.user_id, email: user.email },
+      origenDe(req, dto.deviceId),
+      { revokeAll: dto.revokeAll, notificationToken: dto.notificationToken },
+    );
+  }
+
+  private async usuario(userId: string): Promise<UserResponseDto> {
+    const usuario = await this.users.findOne(userId);
+    await this.fotos.firmar(usuario);
+    return UserMapper.toDto(usuario);
+  }
+}
+
+function origenDe(req: Request, deviceId?: string): OrigenDeLaSesion {
+  const clientSource: RequestSource | null = requestSourceDe(
+    req.headers['x-client-source'],
+  );
+  if (!clientSource) {
+    // El guard ya rechazó la request sin un origen válido.
+    throw new InternalServerErrorException(
+      'La sesión llegó sin X-Client-Source',
+    );
+  }
+  const ip: unknown = req.ip;
+  const agente = req.headers['user-agent'];
+  return {
+    clientSource,
+    deviceId,
+    ip: typeof ip === 'string' && ip ? ip : null,
+    userAgent: typeof agente === 'string' && agente ? agente : null,
+  };
+}

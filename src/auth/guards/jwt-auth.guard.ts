@@ -6,9 +6,15 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { AuthService, MENSAJE_TOKEN_INVALIDO } from '../auth.service';
+import {
+  AuthService,
+  MENSAJE_TOKEN_INVALIDO,
+  type TokenDecodificado,
+} from '../auth.service';
+import { IdentidadDeSesionService } from '../identidad/identidad-de-sesion.service';
+import { CODIGOS_DE_ERROR, conCodigo } from '../../common/errors/con-codigo';
 import { UsersService } from '../../users/users.service';
-import { RequestSource } from '../enum/request-source.enum';
+import { RequestSource, requestSourceDe } from '../enum/request-source.enum';
 import { User } from '../../users/entities/user.entity';
 import { DistributorService } from '../../distributor/distributor.service';
 import { RoleType } from '../../common/constants/role-type.enum';
@@ -20,6 +26,10 @@ import { requestDelContexto } from '../../common/contexto/request-del-contexto';
 
 /** Encabezado con el que el super admin hace una consulta de soporte. */
 export const ENCABEZADO_DE_SOPORTE = 'x-support-session';
+
+/** El 401 de un token válido que no corresponde a un usuario de esta app. */
+const MENSAJE_USUARIO_INEXISTENTE =
+  'Usuario inexistente o sin un rol válido para esta aplicación';
 
 /** Un uuid v4 canónico (para distinguir header X-Distributor id vs slug). */
 const UUID_RE =
@@ -33,6 +43,7 @@ export class AuthGuard implements CanActivate {
     private readonly usersService: UsersService,
     private readonly distributorService: DistributorService,
     private readonly sesionesDeSoporte: SupportSessionResolver,
+    private readonly identidad: IdentidadDeSesionService,
   ) {}
 
   public async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -58,8 +69,9 @@ export class AuthGuard implements CanActivate {
     const requestSource = this.extractRequestSourceFromHeader(request);
 
     if (!requestSource) {
-      throw new UnauthorizedException(
+      throw noAutorizado(
         'Falta el encabezado X-Client-Source o no es válido',
+        CODIGOS_DE_ERROR.MISSING_CLIENT_SOURCE,
       );
     }
 
@@ -71,7 +83,10 @@ export class AuthGuard implements CanActivate {
       const email = emailDelCuerpo(request.body);
 
       if (!email) {
-        throw new UnauthorizedException('Falta el correo para iniciar sesión');
+        throw noAutorizado(
+          'Falta el correo para iniciar sesión',
+          CODIGOS_DE_ERROR.LOGIN_EMAIL_REQUIRED,
+        );
       }
 
       const user = await this.usersService.findOneByEmail(email);
@@ -81,7 +96,10 @@ export class AuthGuard implements CanActivate {
     }
 
     if (!token) {
-      throw new UnauthorizedException('Falta el token de acceso');
+      throw noAutorizado(
+        'Falta el token de acceso',
+        CODIGOS_DE_ERROR.MISSING_TOKEN,
+      );
     }
 
     await this.identificar(request, token, requestSource, context);
@@ -111,6 +129,7 @@ export class AuthGuard implements CanActivate {
       if (!(error instanceof HttpException)) throw error;
       request.user = undefined;
       request.distributorId = null;
+      request.tokenDeAcceso = undefined;
     }
   }
 
@@ -124,10 +143,13 @@ export class AuthGuard implements CanActivate {
     const token_user = await this.authService.decodeToken(token);
 
     if (!token_user.email) {
-      throw new UnauthorizedException(MENSAJE_TOKEN_INVALIDO);
+      throw noAutorizado(
+        MENSAJE_TOKEN_INVALIDO,
+        CODIGOS_DE_ERROR.TOKEN_INVALID,
+      );
     }
 
-    const local_user = await this.getUser(token_user.email, requestSource);
+    const local_user = await this.getUser(token_user, requestSource);
 
     // Rutas marcadas @SinDistribuidora() ignoran el HEADER, no el tenant:
     // el admin/chofer sigue acotado a la distribuidora de su perfil (y
@@ -169,6 +191,8 @@ export class AuthGuard implements CanActivate {
     };
     // Tenant efectivo de la request (lo lee @CurrentDistributor()).
     request.distributorId = distributor_id;
+    // Lo que la sesión necesita del token ya verificado (`auth/session`).
+    request.tokenDeAcceso = token_user;
   }
 
   /**
@@ -247,8 +271,9 @@ export class AuthGuard implements CanActivate {
     if (role === RoleType.DELIVERY) {
       const id = user.delivery?.distributorId;
       if (!id) {
-        throw new UnauthorizedException(
+        throw noAutorizado(
           'El chofer no tiene una distribuidora asignada',
+          CODIGOS_DE_ERROR.DRIVER_WITHOUT_DISTRIBUTOR,
         );
       }
       return id;
@@ -256,8 +281,9 @@ export class AuthGuard implements CanActivate {
     if (role === RoleType.ADMIN) {
       const id = user.admins?.[0]?.distributorId;
       if (!id) {
-        throw new UnauthorizedException(
+        throw noAutorizado(
           'El admin no tiene una distribuidora asignada',
+          CODIGOS_DE_ERROR.ADMIN_WITHOUT_DISTRIBUTOR,
         );
       }
       return id;
@@ -279,8 +305,9 @@ export class AuthGuard implements CanActivate {
       return distributor.distributorId;
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
-      throw new UnauthorizedException(
+      throw noAutorizado(
         `Distribuidora '${header}' inválida o no disponible`,
+        CODIGOS_DE_ERROR.INVALID_DISTRIBUTOR,
       );
     }
   }
@@ -290,19 +317,34 @@ export class AuthGuard implements CanActivate {
     return type === 'Bearer' && token ? token : null;
   }
 
+  /**
+   * El usuario del token, por su `firebase_uid` (con el respaldo por correo
+   * verificado de `IdentidadDeSesionService`), ya validado para esta app.
+   *
+   * El texto del 401 es el mismo para «no existe» y para «el rol no es de esta
+   * app»; lo que los distingue es el `code`. El token ya está verificado, así
+   * que el código se lo dice al dueño de la cuenta y a nadie más.
+   */
   private async getUser(
-    user_email: string,
+    token_user: TokenDecodificado,
     request_source: RequestSource,
   ): Promise<User> {
-    let user: User;
+    let user: User | null;
     try {
-      user = await this.usersService.findOneByEmail(user_email);
-      this.validateUserRoleForApp(user, request_source);
+      user = await this.identidad.resolver(token_user, 'completo');
+      if (user) this.validateUserRoleForApp(user, request_source);
     } catch (error) {
       // Una falla de infraestructura no es "usuario inexistente".
       if (!(error instanceof HttpException)) throw error;
-      throw new UnauthorizedException(
-        'Usuario inexistente o sin un rol válido para esta aplicación',
+      throw noAutorizado(
+        MENSAJE_USUARIO_INEXISTENTE,
+        codigoDe(error) ?? CODIGOS_DE_ERROR.USER_NOT_FOUND,
+      );
+    }
+    if (!user) {
+      throw noAutorizado(
+        MENSAJE_USUARIO_INEXISTENTE,
+        CODIGOS_DE_ERROR.USER_NOT_FOUND,
       );
     }
 
@@ -320,8 +362,9 @@ export class AuthGuard implements CanActivate {
 
   private assertCuentaHabilitada(user: User): void {
     if (user.blocked) {
-      throw new UnauthorizedException(
+      throw noAutorizado(
         'La cuenta está bloqueada. Comuníquese con la distribuidora.',
+        CODIGOS_DE_ERROR.ACCOUNT_BLOCKED,
       );
     }
   }
@@ -333,7 +376,10 @@ export class AuthGuard implements CanActivate {
     const userRole = user.role?.type;
 
     if (!userRole) {
-      throw new UnauthorizedException('Tu usuario no tiene un rol asignado');
+      throw noAutorizado(
+        'Tu usuario no tiene un rol asignado',
+        CODIGOS_DE_ERROR.USER_WITHOUT_ROLE,
+      );
     }
 
     const validRolesForApp: Record<RequestSource, string[]> = {
@@ -343,8 +389,9 @@ export class AuthGuard implements CanActivate {
     };
 
     if (!validRolesForApp[requestSource].includes(userRole)) {
-      throw new UnauthorizedException(
+      throw noAutorizado(
         'Tu rol no tiene acceso a esta aplicación',
+        CODIGOS_DE_ERROR.INVALID_CLIENT_SOURCE_ROLE,
       );
     }
   }
@@ -352,24 +399,22 @@ export class AuthGuard implements CanActivate {
   private extractRequestSourceFromHeader(
     request: Request,
   ): RequestSource | null {
-    const requestSource = request.headers['x-client-source'];
-
-    if (!requestSource) {
-      return null;
-    }
-
-    switch (requestSource) {
-      case 'panel-app':
-        return RequestSource.ADMIN_PANEL;
-      case 'customer-app':
-        return RequestSource.CUSTOMER_APP;
-      case 'delivery-app':
-      case 'driver-app': // alias: la app chofer manda 'driver-app'
-        return RequestSource.DELIVERY_APP;
-      default:
-        return null;
-    }
+    return requestSourceDe(request.headers['x-client-source']);
   }
+}
+
+/** Un 401 con su código fijo: mismo texto y status de siempre, más `code`. */
+function noAutorizado(message: string, code: string): UnauthorizedException {
+  return conCodigo(UnauthorizedException, 401, message, code);
+}
+
+/** El `code` de un rechazo propio (los de `noAutorizado`), si lo trae. */
+function codigoDe(error: HttpException): string | undefined {
+  const cuerpo = error.getResponse();
+  if (typeof cuerpo === 'object' && 'code' in cuerpo) {
+    return typeof cuerpo.code === 'string' ? cuerpo.code : undefined;
+  }
+  return undefined;
 }
 
 function emailDelCuerpo(cuerpo: unknown): string | null {

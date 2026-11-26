@@ -1,7 +1,11 @@
 import { SocketIdentityService } from './socket-identity.service';
 import { SocketDeSplg, tokenDelHandshake } from './socket-data';
-import { UsersService } from '../users/users.service';
+import { User } from '../users/entities/user.entity';
+import { identidadPorCorreo } from '../auth/testing/identidad-por-correo';
 import { AuthService } from '../auth/auth.service';
+import { UnauthorizedException } from '@nestjs/common';
+import { IdentidadDeSesionService } from '../auth/identidad/identidad-de-sesion.service';
+import { UsersService } from '../users/users.service';
 
 /**
  * La identidad de un socket sale del token y de la base, nunca de lo que el
@@ -19,14 +23,17 @@ describe('SocketIdentityService', () => {
     ({
       handshake: { auth, headers: authorization ? { authorization } : {} },
       data: {},
+      emit: jest.fn(),
     }) as unknown as SocketDeSplg;
 
   beforeEach(() => {
     users = { findOneWithRoleByEmail: jest.fn() };
     auth = { decodeToken: jest.fn() };
     service = new SocketIdentityService(
-      users as unknown as UsersService,
       auth as unknown as AuthService,
+      identidadPorCorreo((email) =>
+        (users.findOneWithRoleByEmail as (e: string) => Promise<User>)(email),
+      ),
     );
   });
 
@@ -146,5 +153,147 @@ describe('SocketIdentityService', () => {
     };
     await service.obtener(s);
     expect(auth.decodeToken).not.toHaveBeenCalled();
+  });
+  describe('avisa por qué rechaza (server:auth-rejected)', () => {
+    const aviso = (s: SocketDeSplg) =>
+      (s.emit as unknown as jest.Mock).mock.calls[0] as
+        | [string, { code: string; message: string }]
+        | undefined;
+
+    it('sin token: MISSING_TOKEN', async () => {
+      const s = socket();
+      await service.identificar(s);
+      expect(aviso(s)).toEqual([
+        'server:auth-rejected',
+        { code: 'MISSING_TOKEN', message: 'Falta el token de acceso' },
+      ]);
+    });
+
+    it('token vencido: el authCode y el texto del 401 de la API', async () => {
+      auth.decodeToken.mockRejectedValue(
+        new UnauthorizedException({
+          statusCode: 401,
+          message: 'El token venció: volvé a iniciar sesión',
+          code: 'auth/id-token-expired',
+          authCode: 'TOKEN_EXPIRED',
+        }),
+      );
+      const s = socket({ token: 't' });
+      await service.identificar(s);
+      expect(aviso(s)).toEqual([
+        'server:auth-rejected',
+        {
+          code: 'TOKEN_EXPIRED',
+          message: 'El token venció: volvé a iniciar sesión',
+        },
+      ]);
+    });
+
+    it('cualquier otra falla del token: TOKEN_INVALID', async () => {
+      auth.decodeToken.mockRejectedValue(new Error('basura'));
+      const s = socket({ token: 't' });
+      await service.identificar(s);
+      expect(aviso(s)?.[1].code).toBe('TOKEN_INVALID');
+    });
+
+    it('token sin correo: TOKEN_INVALID', async () => {
+      auth.decodeToken.mockResolvedValue({ email: '' });
+      const s = socket({ token: 't' });
+      await expect(service.identificar(s)).resolves.toBeNull();
+      expect(aviso(s)?.[1].code).toBe('TOKEN_INVALID');
+    });
+
+    it('token válido sin usuario: USER_NOT_FOUND', async () => {
+      auth.decodeToken.mockResolvedValue({ email: 'nadie@splg.com' });
+      users.findOneWithRoleByEmail.mockResolvedValue(null);
+      const s = socket({ token: 't' });
+      await expect(service.identificar(s)).resolves.toBeNull();
+      expect(aviso(s)?.[1].code).toBe('USER_NOT_FOUND');
+    });
+
+    it('usuario bloqueado: ACCOUNT_BLOCKED', async () => {
+      auth.decodeToken.mockResolvedValue({ email: 'ana@splg.com' });
+      users.findOneWithRoleByEmail.mockResolvedValue({
+        userId: 'u1',
+        blocked: true,
+      });
+      const s = socket({ token: 't' });
+      await service.identificar(s);
+      expect(aviso(s)).toEqual([
+        'server:auth-rejected',
+        {
+          code: 'ACCOUNT_BLOCKED',
+          message:
+            'La cuenta está bloqueada. Comuníquese con la distribuidora.',
+        },
+      ]);
+    });
+
+    it('una conexión aceptada no recibe ningún aviso', async () => {
+      auth.decodeToken.mockResolvedValue({ email: 'ana@splg.com' });
+      users.findOneWithRoleByEmail.mockResolvedValue({
+        userId: 'u1',
+        blocked: false,
+        role: { type: 'customer' },
+      });
+      const s = socket({ token: 't' });
+      await service.identificar(s);
+      expect(aviso(s)).toBeUndefined();
+    });
+  });
+
+  describe('identidad por firebase_uid (la regla real)', () => {
+    let reales: { findParaSesion: jest.Mock; vincularFirebaseUid: jest.Mock };
+
+    beforeEach(() => {
+      reales = {
+        findParaSesion: jest.fn().mockResolvedValue(null),
+        vincularFirebaseUid: jest.fn().mockResolvedValue(true),
+      };
+      service = new SocketIdentityService(
+        auth as unknown as AuthService,
+        new IdentidadDeSesionService(reales as unknown as UsersService),
+      );
+    });
+
+    it('busca por el uid del token, con el perfil liviano, y usa el correo de la base', async () => {
+      auth.decodeToken.mockResolvedValue({
+        uid: 'uid-1',
+        email: 'viejo@splg.com',
+        emailVerified: false,
+      });
+      reales.findParaSesion.mockResolvedValue({
+        userId: 'u1',
+        email: 'ana@splg.com',
+        blocked: false,
+        role: { type: 'admin' },
+        admins: [{ distributorId: 'dist-1' }],
+      });
+
+      const identidad = await service.identificar(socket({ token: 't' }));
+
+      expect(reales.findParaSesion).toHaveBeenCalledWith(
+        { firebaseUid: 'uid-1' },
+        'liviano',
+      );
+      expect(identidad).toMatchObject({
+        userId: 'u1',
+        email: 'ana@splg.com',
+        distributorId: 'dist-1',
+      });
+    });
+
+    it('sin uid en la base y correo sin verificar: no entra ni se vincula', async () => {
+      auth.decodeToken.mockResolvedValue({
+        uid: 'uid-1',
+        email: 'ana@splg.com',
+        emailVerified: false,
+      });
+
+      await expect(
+        service.identificar(socket({ token: 't' })),
+      ).resolves.toBeNull();
+      expect(reales.vincularFirebaseUid).not.toHaveBeenCalled();
+    });
   });
 });
