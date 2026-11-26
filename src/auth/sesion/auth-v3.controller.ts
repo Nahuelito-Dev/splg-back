@@ -24,6 +24,7 @@ import { Alcance } from '../../common/decorators/alcance.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { SinDistribuidora } from '../../common/decorators/sin-distribuidora.decorator';
+import { normalizarEmail } from '../../common/utils/email.util';
 import { UserResponseDto } from '../../users/dto/user-response.dto';
 import { UserPhotoService } from '../../users/user-photo.service';
 import { UserMapper } from '../../users/user.mapper';
@@ -111,7 +112,11 @@ export class AuthV3Controller {
       {
         userId: user.user_id,
         email: user.email,
-        emailVerified: token?.emailVerified === true,
+        // Sólo vale para el correo de la base: si la cuenta de Firebase cambió de
+        // correo y la base todavía tiene el anterior, ese no quedó verificado.
+        emailVerified:
+          token?.emailVerified === true &&
+          normalizarEmail(token.email ?? '') === normalizarEmail(user.email),
         authTime: token?.authTime,
       },
       origenDe(req, dto.deviceId),

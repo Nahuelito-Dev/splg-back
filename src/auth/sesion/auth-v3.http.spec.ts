@@ -682,6 +682,17 @@ describe('POST /api/v3/auth/session', () => {
     expect(cuerpo(res).user?.email_verified).toBe(true);
   });
 
+  it('200: el token verificado trae otro correo que la base: no marca verificado el de la base', async () => {
+    correoVerificado['uid-cliente'] = true;
+    const cliente = usuarios.find((u) => u.userId === 'cliente');
+    if (cliente) cliente.email = 'correo-anterior@splg.com';
+
+    const res = await pedir('post', 'session', { como: 'cliente' });
+
+    expect(res.status).toBe(200);
+    expect(users.marcarEmailVerificado).not.toHaveBeenCalled();
+  });
+
   it('200: con el correo sin verificar no toca email_verified', async () => {
     const res = await pedir('post', 'session', { como: 'cliente' });
     expect(users.marcarEmailVerificado).not.toHaveBeenCalled();
