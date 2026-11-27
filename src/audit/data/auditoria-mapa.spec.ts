@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import { TABLAS_EXCLUIDAS } from './audit-exclusions';
 import { construirMapa, MapaDeAuditoria } from './auditoria-mapa';
 import mapaGuardado from './auditoria-mapa.datos.json';
-import { MAPA as mapaDeLaMigracion } from '../../migrations/1795000000251-MapaDeAuditoriaConElPuntajeDeRecupero';
+import { MAPA as mapaDeLaMigracion } from '../../migrations/1795000000271-MapaDeAuditoriaConElConsentimiento';
 
 describe('mapa de la auditoría por triggers', () => {
   let dataSource: DataSource;
@@ -113,6 +113,7 @@ describe('mapa de la auditoría por triggers', () => {
       'role',
       'user',
       'user_address',
+      'user_consent',
     ]);
   });
 });

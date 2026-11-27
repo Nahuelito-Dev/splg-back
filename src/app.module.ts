@@ -84,6 +84,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { enteroPositivoDeEnv } from './common/config/entero-positivo';
 import { EnvConfiguration } from './common/config/env.config';
 import { plataformaConfig } from './common/config/plataforma.config';
+import { consentimientoConfig } from './common/config/consentimiento.config';
 import { JoiValidationSchema } from './common/config/joi.validation';
 import { RedisModule } from './redis/redis.module';
 import { ImportModule } from './import/import.module';
@@ -111,7 +112,7 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
     // `SENTRY_DSN` el SDK no se inicializa y esto no manda nada.
     SentryModule.forRoot(),
     ConfigModule.forRoot({
-      load: [EnvConfiguration, plataformaConfig],
+      load: [EnvConfiguration, plataformaConfig, consentimientoConfig],
       validationSchema: JoiValidationSchema,
       isGlobal: true,
       // Los tests de integración reciben el entorno de sus contenedores: el

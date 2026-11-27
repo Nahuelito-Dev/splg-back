@@ -1849,6 +1849,22 @@
       "orderColumn": null
     },
     {
+      "table": "user_consent",
+      "entity": "UserConsent",
+      "pk": [
+        "consent_id"
+      ],
+      "deleteColumn": null,
+      "distributorMode": "none",
+      "distributorColumn": null,
+      "parentTable": null,
+      "parentFkColumn": null,
+      "parentPkColumn": null,
+      "parentDistributorColumn": null,
+      "orderProperty": null,
+      "orderColumn": null
+    },
+    {
       "table": "vehicle_accident",
       "entity": "VehicleAccident",
       "pk": [
@@ -12937,6 +12953,46 @@
       "secret": false,
       "kind": "timestamp",
       "position": 13
+    },
+    {
+      "table": "user_consent",
+      "column": "consent_id",
+      "property": "consentId",
+      "secret": false,
+      "kind": "text",
+      "position": 0
+    },
+    {
+      "table": "user_consent",
+      "column": "user_id",
+      "property": "userId",
+      "secret": false,
+      "kind": "text",
+      "position": 1
+    },
+    {
+      "table": "user_consent",
+      "column": "document_type",
+      "property": "documentType",
+      "secret": false,
+      "kind": "text",
+      "position": 2
+    },
+    {
+      "table": "user_consent",
+      "column": "version",
+      "property": "version",
+      "secret": false,
+      "kind": "text",
+      "position": 3
+    },
+    {
+      "table": "user_consent",
+      "column": "accepted_at",
+      "property": "acceptedAt",
+      "secret": false,
+      "kind": "timestamp",
+      "position": 4
     },
     {
       "table": "vehicle_accident",

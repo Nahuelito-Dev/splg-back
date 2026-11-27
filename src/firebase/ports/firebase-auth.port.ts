@@ -77,6 +77,12 @@ export abstract class FirebaseAuthPort {
     actionCodeSettings?: auth.ActionCodeSettings,
   ): Promise<string>;
 
+  /** Genera el link de verificación de correo (out-of-band, Firebase lo firma). */
+  abstract generateEmailVerificationLink(
+    email: string,
+    actionCodeSettings?: auth.ActionCodeSettings,
+  ): Promise<string>;
+
   /**
    * Crea un usuario de Firebase Auth mapeando los errores comunes del SDK a
    * mensajes claros (mismo mapeo que antes duplicaban Users/Customers/

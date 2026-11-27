@@ -435,6 +435,11 @@ export async function purgarPersonasSinLogin(
     `DELETE FROM "user_session" WHERE "user_id" IN ${quienes}`,
     params,
   );
+  // El consentimiento también apunta al usuario (FK RESTRICT).
+  await m.query(
+    `DELETE FROM "user_consent" WHERE "user_id" IN ${quienes}`,
+    params,
+  );
   for (const [tabla, trigger] of triggers) {
     await m.query(`ALTER TABLE "${tabla}" ENABLE TRIGGER "${trigger}"`);
   }

@@ -23,6 +23,7 @@ import {
   errorMessage,
   errorStatus,
 } from '../common/errors/error-message';
+import { enmascararCorreo } from '../notification-log/domain/aviso';
 import { EnlacesDeLaApp } from './enlaces-de-la-app';
 import { marcaDePlataforma } from './layout/marca-de-correo';
 
@@ -258,6 +259,8 @@ export class EmailService {
     data: DatosDePlantilla;
     /** Sólo si el asunto no es el de la plantilla (la prueba del servicio). */
     subject?: string;
+    /** El correo lleva una credencial: ante un fallo no se vuelca el mensaje del proveedor. */
+    sinDetalleDelError?: boolean;
   }): Promise<void> {
     try {
       const correo = this.templates.renderCorreo(
@@ -278,9 +281,40 @@ export class EmailService {
       // Best-effort: el envío de email nunca debe tumbar el flujo que lo
       // dispara (registro, cambio de contraseña, etc). Solo dejamos rastro.
       this.logger.warn(
-        `No se pudo enviar el correo "${emailData.template}" a ${emailData.to}: ${errorMessage(error)}`,
+        `No se pudo enviar el correo "${emailData.template}" a ${emailData.to}` +
+          (emailData.sinDetalleDelError ? '' : `: ${errorMessage(error)}`),
       );
     }
+  }
+
+  /**
+   * El correo con el link de verificación de Firebase, para quien acaba de
+   * registrarse. No bloquea nada y nunca lanza: si Firebase o el envío fallan
+   * el alta ya está confirmada y sólo queda el rastro, sin el link (es una
+   * credencial de un solo uso) ni el detalle del error.
+   */
+  async sendVerificationEmail(
+    email: string,
+    displayName: string,
+  ): Promise<void> {
+    let verificationLink: string;
+    try {
+      verificationLink = await this.firebaseAuth.generateEmailVerificationLink(
+        email,
+        { url: this.enlaces.accionDeCuenta, handleCodeInApp: true },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `No se pudo generar el link de verificación de ${enmascararCorreo(email)}: ${errorCode(error) ?? 'error desconocido'}`,
+      );
+      return;
+    }
+    await this.sendEmail({
+      to: email,
+      template: 'email-verification',
+      data: { displayName, verificationLink },
+      sinDetalleDelError: true,
+    });
   }
 
   async sendWelcomeEmail(email: string, displayName: string): Promise<void> {

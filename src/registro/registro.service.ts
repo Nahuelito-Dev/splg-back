@@ -24,6 +24,11 @@ import { CODIGOS_DE_ERROR, conCodigo } from '../common/errors/con-codigo';
 import { normalizarEmail } from '../common/utils/email.util';
 import { RegistrarUsuarioDto } from './dto/registrar-usuario.dto';
 import {
+  ConsentimientoService,
+  OrigenDelConsentimiento,
+  PedidoDeConsentimiento,
+} from './consentimiento/consentimiento.service';
+import {
   AltaAutorizada,
   Solicitante,
   autorizarAlta,
@@ -34,6 +39,15 @@ import {
 } from './events/usuario-registrado.event';
 
 /**
+ * El consentimiento que acompaña un alta de cliente: lo que declaró, desde
+ * dónde, y si es obligatorio (API v3) o opcional (rutas anteriores).
+ */
+export interface ConsentimientoDelAlta extends OrigenDelConsentimiento {
+  pedido: PedidoDeConsentimiento;
+  exigido: boolean;
+}
+
+/**
  * El alta de usuarios, una sola para todos los roles (CU-082, incluido por
  * CU-002, CU-003/031, CU-086 y CU-087).
  *
@@ -41,6 +55,8 @@ import {
  *    distribuidora.
  * 2. Se controla que el correo y el teléfono estén libres.
  * 3. Se crea la cuenta en Firebase.
+ *    Si trae consentimiento, se valida antes (versión vigente) y se guarda en
+ *    la misma transacción del paso 4.
  * 4. En UNA transacción: la fila del usuario y el perfil de su rol, cada uno
  *    por el servicio dueño de su tabla. Un chofer es un empleado (CU-177):
  *    su legajo se crea en la misma transacción, o se vincula el existente si
@@ -66,14 +82,23 @@ export class RegistroService {
     private readonly employees: EmployeeService,
     private readonly eventos: EventEmitter2,
     private readonly consumption: ConsumptionService,
+    private readonly consentimientos: ConsentimientoService,
   ) {}
 
   async registrar(
     datos: RegistrarUsuarioDto,
     solicitante: Solicitante,
     distribuidoraEnContexto: string | null = null,
+    consentimiento: ConsentimientoDelAlta | null = null,
   ): Promise<User> {
     const alta = autorizarAlta(solicitante, datos.rol, datos.distributorId);
+    // Sin tocar la base ni Firebase: un consentimiento inválido corta acá.
+    const aceptados = consentimiento
+      ? this.consentimientos.resolver(
+          consentimiento.pedido,
+          consentimiento.exigido,
+        )
+      : [];
     if (alta.distributorId) {
       await this.distributors.assertActive(alta.distributorId);
     }
@@ -180,6 +205,14 @@ export class RegistroService {
           consumo,
           rolDelPersonal,
         );
+        if (consentimiento) {
+          await this.consentimientos.registrar(
+            manager,
+            user.userId,
+            aceptados,
+            consentimiento,
+          );
+        }
         if (vinculo && solicitante.tipo === 'usuario') {
           await this.customers.vincularConDistribuidora(
             manager,

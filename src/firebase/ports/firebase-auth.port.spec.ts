@@ -10,6 +10,7 @@ class PuertoDePrueba extends FirebaseAuthPort {
   updateUser = jest.fn();
   revokeRefreshTokens = jest.fn();
   generatePasswordResetLink = jest.fn();
+  generateEmailVerificationLink = jest.fn();
 }
 
 describe('FirebaseAuthPort.createUserSafe', () => {

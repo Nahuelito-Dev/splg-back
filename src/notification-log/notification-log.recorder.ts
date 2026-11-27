@@ -13,6 +13,16 @@ import {
 } from './domain/aviso';
 import { NotificationLog } from './entities/notification-log.entity';
 
+/**
+ * Avisos cuyo cuerpo lleva una credencial de un solo uso (el link de
+ * verificación): si el envío falla no se guarda el mensaje del proveedor, que
+ * podría repetir el contenido del correo.
+ */
+const TIPOS_CON_CREDENCIAL: ReadonlySet<string> = new Set([
+  'EMAIL_VERIFICATION',
+]);
+const ERROR_GENERICO_DE_CREDENCIAL = 'No se pudo enviar el correo';
+
 export interface AvisoAEnviar {
   channel: NotificationChannel;
   /** Correo o token del dispositivo: se guarda enmascarado. */
@@ -54,7 +64,9 @@ export class NotificationLogRecorder {
       this.enSegundoPlano(
         aviso,
         NotificationStatus.FAILED,
-        recortarError(error),
+        TIPOS_CON_CREDENCIAL.has(aviso.contexto?.type ?? '')
+          ? ERROR_GENERICO_DE_CREDENCIAL
+          : recortarError(error),
       );
       throw error;
     }

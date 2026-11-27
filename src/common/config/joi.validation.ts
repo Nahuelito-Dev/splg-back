@@ -47,6 +47,9 @@ export const JoiValidationSchema = Joi.object({
   PLATFORM_NAME: Joi.string().trim().max(80).empty('').optional(),
   PLATFORM_LEGAL_NAME: Joi.string().trim().max(160).empty('').optional(),
   PLATFORM_SUPPORT_EMAIL: Joi.string().trim().email().empty('').optional(),
+  // Versión vigente de los documentos legales que se aceptan al registrarse (consentimiento, Ley 25.326).
+  TERMS_VERSION: Joi.string().trim().max(40).empty('').default('2026-11-17'),
+  PRIVACY_VERSION: Joi.string().trim().max(40).empty('').default('2026-11-17'),
   // SDK de cliente, para el acceso con email y contraseña.
   FIREBASE_APP_API_KEY: Joi.string().optional(),
   // Dominio de la app en los links de los correos; por defecto, el del

@@ -96,6 +96,9 @@ export const PROPIEDADES_EXCLUIDAS: Readonly<
   // Lote de regresión del asistente (7b): el avance de una corrida se guarda
   // caso a caso (hasta 100 escrituras con la lista entera de resultados y
   // el latido); quedan el alta, el estado y el cierre.
+  // Consentimiento: la IP y el agente son datos personales y la auditoría es
+  // inmutable; ya están en la propia fila, que no se modifica ni se borra.
+  UserConsent: ['ip', 'userAgent'],
   AssistantRegressionRun: [
     'results',
     'passed',

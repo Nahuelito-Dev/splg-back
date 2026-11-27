@@ -83,6 +83,7 @@ export const ETIQUETAS_ENTIDADES: Readonly<Record<string, string>> = {
   TimeSlot: 'Franja horaria',
   User: 'Usuario',
   UserAddress: 'Dirección',
+  UserConsent: 'Consentimiento del usuario',
   VehicleAssignment: 'Asignación de vehículo',
   AdminNotification: 'Notificación del panel',
   AdminNotificationRead: 'Lectura de notificación',
