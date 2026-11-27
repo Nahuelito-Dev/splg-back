@@ -1,3 +1,4 @@
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
 import { desgloseDelPedido } from '../domain/efectivo-a-cobrar';
 import { bloquearCuentaParaPedido } from '../../common/locks/cuenta-lock';
 import {
@@ -136,6 +137,8 @@ export class CreateOrderUseCase {
     private readonly customerContainers: CustomerContainerService,
     // Cobro con Mercado Pago es un módulo de la plataforma (P1).
     private readonly acceso: AccesoDeLaEmpresa,
+    // El veto de la empresa al cliente (también sin `X-Distributor`).
+    private readonly vetos: VetoDeClientesService,
   ) {}
 
   /**
@@ -153,6 +156,11 @@ export class CreateOrderUseCase {
     if (!distributorId) {
       const def = await this.distributorService.getDefault();
       distributorId = def?.distributorId ?? null;
+    }
+    // Acá se decide la empresa del pedido (alta, compra express y recompra):
+    // el guard sólo ve el header, y sin él se cae a la empresa por defecto.
+    if (distributorId) {
+      await this.vetos.assertNoVetado(createOrderDto.customerId, distributorId);
     }
 
     if (createOrderDto.fromCart && createOrderDto.items !== undefined) {

@@ -17,6 +17,7 @@ import {
   HttpCode,
   ForbiddenException,
   NotFoundException,
+  Version,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -29,6 +30,7 @@ import {
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiTooManyRequestsResponse,
+  ApiServiceUnavailableResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { User } from './entities/user.entity';
@@ -67,6 +69,7 @@ import {
   UsuarioExisteDto,
 } from './dto/usuarios-response.dto';
 import { Permiso } from '../common/decorators/permiso.decorator';
+import { CODIGOS_DE_ERROR, conCodigo } from '../common/errors/con-codigo';
 import { Alcance } from '../common/decorators/alcance.decorator';
 import {
   AutoridadSobreCuentas,
@@ -635,6 +638,79 @@ export class UsersController {
       distributorId,
     );
     return await this.usersService.remove(id, { autorizar });
+  }
+
+  @Post(':id/restore')
+  @Version('3')
+  // Lo hace la empresa: restaura el mismo que puede dar de baja. Sin sesión de
+  // soporte, el administrador general sólo restaura cuentas de la plataforma
+  // (otros administradores generales); con sesión es sólo lectura.
+  @Alcance('ambos')
+  @Permiso('personal.gestionar', 'administradores.gestionar')
+  @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
+  @ApiOperation({
+    summary: 'Restaurar un usuario dado de baja',
+    description:
+      'Deshace la baja lógica y devuelve todo lo que apagó con la misma fecha: el usuario, sus perfiles, su legajo (vuelve como estaba, vinculado a la cuenta) y el vehículo que liberó; la cuenta de acceso se rehabilita. Lo hace el administrador de la empresa sobre sus choferes (`personal.gestionar`) y sus administradores (`administradores.gestionar`, con las mismas reglas que la baja). Las cuentas de clientes no se restauran por acá: son de la plataforma y compran en varias empresas (`CUSTOMER_RESTORE_NOT_ALLOWED`). El administrador general no restaura cuentas de una empresa. Restaurar un chofer o administrador cuenta para el tope de su plan. El radar de despacho no se toca: el chofer vuelve a él cuando su app informa su posición. Responde el usuario restaurado.',
+  })
+  @ApiParam({ name: 'id', description: 'User UUID' })
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: UserResponseDto })
+  @ApiBadRequestResponse({ description: 'El id no es un UUID' })
+  @ApiForbiddenResponse({
+    description: `Es la cuenta de un cliente (\`CUSTOMER_RESTORE_NOT_ALLOWED\`), o de una empresa y pide el administrador general (\`COMPANY_ACCOUNT_RESTORE_NOT_ALLOWED\`). ${REGLA_SOBRE_CUENTAS_403} El administrador general con sesión de soporte (\`SUPPORT_READ_ONLY\`).`,
+  })
+  @ApiNotFoundResponse({
+    description: 'No existe o es de otra distribuidora',
+  })
+  @ApiConflictResponse({
+    description:
+      'No está dado de baja (`USER_NOT_DELETED`); la empresa ya tiene el máximo de choferes o administradores de su plan (`PLAN_LIMIT_REACHED`); su correo o teléfono ya los usa otra cuenta activa (`USER_RESTORE_CONFLICT`); su cuenta de acceso ya no existe en el proveedor y reintentar no lo arregla (`AUTH_ACCOUNT_MISSING`)',
+  })
+  @ApiServiceUnavailableResponse({
+    description:
+      'No se pudo habilitar la cuenta de acceso: la cuenta sigue dada de baja, reintentá (`AUTH_PROVIDER_UNAVAILABLE`)',
+  })
+  async restore(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentDistributor() distributorId: string | null,
+  ): Promise<UserResponseDto> {
+    const destino = await this.usersService.findAlcanceDeBaja(id);
+    let autorizar: AutorizarEnTransaccion | undefined;
+    if (user.role === RoleType.ADMIN) {
+      if (
+        !distributorId ||
+        !(await this.usersService.perteneceADeBaja(id, distributorId))
+      ) {
+        throw new NotFoundException('Usuario no encontrado');
+      }
+      if (destino.rol === String(RoleType.CUSTOMER)) {
+        throw conCodigo(
+          ForbiddenException,
+          403,
+          'La cuenta de un cliente no se restaura desde la distribuidora: es de la plataforma y compra en varias empresas',
+          CODIGOS_DE_ERROR.CUSTOMER_RESTORE_NOT_ALLOWED,
+        );
+      }
+      if (destino.rol === String(RoleType.SUPER_ADMIN)) {
+        throw new NotFoundException('Usuario no encontrado');
+      }
+      const cuenta = { userId: id, rol: destino.rol };
+      await this.autoridad.assertPuedeAdministrarA(user, cuenta, distributorId);
+      autorizar = (manager) =>
+        this.autoridad.assertPuedeAdministrarA(user, cuenta, distributorId, {
+          manager,
+        });
+    } else if (destino.rol !== String(RoleType.SUPER_ADMIN)) {
+      throw conCodigo(
+        ForbiddenException,
+        403,
+        'El administrador general no restaura cuentas de una distribuidora: lo hace su administrador',
+        CODIGOS_DE_ERROR.COMPANY_ACCOUNT_RESTORE_NOT_ALLOWED,
+      );
+    }
+    return this.toDto(await this.usersService.restore(id, { autorizar }));
   }
 
   @Patch(':id/block')

@@ -14,6 +14,7 @@ import { RoleType } from '../common/constants/role-type.enum';
 import { FirebaseAuthPort } from '../firebase/ports/firebase-auth.port';
 import { OrderLookupService } from '../order/lookup/order-lookup.service';
 import { RedisService } from '../redis/redis.service';
+import { TopesDelPlanService } from '../platform/access/topes-del-plan.service';
 import { EVENTO_CHOFER_DADO_DE_BAJA } from '../delivery/events/chofer-dado-de-baja.event';
 
 describe('UsersService', () => {
@@ -38,6 +39,7 @@ describe('UsersService', () => {
   let redis: { removeDriver: jest.Mock };
   let manager: { softRemove: jest.Mock; query: jest.Mock };
   let dataSource: { transaction: jest.Mock };
+  let topes: { asegurarLugar: jest.Mock };
 
   beforeEach(() => {
     users = {
@@ -64,6 +66,7 @@ describe('UsersService', () => {
         fn(manager),
       ),
     };
+    topes = { asegurarLugar: jest.fn().mockResolvedValue(undefined) };
     service = new UsersService(
       users as unknown as Repository<User>,
       dataSource as unknown as DataSource,
@@ -72,6 +75,7 @@ describe('UsersService', () => {
       eventos as unknown as EventEmitter2,
       orderLookup as unknown as OrderLookupService,
       redis as unknown as RedisService,
+      topes as unknown as TopesDelPlanService,
     );
   });
 
@@ -1047,6 +1051,305 @@ describe('UsersService', () => {
         { userId: 'u-1', emailVerified: false },
         { emailVerified: true },
       );
+    });
+  });
+
+  describe('restore (deshacer una baja)', () => {
+    const D = 'dist-1';
+    const baja = new Date('2026-11-20T10:00:00Z');
+    let restaurados: string[];
+    let consultas: string[];
+
+    const dadoDeBaja = (over: Record<string, unknown> = {}) => ({
+      userId: 'u-1',
+      email: 'chofer@correo.com',
+      phoneNumber: '+5493764000000',
+      firebaseUid: 'uid-1',
+      deletedAt: baja,
+      role: { type: RoleType.DELIVERY },
+      delivery: { deliveryId: 'dl-1', distributorId: D },
+      admins: [],
+      ...over,
+    });
+
+    beforeEach(() => {
+      restaurados = [];
+      consultas = [];
+      manager = {
+        softRemove: jest.fn(),
+        query: jest.fn((sql: string) => {
+          consultas.push(sql);
+          if (sql.includes('IS NOT NULL AS deleted')) {
+            return Promise.resolve([{ deleted: true }]);
+          }
+          return Promise.resolve([]);
+        }),
+        restore: jest.fn((_e: unknown, id: string) => {
+          restaurados.push(`user:${id}`);
+          return Promise.resolve();
+        }),
+        createQueryBuilder: jest.fn(() => ({
+          restore: () => ({
+            from: (entidad: { name: string }) => ({
+              where: (condicion: string) => {
+                restaurados.push(`${entidad.name}:${condicion}`);
+                return { execute: () => Promise.resolve() };
+              },
+            }),
+          }),
+        })),
+      } as unknown as typeof manager;
+      users.findOne.mockResolvedValue(dadoDeBaja());
+      firebase.updateUser.mockResolvedValue({});
+    });
+
+    it('restaura al usuario y a los perfiles de la MISMA baja, y habilita Firebase', async () => {
+      await service.restore('u-1');
+
+      expect(restaurados).toEqual([
+        expect.stringMatching(
+          /^Delivery:.*"deletedAt" = \(SELECT "deletedAt" FROM "user"/,
+        ) as string,
+        expect.stringMatching(/^Customer:/) as string,
+        expect.stringMatching(/^UserAddress:/) as string,
+        'user:u-1',
+      ]);
+      expect(firebase.updateUser).toHaveBeenCalledWith('uid-1', {
+        disabled: false,
+      });
+    });
+
+    it('lee la cuenta con sus bajas (withDeleted) y vuelve a mirar con lock dentro de la transacción', async () => {
+      await service.restore('u-1');
+      expect(users.findOne).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ withDeleted: true }),
+      );
+      expect(consultas.some((q) => q.includes('FOR UPDATE'))).toBe(true);
+    });
+
+    it('un chofer cuenta para el tope de su empresa, con el manager de la transacción', async () => {
+      await service.restore('u-1');
+      expect(topes.asegurarLugar).toHaveBeenCalledWith(
+        manager,
+        D,
+        RoleType.DELIVERY,
+      );
+    });
+
+    it('un admin cuenta para el tope de administradores de su empresa', async () => {
+      users.findOne.mockResolvedValue(
+        dadoDeBaja({
+          role: { type: RoleType.ADMIN },
+          delivery: null,
+          admins: [{ distributorId: D }],
+        }),
+      );
+      await service.restore('u-1');
+      expect(topes.asegurarLugar).toHaveBeenCalledWith(
+        manager,
+        D,
+        RoleType.ADMIN,
+      );
+    });
+
+    it('un cliente no cuenta para ningún tope', async () => {
+      users.findOne.mockResolvedValue(
+        dadoDeBaja({ role: { type: RoleType.CUSTOMER }, delivery: null }),
+      );
+      await service.restore('u-1');
+      expect(topes.asegurarLugar).not.toHaveBeenCalled();
+    });
+
+    it('con el tope alcanzado: 409 PLAN_LIMIT_REACHED y no cambia nada (ni Firebase)', async () => {
+      topes.asegurarLugar.mockRejectedValue(
+        Object.assign(new ConflictException('tope'), {
+          response: { code: 'PLAN_LIMIT_REACHED' },
+        }),
+      );
+      await expect(service.restore('u-1')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(restaurados).toEqual([]);
+      expect(firebase.updateUser).not.toHaveBeenCalled();
+    });
+
+    it('no existe: 404', async () => {
+      users.findOne.mockResolvedValue(null);
+      await expect(service.restore('u-x')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
+    it('no está dado de baja: 409 USER_NOT_DELETED', async () => {
+      users.findOne.mockResolvedValue(dadoDeBaja({ deletedAt: null }));
+      await expect(service.restore('u-1')).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'USER_NOT_DELETED' },
+      });
+      expect(restaurados).toEqual([]);
+    });
+
+    it('si otra restauración ganó la carrera (ya no está de baja al bloquearlo): 409 USER_NOT_DELETED', async () => {
+      manager.query.mockImplementation((sql: string) =>
+        Promise.resolve(
+          sql.includes('IS NOT NULL AS deleted') ? [{ deleted: false }] : [],
+        ),
+      );
+      await expect(service.restore('u-1')).rejects.toMatchObject({
+        response: { code: 'USER_NOT_DELETED' },
+      });
+      expect(restaurados).toEqual([]);
+    });
+
+    it('su correo o teléfono ya lo usa otra cuenta activa: 409 USER_RESTORE_CONFLICT y no cambia nada', async () => {
+      manager.query.mockImplementation((sql: string) => {
+        if (sql.includes('IS NOT NULL AS deleted')) {
+          return Promise.resolve([{ deleted: true }]);
+        }
+        return Promise.resolve(
+          sql.includes('lower(email)') ? [{ '?column?': 1 }] : [],
+        );
+      });
+      await expect(service.restore('u-1')).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'USER_RESTORE_CONFLICT' },
+      });
+      expect(restaurados).toEqual([]);
+      expect(firebase.updateUser).not.toHaveBeenCalled();
+    });
+
+    it('Firebase con auth/user-not-found: 409 AUTH_ACCOUNT_MISSING (reintentar no lo arregla), y también se deshace', async () => {
+      firebase.updateUser.mockRejectedValue(
+        Object.assign(new Error('no user'), { code: 'auth/user-not-found' }),
+      );
+      (manager as unknown as { getRepository: unknown }).getRepository =
+        jest.fn(() => ({ findOne: jest.fn().mockResolvedValue(dadoDeBaja()) }));
+      await expect(service.restore('u-1')).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'AUTH_ACCOUNT_MISSING' },
+      });
+      expect(dataSource.transaction).toHaveBeenCalledTimes(2);
+    });
+
+    it('el 503 no dice que «no se restauró nada» y avisa que la cuenta sigue dada de baja', async () => {
+      firebase.updateUser.mockRejectedValue(new Error('network'));
+      (manager as unknown as { getRepository: unknown }).getRepository =
+        jest.fn(() => ({ findOne: jest.fn().mockResolvedValue(dadoDeBaja()) }));
+      const error = (await service.restore('u-1').catch((e: unknown) => e)) as {
+        response: { message: string };
+      };
+      expect(error.response.message).toContain('sigue dada de baja');
+      expect(error.response.message).not.toContain('No se restauró nada');
+    });
+
+    it('el lock del plan va ANTES de la regla sobre la cuenta (que toma el de roles) y del FOR UPDATE', async () => {
+      const orden: string[] = [];
+      topes.asegurarLugar.mockImplementation(() => {
+        orden.push('plan');
+        return Promise.resolve();
+      });
+      const autorizar = jest.fn(() => {
+        orden.push('autorizar');
+        return Promise.resolve();
+      });
+      manager.query.mockImplementation((sql: string) => {
+        if (sql.includes('FOR UPDATE')) orden.push('for-update');
+        return Promise.resolve(
+          sql.includes('IS NOT NULL AS deleted') ? [{ deleted: true }] : [],
+        );
+      });
+      await service.restore('u-1', { autorizar });
+      expect(orden.slice(0, 3)).toEqual(['plan', 'autorizar', 'for-update']);
+    });
+
+    it('Firebase se habilita DESPUÉS del commit, no con los locks tomados', async () => {
+      let transaccionTerminada = false;
+      dataSource.transaction.mockImplementation(
+        async (fn: (m: unknown) => Promise<unknown>) => {
+          const r = await fn(manager);
+          transaccionTerminada = true;
+          return r;
+        },
+      );
+      firebase.updateUser.mockImplementation(() => {
+        expect(transaccionTerminada).toBe(true);
+        return Promise.resolve({});
+      });
+      await service.restore('u-1');
+      expect(firebase.updateUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('si Firebase falla: 503 AUTH_PROVIDER_UNAVAILABLE y la restauración se deshace en otra transacción (usuario de baja otra vez, legajo y vehículo por sus eventos)', async () => {
+      firebase.updateUser.mockRejectedValue(new Error('network'));
+      const registrados: Array<{ evento: string; extra: unknown[] }> = [];
+      eventos.emitAsync.mockImplementation(
+        (evento: string, payload: { sinChequeos?: boolean }) => {
+          registrados.push({ evento, extra: [payload.sinChequeos] });
+          return Promise.resolve([]);
+        },
+      );
+      (manager as unknown as { getRepository: unknown }).getRepository =
+        jest.fn(() => ({
+          findOne: jest.fn().mockResolvedValue(dadoDeBaja()),
+        }));
+      await expect(service.restore('u-1')).rejects.toMatchObject({
+        status: 503,
+        response: { code: 'AUTH_PROVIDER_UNAVAILABLE' },
+      });
+      expect(dataSource.transaction).toHaveBeenCalledTimes(2);
+      expect(manager.softRemove).toHaveBeenCalledTimes(1);
+      // La baja de vuelta, SIN las condiciones de una baja nueva.
+      expect(registrados.slice(-2)).toEqual([
+        { evento: 'chofer.dado-de-baja', extra: [undefined] },
+        { evento: 'usuario.dado-de-baja', extra: [true] },
+      ]);
+    });
+
+    it('devuelve el legajo y el vehículo por sus eventos, dentro de la transacción y después de restaurar al usuario', async () => {
+      const registrados: string[] = [];
+      eventos.emitAsync.mockImplementation((evento: string) => {
+        registrados.push(evento);
+        return Promise.resolve([]);
+      });
+      await service.restore('u-1');
+      expect(registrados).toEqual(['chofer.restaurado', 'usuario.restaurado']);
+      const [evento] = (
+        eventos.emitAsync.mock.calls as unknown as [
+          string,
+          { deliveryId: string; bajaAt: Date; manager: unknown },
+        ][]
+      )[0].slice(1);
+      expect(evento).toMatchObject({
+        deliveryId: 'dl-1',
+        bajaAt: baja,
+        manager,
+      });
+    });
+
+    it('un cliente (sin chofer) sólo emite el evento del usuario', async () => {
+      users.findOne.mockResolvedValue(
+        dadoDeBaja({ role: { type: RoleType.CUSTOMER }, delivery: null }),
+      );
+      await service.restore('u-1');
+      expect(
+        (eventos.emitAsync.mock.calls as unknown[][]).map((c) => c[0]),
+      ).toEqual(['usuario.restaurado']);
+    });
+
+    it('sin cuenta de Firebase no la toca', async () => {
+      users.findOne.mockResolvedValue(dadoDeBaja({ firebaseUid: null }));
+      await service.restore('u-1');
+      expect(firebase.updateUser).not.toHaveBeenCalled();
+    });
+
+    it('la regla de autoridad corre dentro de la transacción, antes de escribir', async () => {
+      const autorizar = jest.fn().mockRejectedValue(new ForbiddenException());
+      await expect(
+        service.restore('u-1', { autorizar }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(autorizar).toHaveBeenCalledWith(manager);
+      expect(restaurados).toEqual([]);
     });
   });
 });

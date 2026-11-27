@@ -3,6 +3,7 @@ import { CustomersService } from './customer.service';
 import { UserPhotoService } from '../users/user-photo.service';
 import { Customer } from './entities/customer.entity';
 import { User } from '../users/entities/user.entity';
+import { VetoDeClientesService } from './veto/veto-de-clientes.service';
 import { RoleType } from '../common/constants/role-type.enum';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
@@ -48,6 +49,9 @@ describe('CustomersController — actualización', () => {
           return Promise.resolve();
         }),
       } as unknown as UserPhotoService,
+      {
+        vigentesDe: jest.fn().mockResolvedValue(new Map()),
+      } as unknown as VetoDeClientesService,
     );
   });
 
@@ -100,7 +104,12 @@ describe('CustomersController — actualización', () => {
     it('el listado firma a todos', async () => {
       service.findAll.mockResolvedValue([[cliente('u1'), cliente('u2')], 2]);
       const res = { setHeader: jest.fn() } as never;
-      const dtos = await controller.findAll({} as never, res, null);
+      const dtos = await controller.findAll(
+        {} as never,
+        res,
+        usuario(RoleType.ADMIN),
+        null,
+      );
       expect(dtos.map((d) => d.user?.photoUrl)).toEqual([
         'https://s3.test/u1',
         'https://s3.test/u2',

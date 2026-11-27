@@ -20,6 +20,11 @@ import type { ModuleConfigService } from '../../distributor/module-config.servic
 import { OrderPricingService } from '../domain/order-pricing.service';
 import { CreateOrderUseCase } from './create-order.use-case';
 import { QuoteOrderUseCase } from './quote-order.use-case';
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
+const vetos = {
+  assertNoVetado: jest.fn(() => Promise.resolve()),
+  vigentesDe: jest.fn(() => Promise.resolve(new Map<string, unknown>())),
+};
 
 const DIST = 'dist-1';
 const CLIENTE = { userId: 'cli-1', role: RoleType.CUSTOMER };
@@ -121,6 +126,7 @@ describe('QuoteOrderUseCase', () => {
       { manager } as never,
       cart as never,
       envases as never,
+      vetos as unknown as VetoDeClientesService,
     );
   });
 
@@ -147,6 +153,36 @@ describe('QuoteOrderUseCase', () => {
       deposit: 0,
       total: 60500,
       balance: 60500,
+    });
+  });
+
+  describe('veto de la empresa al cliente', () => {
+    it('cotizar con la empresa que lo vetó: 403 y no calcula nada', async () => {
+      vetos.assertNoVetado.mockRejectedValueOnce(
+        new ForbiddenException('vetado'),
+      );
+      await expect(
+        casoDeUso.execute(
+          { items, paymentMethod: PaymentMethod.CASH },
+          DIST,
+          CLIENTE,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(vetos.assertNoVetado).toHaveBeenCalledWith(CLIENTE.userId, DIST);
+    });
+
+    it('sin X-Distributor se controla contra la empresa por defecto', async () => {
+      vetos.assertNoVetado.mockRejectedValueOnce(
+        new ForbiddenException('vetado'),
+      );
+      await expect(
+        casoDeUso.execute(
+          { items, paymentMethod: PaymentMethod.CASH },
+          null,
+          CLIENTE,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(vetos.assertNoVetado).toHaveBeenCalledTimes(1);
     });
   });
 

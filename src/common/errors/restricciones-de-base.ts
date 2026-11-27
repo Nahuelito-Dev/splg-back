@@ -41,6 +41,10 @@ export const MENSAJES_DE_RESTRICCIONES: Readonly<Record<string, string>> = {
     'Un pedido aceptado, en camino o entregado tiene que tener chofer asignado',
   CHK_order_cancelado_motivo:
     'Para cancelar un pedido hay que indicar el motivo',
+  CHK_customer_veto_motivo: 'Para vetar a un cliente hay que indicar el motivo',
+  CHK_customer_veto_levantado:
+    'Un veto levantado tiene que llevar la fecha en que se levantó',
+  UQ_customer_veto_vigente: 'El cliente ya está vetado por esta distribuidora',
   CHK_customer_distributor_baja:
     'La baja del cliente en la distribuidora tiene que llevar su fecha',
   CHK_order_item_cantidad:

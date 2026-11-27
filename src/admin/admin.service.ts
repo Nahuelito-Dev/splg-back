@@ -1,3 +1,4 @@
+import { TopesDelPlanService } from '../platform/access/topes-del-plan.service';
 import type { AutorizarEnTransaccion } from '../common/permisos/autoridad-sobre-cuentas';
 import {
   BadRequestException,
@@ -28,6 +29,7 @@ export class AdminService {
     private readonly adminRepository: Repository<Admin>,
     private readonly usersService: UsersService,
     private readonly roleService: RoleService,
+    private readonly topes: TopesDelPlanService,
   ) {}
 
   /**
@@ -114,11 +116,26 @@ export class AdminService {
         'El usuario ya tiene perfil de administrador',
       );
     }
-    const admin = this.adminRepository.create({
-      userId: user_id,
-      distributorId: distributor_id ?? null,
-    });
-    const guardado = await this.adminRepository.save(admin);
+    // Un admin de empresa suma uno a su plan: el tope se controla con el lock de
+    // la empresa dentro de la misma transacción que el alta del perfil.
+    const guardado = await this.adminRepository.manager.transaction(
+      async (manager) => {
+        if (esAdminDeEmpresa && distributor_id) {
+          await this.topes.asegurarLugar(
+            manager,
+            distributor_id,
+            RoleType.ADMIN,
+          );
+        }
+        const repo = manager.getRepository(Admin);
+        return repo.save(
+          repo.create({
+            userId: user_id,
+            distributorId: distributor_id ?? null,
+          }),
+        );
+      },
+    );
     // El rol de personal lo pone la base al insertar (rol de sistema): se relee
     // para que la respuesta lo traiga como en GET /admin.
     return (

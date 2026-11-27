@@ -5,12 +5,13 @@ import { DistributorSubscription } from '../modules/entities/distributor-subscri
 import { PlatformPlanModule } from '../modules/entities/platform-plan-module.entity';
 import { PlatformPlan } from '../modules/entities/platform-plan.entity';
 import { AccesoDeLaEmpresa } from './acceso-de-la-empresa.service';
+import { TopesDelPlanService } from './topes-del-plan.service';
 
 /**
  * Acceso de las empresas a la plataforma (DISENO-PLATAFORMA-ORIXTECH §6):
  * planes, suscripciones y excepciones de módulos, y `AccesoDeLaEmpresa`, que
  * los combina. Global: lo consultan el `ModuloGuard`, los procesos
- * automáticos (`EmpresasParaProceso`) y los servicios que esconden lo de un
+ * automáticos (`EmpresasParaProceso`), los topes del plan (`TopesDelPlanService`) y los servicios que esconden lo de un
  * módulo apagado (medios de pago).
  */
 @Global()
@@ -23,7 +24,7 @@ import { AccesoDeLaEmpresa } from './acceso-de-la-empresa.service';
       ModuloDeLaEmpresa,
     ]),
   ],
-  providers: [AccesoDeLaEmpresa],
-  exports: [AccesoDeLaEmpresa],
+  providers: [AccesoDeLaEmpresa, TopesDelPlanService],
+  exports: [AccesoDeLaEmpresa, TopesDelPlanService],
 })
 export class PlatformAccessModule {}

@@ -1,3 +1,4 @@
+import { AdmiteClienteVetado } from '../../common/decorators/admite-cliente-vetado.decorator';
 import { Controller, Get, Param, ParseUUIDPipe } from '@nestjs/common';
 import {
   ApiNotFoundResponse,
@@ -21,6 +22,8 @@ export class MyRefundsController {
   constructor(private readonly refunds: RefundsService) {}
 
   @Get('orders/:id/refunds/mine')
+  // Lectura de un pedido que ya tiene: el veto no la corta.
+  @AdmiteClienteVetado()
   @ApiOperation({
     summary: 'Mis devoluciones de un pedido',
     description:

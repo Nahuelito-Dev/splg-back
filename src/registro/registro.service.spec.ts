@@ -21,6 +21,7 @@ import { RoleType } from '../common/constants/role-type.enum';
 import type { Solicitante } from './politica-de-registro';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { ConsentimientoService } from './consentimiento/consentimiento.service';
+import { TopesDelPlanService } from '../platform/access/topes-del-plan.service';
 import { EVENTO_USUARIO_REGISTRADO } from './events/usuario-registrado.event';
 
 /**
@@ -63,6 +64,7 @@ describe('RegistroService', () => {
   let eventos: { emit: jest.Mock };
   let consumption: { calcularDeclaracion: jest.Mock };
   let consentimientos: { resolver: jest.Mock; registrar: jest.Mock };
+  let topes: { asegurarLugar: jest.Mock };
   let service: RegistroService;
 
   beforeEach(() => {
@@ -99,6 +101,7 @@ describe('RegistroService', () => {
       resolver: jest.fn().mockReturnValue([]),
       registrar: jest.fn().mockResolvedValue(undefined),
     };
+    topes = { asegurarLugar: jest.fn().mockResolvedValue(undefined) };
     const dataSource = {
       transaction: (fn: (m: EntityManager) => Promise<unknown>) => fn(manager),
     };
@@ -116,6 +119,7 @@ describe('RegistroService', () => {
       eventos as unknown as EventEmitter2,
       consumption as unknown as ConsumptionService,
       consentimientos as unknown as ConsentimientoService,
+      topes as unknown as TopesDelPlanService,
     );
   });
 
@@ -350,6 +354,81 @@ describe('RegistroService', () => {
     it('un cliente o un chofer no pasan por la re-validación del rol', async () => {
       await service.registrar(alta({ rol: RoleType.DELIVERY }), adminActor);
       expect(staffRoles.confirmarRolDelAlta).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('topes del plan (choferes y administradores)', () => {
+    const adminActor: Solicitante = {
+      tipo: 'usuario',
+      usuario: {
+        user_id: 'admin-1',
+        role: RoleType.ADMIN,
+        distributor_id: 'd1',
+      } as AuthenticatedUser,
+    };
+    const topeAlcanzado = (): ConflictException =>
+      Object.assign(new ConflictException('tope'), {
+        code: 'PLAN_LIMIT_REACHED',
+      });
+
+    it('un chofer toma el lugar de su empresa en la transacción, antes de crear el usuario', async () => {
+      await service.registrar(
+        alta({ rol: RoleType.DELIVERY, distributorId: 'd1' }),
+        { tipo: 'sistema' },
+      );
+      expect(topes.asegurarLugar).toHaveBeenCalledWith(
+        manager,
+        'd1',
+        RoleType.DELIVERY,
+      );
+      expect(topes.asegurarLugar.mock.invocationCallOrder[0]).toBeLessThan(
+        users.crearEnTransaccion.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('un admin también, y con la empresa del solicitante', async () => {
+      await service.registrar(
+        alta({ rol: RoleType.ADMIN, staffRoleId: 'r-2' }),
+        adminActor,
+      );
+      expect(topes.asegurarLugar).toHaveBeenCalledWith(
+        manager,
+        'd1',
+        RoleType.ADMIN,
+      );
+    });
+
+    it('la cuenta de un empleado (CU-182) es la misma alta: respeta el tope', async () => {
+      await service.registrar(
+        alta({ rol: RoleType.DELIVERY, distributorId: 'd1', employeeId: 'e1' }),
+        adminActor,
+      );
+      expect(topes.asegurarLugar).toHaveBeenCalledTimes(1);
+    });
+
+    it('con el tope alcanzado: 409 PLAN_LIMIT_REACHED, no se crea el usuario y se borra la cuenta de Firebase', async () => {
+      topes.asegurarLugar.mockRejectedValue(topeAlcanzado());
+      await expect(
+        service.registrar(
+          alta({ rol: RoleType.DELIVERY, distributorId: 'd1' }),
+          { tipo: 'sistema' },
+        ),
+      ).rejects.toMatchObject({ code: 'PLAN_LIMIT_REACHED' });
+      expect(users.crearEnTransaccion).not.toHaveBeenCalled();
+      expect(deliveries.crearPerfil).not.toHaveBeenCalled();
+      expect(firebase.deleteUserSafe).toHaveBeenCalledWith(
+        'uid-nuevo',
+        expect.anything(),
+      );
+      expect(eventos.emit).not.toHaveBeenCalled();
+    });
+
+    it('un cliente y un super admin no cuentan para ningún tope', async () => {
+      await service.registrar(alta(), { tipo: 'anonimo' });
+      await service.registrar(alta({ rol: RoleType.SUPER_ADMIN }), {
+        tipo: 'sistema',
+      });
+      expect(topes.asegurarLugar).not.toHaveBeenCalled();
     });
   });
 

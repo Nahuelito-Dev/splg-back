@@ -13,5 +13,10 @@ export class UsuarioDadoDeBajaEvent {
   constructor(
     readonly userId: string,
     readonly manager: EntityManager,
+    /**
+     * Es el deshacer de una restauración que no pudo completarse (Firebase):
+     * la baja no vuelve a pedir las condiciones de una baja nueva.
+     */
+    readonly sinChequeos = false,
   ) {}
 }

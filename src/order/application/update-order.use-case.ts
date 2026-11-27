@@ -1,3 +1,4 @@
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
 import {
   ConflictException,
   BadRequestException,
@@ -88,6 +89,7 @@ export class UpdateOrderUseCase {
     private readonly dispatchOrchestrator: DispatchOrchestratorService,
     private readonly redis: RedisService,
     private readonly customerContainers: CustomerContainerService,
+    private readonly vetos: VetoDeClientesService,
   ) {}
 
   async execute(
@@ -154,6 +156,10 @@ export class UpdateOrderUseCase {
         (esCliente && order.customerId !== actorUserId)
       ) {
         throw new NotFoundException('Pedido no encontrado');
+      }
+      // Un cliente vetado puede cancelar y reclamar, no editar: sería comprar.
+      if (esCliente) {
+        await this.vetos.assertNoVetado(order.customerId, order.distributorId);
       }
 
       this.assertEditable(order, dto, esCliente);

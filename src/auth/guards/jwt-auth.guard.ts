@@ -14,10 +14,13 @@ import {
 import { IdentidadDeSesionService } from '../identidad/identidad-de-sesion.service';
 import { CODIGOS_DE_ERROR, conCodigo } from '../../common/errors/con-codigo';
 import { UsersService } from '../../users/users.service';
+import { clienteVetado } from '../../customer/veto/cliente-vetado.error';
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
 import { RequestSource, requestSourceDe } from '../enum/request-source.enum';
 import { User } from '../../users/entities/user.entity';
 import { DistributorService } from '../../distributor/distributor.service';
 import { RoleType } from '../../common/constants/role-type.enum';
+import { ADMITE_CLIENTE_VETADO_KEY } from '../../common/decorators/admite-cliente-vetado.decorator';
 import { SIN_DISTRIBUIDORA_KEY } from '../../common/decorators/sin-distribuidora.decorator';
 import { resolverAlcance } from '../../common/alcance/resolver-alcance';
 import { SupportSessionResolver } from '../../support/application/support-session.resolver';
@@ -44,6 +47,7 @@ export class AuthGuard implements CanActivate {
     private readonly distributorService: DistributorService,
     private readonly sesionesDeSoporte: SupportSessionResolver,
     private readonly identidad: IdentidadDeSesionService,
+    private readonly vetos: VetoDeClientesService,
   ) {}
 
   public async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -169,7 +173,15 @@ export class AuthGuard implements CanActivate {
             Boolean(sinDistribuidora),
             context,
           )
-        : await this.resolveDistributor(local_user, request, sinDistribuidora);
+        : await this.resolveDistributor(
+            local_user,
+            request,
+            sinDistribuidora,
+            this.reflector.getAllAndOverride<boolean | undefined>(
+              ADMITE_CLIENTE_VETADO_KEY,
+              [context.getHandler(), context.getClass()],
+            ) === true,
+          );
 
     // getUser ya pasó por validateUserRoleForApp, que rechaza al usuario sin
     // rol o con un rol que no es de esta app: acá el rol es de RoleType.
@@ -255,6 +267,7 @@ export class AuthGuard implements CanActivate {
    *    contra una distribuidora activa. Sin header → null. Con
    *    `ignorarHeader` (ruta `@SinDistribuidora()`), se comporta como si el
    *    header no hubiese llegado: no lo lee, no lo valida, no puede romper.
+   *    Si la empresa lo tiene vetado: 403 `CUSTOMER_VETOED_IN_DISTRIBUTOR`.
    * Devuelve null si el customer aún no eligió distribuidora. El super_admin
    * no pasa por acá: lo resuelve `resolverSoporte`.
    */
@@ -262,6 +275,7 @@ export class AuthGuard implements CanActivate {
     user: User,
     request: Request,
     ignorarHeader = false,
+    admiteVetado = false,
   ): Promise<string | null> {
     const role = user.role?.type;
 
@@ -298,11 +312,12 @@ export class AuthGuard implements CanActivate {
     if (!header || typeof header !== 'string') {
       return null;
     }
+    let distributorId: string;
     try {
       const distributor = UUID_RE.test(header)
         ? await this.distributorService.assertActive(header)
         : await this.distributorService.findBySlug(header);
-      return distributor.distributorId;
+      distributorId = distributor.distributorId;
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
       throw noAutorizado(
@@ -310,6 +325,16 @@ export class AuthGuard implements CanActivate {
         CODIGOS_DE_ERROR.INVALID_DISTRIBUTOR,
       );
     }
+    // Único punto por el que un cliente entra a una empresa (`X-Distributor`):
+    // el veto corta todas sus rutas con ella, y sólo con ella. Las rutas
+    // `@SinDistribuidora()` y las públicas sin sesión no pasan por acá.
+    if (
+      !admiteVetado &&
+      (await this.vetos.estaVetado(user.userId, distributorId))
+    ) {
+      throw clienteVetado();
+    }
+    return distributorId;
   }
 
   private extractTokenFromHeader(request: Request): string | null {

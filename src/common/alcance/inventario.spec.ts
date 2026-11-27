@@ -226,6 +226,7 @@ const AMBOS = [
   'PATCH /v2/admin-notifications/read-all',
   'POST /auth',
   'POST /email/change-email',
+  'POST /v3/users/:id/restore',
   'PUT /users/me/photo',
 ];
 

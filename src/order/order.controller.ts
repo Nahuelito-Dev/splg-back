@@ -1,4 +1,5 @@
 // order/order.controller.ts
+import { AdmiteClienteVetado } from '../common/decorators/admite-cliente-vetado.decorator';
 import {
   Controller,
   Get,
@@ -270,6 +271,8 @@ export class OrderController {
   }
 
   @Get('customer/:customerId')
+  // Lectura de un pedido que ya tiene: el veto no la corta.
+  @AdmiteClienteVetado()
   @Permiso('pedidos.ver')
   @Auth(RoleType.CUSTOMER, RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @ApiOperation({
@@ -443,6 +446,8 @@ export class OrderController {
   }
 
   @Get(':id/driver-photo')
+  // Lectura de un pedido que ya tiene: el veto no la corta.
+  @AdmiteClienteVetado()
   @Permiso('pedidos.ver')
   @Auth(
     RoleType.CUSTOMER,
@@ -472,6 +477,8 @@ export class OrderController {
   }
 
   @Get(':id/status-history')
+  // Lectura de un pedido que ya tiene: el veto no la corta.
+  @AdmiteClienteVetado()
   @Permiso('pedidos.ver')
   @Auth(
     RoleType.CUSTOMER,
@@ -510,6 +517,9 @@ export class OrderController {
   }
 
   @Get(':id')
+
+  // Lectura de un pedido que ya tiene: el veto no la corta.
+  @AdmiteClienteVetado()
   @ApiOperation({
     summary: 'Get order by ID',
     description:
@@ -1147,6 +1157,8 @@ export class OrderController {
   }
 
   @Patch(':id/cancel')
+  // Un cliente vetado por la empresa cancela los pedidos que ya tenía con ella.
+  @AdmiteClienteVetado()
   @Permiso('pedidos.gestionar')
   @Auth(
     RoleType.CUSTOMER,

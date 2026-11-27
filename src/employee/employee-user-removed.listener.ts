@@ -18,6 +18,12 @@ export class EmployeeUserRemovedListener {
 
   @OnEvent(EVENTO_USUARIO_DADO_DE_BAJA, { suppressErrors: false })
   async handle(evento: UsuarioDadoDeBajaEvent): Promise<void> {
-    await this.employees.egresarPorBajaDeUsuario(evento.manager, evento.userId);
+    await this.employees.egresarPorBajaDeUsuario(
+      evento.manager,
+      evento.userId,
+      {
+        sinChequeos: evento.sinChequeos,
+      },
+    );
   }
 }

@@ -21,6 +21,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { crearValidationPipe } from '../common/validation/validation-pipe';
 import { DistributorService } from '../distributor/distributor.service';
 import { opcionesDeGraphql } from '../graphql/opciones-de-graphql';
+import { VetoDeClientesService } from '../customer/veto/veto-de-clientes.service';
 import { SupportSessionResolver } from '../support/application/support-session.resolver';
 import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
@@ -144,6 +145,10 @@ async function levantar(
         useValue: { empresaPropiaVigente: jest.fn(() => null) },
       },
       { provide: SupportSessionResolver, useValue: sesionesDeSoporte },
+      {
+        provide: VetoDeClientesService,
+        useValue: { estaVetado: () => Promise.resolve(false) },
+      },
       {
         provide: StaffPermissionsService,
         useValue: {

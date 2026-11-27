@@ -26,6 +26,7 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { crearValidationPipe } from '../../common/validation/validation-pipe';
 import { DistributorService } from '../../distributor/distributor.service';
 import { FirebaseAuthPort } from '../../firebase/ports/firebase-auth.port';
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
 import { SupportSessionResolver } from '../../support/application/support-session.resolver';
 import { User } from '../../users/entities/user.entity';
 import { UserPhotoService } from '../../users/user-photo.service';
@@ -210,6 +211,10 @@ beforeAll(async () => {
       { provide: UserPhotoService, useValue: { firmar: jest.fn() } },
       { provide: DistributorService, useValue: distribuidoras },
       { provide: SupportSessionResolver, useValue: soporte },
+      {
+        provide: VetoDeClientesService,
+        useValue: { estaVetado: () => Promise.resolve(false) },
+      },
       {
         provide: StaffPermissionsService,
         useValue: {

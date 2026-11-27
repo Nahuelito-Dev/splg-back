@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import Decimal from 'decimal.js';
 import { conRespuestaVigilada } from '../../common/interceptors/respuesta-incompleta';
@@ -12,6 +16,11 @@ import {
 } from '../entities/order.entity';
 import { CoverageZonePricingService } from '../../coverage-zone/coverage-zone-pricing.service';
 import { CoverageZoneSurchargeType } from '../../coverage-zone/entities/coverage-zone.entity';
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
+const vetos = {
+  assertNoVetado: jest.fn(() => Promise.resolve()),
+  vigentesDe: jest.fn(() => Promise.resolve(new Map<string, unknown>())),
+};
 
 /**
  * Use-case de creación de pedido. Foco de estos tests: el BRANCH por método
@@ -223,6 +232,7 @@ describe('CreateOrderUseCase', () => {
       paymentSurcharges as unknown as import('../../distributor/payment-surcharge-settings.service').PaymentSurchargeSettingsService,
       { envasesACobrar: jest.fn().mockResolvedValue([]) } as never,
       acceso as never,
+      vetos as unknown as VetoDeClientesService,
     );
   });
 
@@ -263,6 +273,40 @@ describe('CreateOrderUseCase', () => {
     });
 
     it('sin expectedTotal el alta no compara nada', async () => {
+      await expect(useCase.execute({ ...baseDto })).resolves.toBeDefined();
+    });
+  });
+
+  describe('veto de la empresa al cliente', () => {
+    const vetado = (): Error =>
+      Object.assign(new ForbiddenException('vetado'), {
+        response: { code: 'CUSTOMER_VETOED_IN_DISTRIBUTOR' },
+      });
+
+    it('con la empresa del header: 403 y no crea ni cobra nada', async () => {
+      vetos.assertNoVetado.mockRejectedValueOnce(vetado());
+      await expect(
+        useCase.execute({ ...baseDto }, 'dist-1'),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(vetos.assertNoVetado).toHaveBeenCalledWith('cust-1', 'dist-1');
+      expect(queryRunner.manager.save).not.toHaveBeenCalled();
+      expect(paymentsService.createCheckout).not.toHaveBeenCalled();
+    });
+
+    it('SIN header (cae a la empresa por defecto) también se controla contra esa empresa', async () => {
+      vetos.assertNoVetado.mockRejectedValueOnce(vetado());
+      await expect(useCase.execute({ ...baseDto })).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      const [, empresa] = vetos.assertNoVetado.mock.calls[0] as unknown as [
+        string,
+        string,
+      ];
+      expect(empresa).toBeTruthy();
+      expect(queryRunner.manager.save).not.toHaveBeenCalled();
+    });
+
+    it('no vetado: crea el pedido como siempre', async () => {
       await expect(useCase.execute({ ...baseDto })).resolves.toBeDefined();
     });
   });

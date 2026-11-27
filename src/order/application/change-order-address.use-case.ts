@@ -1,3 +1,4 @@
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
 import {
   BadRequestException,
   ConflictException,
@@ -79,6 +80,7 @@ export class ChangeOrderAddressUseCase {
     private readonly realtime: RealtimeDispatchPort,
     private readonly dispatchOrchestrator: DispatchOrchestratorService,
     private readonly redis: RedisService,
+    private readonly vetos: VetoDeClientesService,
   ) {}
 
   async execute(
@@ -124,6 +126,7 @@ export class ChangeOrderAddressUseCase {
       ) {
         throw new NotFoundException('Pedido no encontrado');
       }
+      await this.vetos.assertNoVetado(order.customerId, order.distributorId);
 
       // El estado se re-chequea ADENTRO del lock: si el pedido salió en
       // paralelo, este cambio falla sin escribir.

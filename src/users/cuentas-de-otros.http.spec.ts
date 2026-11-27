@@ -3,6 +3,7 @@ import {
   ConflictException,
   ExecutionContext,
   NotFoundException,
+  ServiceUnavailableException,
   INestApplication,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -23,6 +24,8 @@ import { Admin } from '../admin/entities/admin.entity';
 import { StaffRole } from '../admin/entities/staff-role.entity';
 import { RoleType } from '../common/constants/role-type.enum';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { ALCANCE_KEY } from '../common/decorators/alcance.decorator';
+import { conCodigo } from '../common/errors/con-codigo';
 import { GlobalExceptionFilter } from '../common/filters/global-exception.filter';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { AutoridadSobreCuentas } from '../common/permisos/autoridad-sobre-cuentas';
@@ -34,6 +37,7 @@ import { EmployeePhotoService } from '../employee/employee-photo.service';
 import { UsersController } from './users.controller';
 import { CustomersController } from '../customer/customer.controller';
 import { CustomersService } from '../customer/customer.service';
+import { VetoDeClientesService } from '../customer/veto/veto-de-clientes.service';
 import { UsersService } from './users.service';
 import { UserPhotoService } from './user-photo.service';
 
@@ -46,6 +50,7 @@ const CHOFER = '22222222-3333-4444-8555-666666666666';
 const AJENO = '33333333-4444-4555-8666-777777777777';
 const EMPLEADO = '44444444-5555-4666-8777-888888888888';
 const CLIENTE = '55555555-6666-4777-8888-999999999999';
+const SUPER = '66666666-7777-4888-8999-aaaaaaaaaaaa';
 
 /** Los roles del personal de los admins destino. */
 const ROLES: Record<string, StaffRole> = {
@@ -81,6 +86,8 @@ const TIPOS: Record<string, RoleType> = {
   [CHOFER]: RoleType.DELIVERY,
   [AJENO]: RoleType.ADMIN,
   [YO]: RoleType.ADMIN,
+  [CLIENTE]: RoleType.CUSTOMER,
+  [SUPER]: RoleType.SUPER_ADMIN,
 };
 
 /** Los permisos del admin que pide (`x-permisos`, o `x-todos` para el rol de sistema). */
@@ -123,6 +130,17 @@ describe('Cuentas de otros: matriz HTTP (PATCH/DELETE /users/:id, /block, CU-182
       Promise.resolve({ rol: TIPOS[id], distributorId: D }),
     ),
     perteneceA: jest.fn((id: string) => Promise.resolve(id !== AJENO)),
+    findAlcanceDeBaja: jest.fn((id: string) =>
+      Promise.resolve({
+        rol: TIPOS[id],
+        distributorId: D,
+        deletedAt: new Date(),
+      }),
+    ),
+    perteneceADeBaja: jest.fn((id: string) => Promise.resolve(id !== AJENO)),
+    restore: jest.fn((id: string) =>
+      Promise.resolve({ userId: id, email: 'x@splg.com', blocked: false }),
+    ),
     update: jest.fn((id: string) =>
       Promise.resolve({ userId: id, blocked: false }),
     ),
@@ -207,6 +225,10 @@ describe('Cuentas de otros: matriz HTTP (PATCH/DELETE /users/:id, /block, CU-182
         { provide: GrantEmployeeAccountUseCase, useValue: grant },
         { provide: EmployeePhotoService, useValue: {} },
         { provide: CustomersService, useValue: clientes },
+        {
+          provide: VetoDeClientesService,
+          useValue: { vigentesDe: () => Promise.resolve(new Map()) },
+        },
         Reflector,
         { provide: APP_GUARD, useClass: AuthDePrueba },
         { provide: APP_GUARD, useClass: RolesGuard },
@@ -431,6 +453,153 @@ describe('Cuentas de otros: matriz HTTP (PATCH/DELETE /users/:id, /block, CU-182
         .send({ block: true })
         .expect(200);
     });
+  });
+
+  describe('POST /users/:id/restore (v3)', () => {
+    const restaurar = (id: string) => http().post(`/users/${id}/restore`);
+
+    it('401: sin token', async () => {
+      await restaurar(CHOFER).expect(401);
+    });
+
+    it('400: el id no es un UUID', async () => {
+      await restaurar('no-es-uuid')
+        .set(como(RoleType.ADMIN, 'todos'))
+        .expect(400);
+    });
+
+    it('403: un cliente o un chofer no restauran a nadie', async () => {
+      await restaurar(CHOFER).set(como(RoleType.CUSTOMER)).expect(403);
+      await restaurar(CHOFER).set(como(RoleType.DELIVERY)).expect(403);
+      expect(users.restore).not.toHaveBeenCalled();
+    });
+
+    it('200: un admin con personal.gestionar restaura a un chofer de su empresa', async () => {
+      const res = await restaurar(CHOFER)
+        .set(como(RoleType.ADMIN, ['personal.gestionar']))
+        .expect(200);
+      expect(cuerpoDe(res)).toMatchObject({ user_id: CHOFER });
+      expect(users.restore).toHaveBeenCalledWith(CHOFER, {
+        autorizar: expect.any(Function) as unknown,
+      });
+    });
+
+    it('200: un admin con administradores.gestionar restaura a un admin de su empresa cuyos permisos cubre', async () => {
+      await restaurar(ADMIN_BAJO)
+        .set(como(RoleType.ADMIN, ['administradores.gestionar', 'pedidos.ver']))
+        .expect(200);
+      expect(users.restore).toHaveBeenCalledWith(ADMIN_BAJO, expect.anything());
+    });
+
+    it('403 STAFF_ROLE_TARGET_OUTRANKS: no restaura a un admin con más permisos que los propios (como la baja)', async () => {
+      const body = cuerpoDe(
+        await restaurar(ADMIN_ALTO)
+          .set(
+            como(RoleType.ADMIN, ['administradores.gestionar', 'pedidos.ver']),
+          )
+          .expect(403),
+      );
+      expect(body).toMatchObject({ code: 'STAFF_ROLE_TARGET_OUTRANKS' });
+      expect(users.restore).not.toHaveBeenCalled();
+    });
+
+    it('403 PERMISSION_DENIED: el permiso es el del rol de la cuenta (chofer pide personal.gestionar, admin administradores.gestionar)', async () => {
+      const aChofer = cuerpoDe(
+        await restaurar(CHOFER)
+          .set(como(RoleType.ADMIN, ['administradores.gestionar']))
+          .expect(403),
+      );
+      const aAdmin = cuerpoDe(
+        await restaurar(ADMIN_BAJO)
+          .set(como(RoleType.ADMIN, ['personal.gestionar']))
+          .expect(403),
+      );
+      expect(aChofer).toMatchObject({ code: 'PERMISSION_DENIED' });
+      expect(aAdmin).toMatchObject({ code: 'PERMISSION_DENIED' });
+      expect(users.restore).not.toHaveBeenCalled();
+    });
+
+    it('403 PERMISSION_DENIED: un admin sin ninguno de los dos permisos no entra (clientes.gestionar no alcanza)', async () => {
+      const body = cuerpoDe(
+        await restaurar(CHOFER)
+          .set(como(RoleType.ADMIN, ['clientes.gestionar']))
+          .expect(403),
+      );
+      expect(body).toMatchObject({ code: 'PERMISSION_DENIED' });
+    });
+
+    it('403 CUSTOMER_RESTORE_NOT_ALLOWED: la cuenta de un cliente no la restaura nadie por esta ruta, ni con todos los permisos', async () => {
+      const body = cuerpoDe(
+        await restaurar(CLIENTE).set(como(RoleType.ADMIN, 'todos')).expect(403),
+      );
+      expect(body).toMatchObject({ code: 'CUSTOMER_RESTORE_NOT_ALLOWED' });
+      expect(users.restore).not.toHaveBeenCalled();
+    });
+
+    it('403 COMPANY_ACCOUNT_RESTORE_NOT_ALLOWED: el administrador general no restaura cuentas de una empresa (choferes, admins ni clientes)', async () => {
+      for (const id of [CHOFER, ADMIN_BAJO, CLIENTE]) {
+        const body = cuerpoDe(
+          await restaurar(id).set(como(RoleType.SUPER_ADMIN)).expect(403),
+        );
+        expect(body).toMatchObject({
+          code: 'COMPANY_ACCOUNT_RESTORE_NOT_ALLOWED',
+        });
+      }
+      expect(users.restore).not.toHaveBeenCalled();
+    });
+
+    it('200: el administrador general sí restaura a otro administrador general (cuenta de la plataforma)', async () => {
+      await restaurar(SUPER).set(como(RoleType.SUPER_ADMIN)).expect(200);
+      expect(users.restore).toHaveBeenCalledWith(SUPER, {
+        autorizar: undefined,
+      });
+      expect(users.perteneceADeBaja).not.toHaveBeenCalled();
+    });
+
+    it('404: una cuenta de otra empresa (o que no existe) para un admin', async () => {
+      await restaurar(AJENO).set(como(RoleType.ADMIN, 'todos')).expect(404);
+      users.findAlcanceDeBaja.mockRejectedValueOnce(
+        new NotFoundException('Usuario no encontrado'),
+      );
+      await restaurar(CHOFER).set(como(RoleType.ADMIN, 'todos')).expect(404);
+      expect(users.restore).not.toHaveBeenCalled();
+    });
+
+    it('el administrador general con sesión de soporte no restaura (alcance «ambos»: la sesión es sólo lectura)', () => {
+      expect(
+        Reflect.getMetadata(
+          ALCANCE_KEY,
+          Object.getOwnPropertyDescriptor(UsersController.prototype, 'restore')
+            ?.value as object,
+        ),
+      ).toBe('ambos');
+    });
+
+    it.each([
+      ['USER_NOT_DELETED', 409],
+      ['PLAN_LIMIT_REACHED', 409],
+      ['USER_RESTORE_CONFLICT', 409],
+      ['AUTH_ACCOUNT_MISSING', 409],
+      ['AUTH_PROVIDER_UNAVAILABLE', 503],
+    ])(
+      '%s (%i): lo que decide el servicio llega con su code',
+      async (code, status) => {
+        users.restore.mockRejectedValueOnce(
+          conCodigo(
+            status === 409 ? ConflictException : ServiceUnavailableException,
+            status,
+            'texto',
+            code,
+          ),
+        );
+        const body = cuerpoDe(
+          await restaurar(CHOFER)
+            .set(como(RoleType.ADMIN, ['personal.gestionar']))
+            .expect(status),
+        );
+        expect(body).toMatchObject({ code });
+      },
+    );
   });
 
   describe('POST /employees/:id/account (CU-182)', () => {

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import Decimal from 'decimal.js';
@@ -24,6 +25,11 @@ import { OrderStatusHistory } from '../entities/order-status-history.entity';
 import { RedisService } from '../../redis/redis.service';
 import { conRespuestaVigilada } from '../../common/interceptors/respuesta-incompleta';
 import { RoleType } from '../../common/constants/role-type.enum';
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
+const vetos = {
+  assertNoVetado: jest.fn(() => Promise.resolve()),
+  vigentesDe: jest.fn(() => Promise.resolve(new Map<string, unknown>())),
+};
 
 /**
  * Edición de un pedido pendiente: sólo en `pending` sin chofer y sin pago
@@ -171,6 +177,7 @@ describe('UpdateOrderUseCase', () => {
       orquestador as unknown as DispatchOrchestratorService,
       redis as unknown as RedisService,
       { envasesACobrar: jest.fn().mockResolvedValue([]) } as never,
+      vetos as unknown as VetoDeClientesService,
     );
   });
 
@@ -188,6 +195,26 @@ describe('UpdateOrderUseCase', () => {
     expect(stock.reajustarReserva).not.toHaveBeenCalled();
     expect(queryRunner.manager.save).not.toHaveBeenCalled();
     expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
+  });
+
+  describe('veto de la empresa al cliente (pedidos ya hechos)', () => {
+    it('un cliente vetado NO edita su pedido con esa empresa: 403 y no toca stock ni guarda', async () => {
+      vetos.assertNoVetado.mockRejectedValueOnce(
+        new ForbiddenException('vetado'),
+      );
+      await expect(
+        useCase.execute('o1', { notes: 'x' }, 'c1', null, RoleType.CUSTOMER),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(vetos.assertNoVetado).toHaveBeenCalledWith('c1', 'd1');
+      expect(stock.reajustarReserva).not.toHaveBeenCalled();
+      expect(queryRunner.manager.save).not.toHaveBeenCalled();
+      expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
+    });
+
+    it('el admin edita igual (el veto es del cliente, no de la empresa)', async () => {
+      await useCase.execute('o1', { notes: 'x' }, 'u1', 'd1');
+      expect(vetos.assertNoVetado).not.toHaveBeenCalled();
+    });
   });
 
   it('un pedido pendiente pero con chofer asignado no se edita (409)', async () => {

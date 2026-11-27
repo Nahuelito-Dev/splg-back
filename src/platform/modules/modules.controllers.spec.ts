@@ -2,6 +2,7 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { PlatformAccessModule } from '../access/platform-access.module';
+import { TopesDelPlanService } from '../access/topes-del-plan.service';
 import { AccesoDeLaEmpresa } from '../access/acceso-de-la-empresa.service';
 import {
   CATALOGO_DE_MODULOS,
@@ -137,9 +138,9 @@ describe('catálogo de módulos', () => {
     );
   });
 
-  it('el módulo de acceso es global y exporta AccesoDeLaEmpresa', () => {
+  it('el módulo de acceso es global y exporta AccesoDeLaEmpresa y los topes del plan', () => {
     expect(
       Reflect.getMetadata(MODULE_METADATA.EXPORTS, PlatformAccessModule),
-    ).toEqual([AccesoDeLaEmpresa]);
+    ).toEqual([AccesoDeLaEmpresa, TopesDelPlanService]);
   });
 });

@@ -7,6 +7,11 @@ import { RoleType } from '../../common/constants/role-type.enum';
 import { OrderDeliveryMode } from '../entities/order.entity';
 import { DeliveryOptionsUseCase } from './delivery-options.use-case';
 import { expressSettingsPorDefecto } from '../../distributor/express-settings';
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
+const vetos = {
+  assertNoVetado: jest.fn(() => Promise.resolve()),
+  vigentesDe: jest.fn(() => Promise.resolve(new Map<string, unknown>())),
+};
 
 const CLIENTE = { userId: 'cli-1', role: RoleType.CUSTOMER };
 const ADMIN = { userId: 'adm-1', role: RoleType.ADMIN };
@@ -42,6 +47,7 @@ describe('DeliveryOptionsUseCase (CU-148)', () => {
       addresses as never,
       express as never,
       distributors as never,
+      vetos as unknown as VetoDeClientesService,
     );
   });
 
@@ -96,6 +102,17 @@ describe('DeliveryOptionsUseCase (CU-148)', () => {
   it('cliente sin X-Distributor: usa la distribuidora por defecto', async () => {
     await useCase.execute({ addressId: 'dir-1' }, null, CLIENTE);
     expect(express.evaluar).toHaveBeenCalledWith('dist-def', expect.anything());
+  });
+
+  it('un cliente vetado por la empresa (también la por defecto, sin header): 403 y no evalúa nada', async () => {
+    vetos.assertNoVetado.mockRejectedValueOnce(
+      new ForbiddenException('vetado'),
+    );
+    await expect(
+      useCase.execute({ addressId: 'dir-1' }, null, CLIENTE),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(vetos.assertNoVetado).toHaveBeenCalledWith('cli-1', 'dist-def');
+    expect(express.evaluar).not.toHaveBeenCalled();
   });
 
   it('sin ninguna distribuidora sólo ofrece la programada', async () => {

@@ -1,4 +1,9 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import { TopesDelPlanService } from '../platform/access/topes-del-plan.service';
 import { Repository } from 'typeorm';
 import { AdminService } from './admin.service';
 import { AdminMapper } from './admin.mapper';
@@ -22,8 +27,9 @@ describe('AdminService', () => {
     save: jest.Mock;
     exists: jest.Mock;
     findOne: jest.Mock;
-    manager: { exists: jest.Mock };
+    manager: { exists: jest.Mock; transaction: jest.Mock };
   };
+  let topes: { asegurarLugar: jest.Mock };
   let users: { findById: jest.Mock; update: jest.Mock; remove: jest.Mock };
   let roles: { findOne: jest.Mock };
   let qb: { leftJoinAndSelect: jest.Mock; where: jest.Mock; getOne: jest.Mock };
@@ -44,14 +50,21 @@ describe('AdminService', () => {
       save: jest.fn((a: Admin) => Promise.resolve(a)),
       exists: jest.fn().mockResolvedValue(false),
       findOne: jest.fn(),
-      manager: { exists: existeDistribuidora },
+      manager: {
+        exists: existeDistribuidora,
+        transaction: jest.fn((fn: (m: unknown) => unknown) =>
+          fn({ getRepository: () => admins }),
+        ),
+      },
     };
+    topes = { asegurarLugar: jest.fn().mockResolvedValue(undefined) };
     users = { findById: jest.fn(), update: jest.fn(), remove: jest.fn() };
     roles = { findOne: jest.fn() };
     service = new AdminService(
       admins as unknown as Repository<Admin>,
       users as unknown as UsersService,
       roles as unknown as RoleService,
+      topes as unknown as TopesDelPlanService,
     );
   });
 
@@ -197,6 +210,37 @@ describe('AdminService', () => {
       where: { adminId: 'a-nuevo' },
       relations: ['staffRole'],
     });
+  });
+
+  it('POST /admin respeta el tope de administradores del plan, dentro de la transacción del alta', async () => {
+    users.findById.mockResolvedValue({ userId: 'u1', roleId: 'r-admin' });
+    roles.findOne.mockResolvedValue({ roleId: 'r-admin', type: 'admin' });
+    await service.create({ user_id: 'u1', distributor_id: 'd1' }, 'd1');
+    expect(topes.asegurarLugar).toHaveBeenCalledWith(
+      expect.anything(),
+      'd1',
+      'admin',
+    );
+    expect(topes.asegurarLugar.mock.invocationCallOrder[0]).toBeLessThan(
+      admins.save.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('con el tope alcanzado: 409 PLAN_LIMIT_REACHED y no se guarda el perfil', async () => {
+    users.findById.mockResolvedValue({ userId: 'u1', roleId: 'r-admin' });
+    roles.findOne.mockResolvedValue({ roleId: 'r-admin', type: 'admin' });
+    topes.asegurarLugar.mockRejectedValue(new ConflictException('tope'));
+    await expect(
+      service.create({ user_id: 'u1', distributor_id: 'd1' }, 'd1'),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(admins.save).not.toHaveBeenCalled();
+  });
+
+  it('un super admin no cuenta para ningún tope', async () => {
+    users.findById.mockResolvedValue({ userId: 'u1', roleId: 'r-super' });
+    roles.findOne.mockResolvedValue({ roleId: 'r-super', type: 'super_admin' });
+    await service.create({ user_id: 'u1' });
+    expect(topes.asegurarLugar).not.toHaveBeenCalled();
   });
 
   it('alta de plataforma (sin empresa en contexto): la del cuerpo tiene que existir', async () => {

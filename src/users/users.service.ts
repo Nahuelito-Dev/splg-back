@@ -10,6 +10,7 @@ import {
   NotFoundException,
   ConflictException,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -26,6 +27,14 @@ import {
   ChoferDadoDeBajaEvent,
   EVENTO_CHOFER_DADO_DE_BAJA,
 } from '../delivery/events/chofer-dado-de-baja.event';
+import {
+  ChoferRestauradoEvent,
+  EVENTO_CHOFER_RESTAURADO,
+} from '../delivery/events/chofer-restaurado.event';
+import {
+  EVENTO_USUARIO_RESTAURADO,
+  UsuarioRestauradoEvent,
+} from './events/usuario-restaurado.event';
 import {
   EVENTO_USUARIO_DADO_DE_BAJA,
   UsuarioDadoDeBajaEvent,
@@ -50,6 +59,11 @@ import {
 import { usuarioDeLaDistribuidora } from '../common/tenancy/pertenencia';
 import { emailIgualA, normalizarEmail } from '../common/utils/email.util';
 import { bloquearChoferes } from '../common/locks/chofer-lock';
+import { CODIGOS_DE_ERROR, conCodigo } from '../common/errors/con-codigo';
+import { TopesDelPlanService } from '../platform/access/topes-del-plan.service';
+import { Delivery } from '../delivery/entities/delivery.entity';
+import { Customer } from '../customer/entities/customer.entity';
+import { UserAddress } from '../user-address/entities/user-address.entity';
 import { OrderLookupService } from '../order/lookup/order-lookup.service';
 import { RedisService } from '../redis/redis.service';
 import {
@@ -111,6 +125,7 @@ export class UsersService {
     private readonly eventos: EventEmitter2,
     private readonly orderLookup: OrderLookupService,
     private readonly redisService: RedisService,
+    private readonly topes: TopesDelPlanService,
   ) {}
 
   /**
@@ -683,6 +698,260 @@ export class UsersService {
       assertQuedaQuienGestioneRoles(
         await contarGestoresDeRoles(manager, perfil.distributorId),
         await contarGestoresDeRoles(manager, perfil.distributorId, user.userId),
+      );
+    }
+  }
+
+  /**
+   * El rol y la distribuidora de una cuenta, también si está dada de baja
+   * (para decidir quién puede restaurarla). 404 si no existe.
+   */
+  async findAlcanceDeBaja(id: string): Promise<{
+    rol: string | undefined;
+    distributorId: string | null;
+    deletedAt: Date | null;
+  }> {
+    const user = await this.userRepository.findOne({
+      where: { userId: id },
+      withDeleted: true,
+      relations: ['role', 'delivery', 'admins'],
+    });
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+    return {
+      rol: user.role?.type,
+      distributorId:
+        user.delivery?.distributorId ?? user.admins?.[0]?.distributorId ?? null,
+      deletedAt: user.deletedAt ?? null,
+    };
+  }
+
+  /** `perteneceA`, pero también para una cuenta dada de baja. */
+  async perteneceADeBaja(
+    userId: string,
+    distributorId: string,
+  ): Promise<boolean> {
+    const cantidad = await this.userRepository
+      .createQueryBuilder('user')
+      .withDeleted()
+      .where('user.userId = :userId', { userId })
+      .andWhere(usuarioDeLaDistribuidora('user.userId'), { distributorId })
+      .getCount();
+    return cantidad > 0;
+  }
+
+  /**
+   * Deshace la baja de una cuenta y devuelve todo lo que la baja apagó: el
+   * usuario y los perfiles que dio de baja con él (cliente, chofer,
+   * direcciones: los de la misma fecha), el legajo (vuelve como estaba y
+   * vinculado a la cuenta, por `usuario.restaurado`) y el vehículo que liberó
+   * (por `chofer.restaurado`). El radar de despacho no se toca: el chofer
+   * vuelve a él cuando su app informa su posición.
+   *
+   * La base va en UNA transacción: si el chofer o el administrador pasa el tope
+   * del plan de su empresa (`PLAN_LIMIT_REACHED`, con el lock de la empresa), o
+   * su correo o teléfono ya los usa otra cuenta activa (`USER_RESTORE_CONFLICT`),
+   * nada cambia. La cuenta de Firebase, que la baja deshabilitó (no borró), se
+   * habilita DESPUÉS del commit, para no sostener los locks durante una llamada
+   * de red; si el proveedor falla, la restauración se deshace en otra
+   * transacción y la respuesta es 503 (`AUTH_PROVIDER_UNAVAILABLE`): se puede
+   * reintentar.
+   */
+  async restore(
+    id: string,
+    opciones: { autorizar?: AutorizarEnTransaccion } = {},
+  ): Promise<User> {
+    const user = await this.userRepository.findOne({
+      where: { userId: id },
+      withDeleted: true,
+      relations: ['role', 'delivery', 'admins'],
+    });
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+    if (!user.deletedAt) {
+      throw this.noEstaDadoDeBaja();
+    }
+    const bajaAt = user.deletedAt;
+
+    await withTransactionRetry(
+      () =>
+        this.dataSource.transaction(async (manager) => {
+          // El lock del plan va PRIMERO, como en el alta: la regla sobre la cuenta
+          // de un admin toma después el de roles de la empresa, y el orden tiene
+          // que ser el mismo en todos lados para no cerrar un ciclo.
+          const tipo = user.role?.type;
+          if (tipo === String(RoleType.DELIVERY) && user.delivery) {
+            await this.topes.asegurarLugar(
+              manager,
+              user.delivery.distributorId,
+              RoleType.DELIVERY,
+            );
+          }
+          const perfilAdmin = user.admins?.[0];
+          if (tipo === String(RoleType.ADMIN) && perfilAdmin?.distributorId) {
+            await this.topes.asegurarLugar(
+              manager,
+              perfilAdmin.distributorId,
+              RoleType.ADMIN,
+            );
+          }
+          if (opciones.autorizar) await opciones.autorizar(manager);
+          // El usuario se bloquea y se vuelve a mirar: dos restauraciones
+          // iguales a la vez, o una baja nueva, se ven entre sí.
+          const estado: { deleted: boolean }[] = await manager.query(
+            `SELECT "deletedAt" IS NOT NULL AS deleted FROM "user" WHERE user_id = $1 FOR UPDATE`,
+            [id],
+          );
+          if (!estado[0]?.deleted) throw this.noEstaDadoDeBaja();
+
+          await this.assertSinConflictoAlRestaurar(manager, user);
+
+          // Los perfiles que la baja dio de baja con él comparten su fecha
+          // (una sola transacción): los que se dieron de baja antes, por
+          // separado, no vuelven.
+          const conLaMismaBaja =
+            '"user_id" = :id AND "deletedAt" = (SELECT "deletedAt" FROM "user" WHERE "user_id" = :id)';
+          for (const perfil of [Delivery, Customer, UserAddress]) {
+            await manager
+              .createQueryBuilder()
+              .restore()
+              .from(perfil)
+              .where(conLaMismaBaja, { id })
+              .execute();
+          }
+          await manager.restore(User, id);
+
+          if (user.delivery) {
+            await this.eventos.emitAsync(
+              EVENTO_CHOFER_RESTAURADO,
+              new ChoferRestauradoEvent(
+                user.delivery.deliveryId,
+                bajaAt,
+                manager,
+              ),
+            );
+          }
+          await this.eventos.emitAsync(
+            EVENTO_USUARIO_RESTAURADO,
+            new UsuarioRestauradoEvent(id, manager),
+          );
+        }),
+      { context: 'restauración de usuario' },
+    );
+
+    if (user.firebaseUid) {
+      await this.habilitarCuentaOCompensar(id, user.firebaseUid);
+    }
+    return this.findOne(id);
+  }
+
+  /**
+   * Habilita la cuenta de Firebase ya con la restauración confirmada. Si falla,
+   * la deshace (en otra transacción) y responde 503: sin cuenta de acceso
+   * habilitada, restaurar no sirve y no puede quedar a medias.
+   */
+  private async habilitarCuentaOCompensar(
+    userId: string,
+    firebaseUid: string,
+  ): Promise<void> {
+    let faltaEnElProveedor = false;
+    try {
+      await this.firebaseAuth.updateUser(firebaseUid, { disabled: false });
+      return;
+    } catch (error) {
+      faltaEnElProveedor = errorCode(error) === 'auth/user-not-found';
+      this.logger.error(
+        `No se pudo habilitar la cuenta de Firebase ${firebaseUid} al restaurar el usuario ${userId}: ${errorMessage(error)}`,
+      );
+    }
+    try {
+      await this.deshacerRestauracion(userId);
+    } catch (error) {
+      this.logger.error(
+        `El usuario ${userId} quedó RESTAURADO en la base con su cuenta de Firebase ${firebaseUid} deshabilitada: darlo de baja de nuevo o habilitarla a mano. Causa: ${errorMessage(error)}`,
+      );
+    }
+    if (faltaEnElProveedor) {
+      throw conCodigo(
+        ConflictException,
+        409,
+        'La cuenta de acceso ya no existe en el proveedor de autenticación: no se puede restaurar. Reintentar no lo arregla; hay que dar de alta una cuenta nueva.',
+        CODIGOS_DE_ERROR.AUTH_ACCOUNT_MISSING,
+      );
+    }
+    throw conCodigo(
+      ServiceUnavailableException,
+      503,
+      'No se pudo habilitar la cuenta de acceso. La cuenta sigue dada de baja: reintentá en unos minutos.',
+      CODIGOS_DE_ERROR.AUTH_PROVIDER_UNAVAILABLE,
+    );
+  }
+
+  /**
+   * El deshacer de una restauración: la misma baja de siempre (usuario,
+   * perfiles, vehículo y legajo por sus eventos) pero sin las condiciones de una
+   * baja nueva (el último administrador, los pedidos en curso): se vuelve al
+   * estado de antes, que ya era una baja válida.
+   */
+  private async deshacerRestauracion(userId: string): Promise<void> {
+    await withTransactionRetry(
+      () =>
+        this.dataSource.transaction(async (manager) => {
+          const user = await manager.getRepository(User).findOne({
+            where: { userId },
+            relations: ['customer', 'delivery', 'addresses'],
+          });
+          if (!user) return;
+          await manager.query(
+            `SELECT 1 FROM "user" WHERE user_id = $1 FOR UPDATE`,
+            [userId],
+          );
+          if (user.delivery) {
+            await this.eventos.emitAsync(
+              EVENTO_CHOFER_DADO_DE_BAJA,
+              new ChoferDadoDeBajaEvent(user.delivery.deliveryId, manager),
+            );
+          }
+          await manager.softRemove(user);
+          await this.eventos.emitAsync(
+            EVENTO_USUARIO_DADO_DE_BAJA,
+            new UsuarioDadoDeBajaEvent(userId, manager, true),
+          );
+        }),
+      { context: 'deshacer la restauración de un usuario' },
+    );
+  }
+
+  private noEstaDadoDeBaja(): ConflictException {
+    return conCodigo(
+      ConflictException,
+      409,
+      'El usuario no está dado de baja',
+      CODIGOS_DE_ERROR.USER_NOT_DELETED,
+    );
+  }
+
+  /** El correo y el teléfono no pueden estar en uso por otra cuenta activa. */
+  private async assertSinConflictoAlRestaurar(
+    manager: EntityManager,
+    user: User,
+  ): Promise<void> {
+    const filas: unknown[] = await manager.query(
+      `SELECT 1 FROM "user"
+        WHERE user_id <> $1 AND "deletedAt" IS NULL
+          AND (($2::text IS NOT NULL AND lower(email) = lower($2))
+            OR ($3::text IS NOT NULL AND phone_number = $3))
+        LIMIT 1`,
+      [user.userId, user.email ?? null, user.phoneNumber ?? null],
+    );
+    if (filas.length > 0) {
+      throw conCodigo(
+        ConflictException,
+        409,
+        'No se puede restaurar: el correo o el teléfono de la cuenta ya lo usa otra cuenta activa',
+        CODIGOS_DE_ERROR.USER_RESTORE_CONFLICT,
       );
     }
   }

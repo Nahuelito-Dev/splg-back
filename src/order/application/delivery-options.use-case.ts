@@ -1,3 +1,4 @@
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
 import {
   BadRequestException,
   ForbiddenException,
@@ -26,6 +27,7 @@ export class DeliveryOptionsUseCase {
     private readonly addresses: UserAddressService,
     private readonly express: ExpressAvailabilityService,
     private readonly distributors: DistributorService,
+    private readonly vetos: VetoDeClientesService,
   ) {}
 
   async execute(
@@ -57,6 +59,9 @@ export class DeliveryOptionsUseCase {
 
     const distribuidora =
       distributorId ?? (await this.distributors.getDefault())?.distributorId;
+    if (distribuidora) {
+      await this.vetos.assertNoVetado(customerId, distribuidora);
+    }
     const express = distribuidora
       ? await this.express.evaluar(distribuidora, address)
       : null;

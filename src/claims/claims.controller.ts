@@ -52,10 +52,13 @@ import { RoleType } from '../common/constants/role-type.enum';
 import { CurrentDistributor } from '../common/decorators/current-distributor.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { AdmiteClienteVetado } from '../common/decorators/admite-cliente-vetado.decorator';
 import { Permiso } from '../common/decorators/permiso.decorator';
 
 @ApiTags('Claims')
 @ApiBearerAuth()
+// Un cliente vetado por la empresa puede reclamar sobre lo que ya compró con ella.
+@AdmiteClienteVetado()
 @Controller('claims')
 export class ClaimsController {
   constructor(private readonly claimsService: ClaimsService) {}

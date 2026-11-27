@@ -13,11 +13,22 @@ import {
   PublicIdentificable,
 } from '../../common/decorators/isPublic.decorator';
 import { SinDistribuidora } from '../../common/decorators/sin-distribuidora.decorator';
+import { AdmiteClienteVetado } from '../../common/decorators/admite-cliente-vetado.decorator';
 import { Auth } from '../../common/decorators/auth.decorator';
 import { soporteTerminado } from '../../common/errors/soporte';
 import { SupportSessionResolver } from '../../support/application/support-session.resolver';
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
 import { identidadPorCorreo } from '../testing/identidad-por-correo';
 import { IdentidadDeSesionService } from '../identidad/identidad-de-sesion.service';
+
+/** El veto de clientes: por omisión nadie está vetado. */
+function vetosDe(vetados: string[] = []): VetoDeClientesService {
+  return {
+    estaVetado: jest.fn((userId: string) =>
+      Promise.resolve(vetados.includes(userId)),
+    ),
+  } as unknown as VetoDeClientesService;
+}
 
 /** Un resolvedor de sesiones de soporte que falla si alguien lo llama. */
 function soporteNoUsado(): SupportSessionResolver {
@@ -126,6 +137,7 @@ describe('AuthGuard — @SinDistribuidora() ignora el header, no el tenant', () 
       identidadPorCorreo((email) =>
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
+      vetosDe(),
     );
   });
 
@@ -246,6 +258,7 @@ describe('AuthGuard — @PublicIdentificable()', () => {
       identidadPorCorreo((email) =>
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
+      vetosDe(),
     );
   });
 
@@ -351,6 +364,7 @@ describe('AuthGuard — mensajes del 401', () => {
       identidadPorCorreo((email) =>
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
+      vetosDe(),
     );
   });
 
@@ -460,6 +474,7 @@ describe('AuthGuard — modo soporte del super admin', () => {
       identidadPorCorreo((email) =>
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
+      vetosDe(),
     );
   });
 
@@ -610,6 +625,7 @@ describe('AuthGuard — empresa propia de la plataforma', () => {
       identidadPorCorreo((email) =>
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
+      vetosDe(),
     );
   });
 
@@ -791,6 +807,7 @@ describe('AuthGuard — cada 401 trae su código', () => {
       identidadPorCorreo((email) =>
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
+      vetosDe(),
     );
   });
 
@@ -1074,6 +1091,7 @@ describe('AuthGuard — identidad por firebase_uid', () => {
       {} as unknown as DistributorService,
       soporteNoUsado(),
       new IdentidadDeSesionService(usersService as unknown as UsersService),
+      vetosDe(),
     );
   });
 
@@ -1189,5 +1207,133 @@ describe('AuthGuard — identidad por firebase_uid', () => {
     expect(req.user).toBeUndefined();
     expect(req.distributorId).toBeNull();
     expect(req.tokenDeAcceso).toBeUndefined();
+  });
+});
+
+describe('AuthGuard — veto de un cliente por una distribuidora', () => {
+  const reflector = new Reflector();
+  const VETADA = '3f1c5a52-6a3e-4d6c-9a0e-2f7b6a1d9c11';
+  const OTRA = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+  let authService: { decodeToken: jest.Mock };
+  let usersService: { findOneByEmail: jest.Mock };
+  let distributorService: {
+    findBySlug: jest.Mock;
+    assertActive: jest.Mock;
+    empresaPropiaVigente: jest.Mock;
+  };
+  let guard: AuthGuard;
+  let estaVetado: jest.Mock;
+
+  const cliente = {
+    userId: 'cliente-1',
+    email: 'cliente@splg.com',
+    blocked: false,
+    role: { type: RoleType.CUSTOMER },
+  } as unknown as User;
+
+  const headers = (distribuidora?: string): Record<string, string> => ({
+    authorization: 'Bearer token-valido',
+    'x-client-source': 'customer-app',
+    ...(distribuidora ? { 'x-distributor': distribuidora } : {}),
+  });
+
+  beforeEach(() => {
+    authService = {
+      decodeToken: jest.fn().mockResolvedValue({ email: cliente.email }),
+    };
+    usersService = {
+      findOneByEmail: jest.fn().mockResolvedValue(cliente),
+    };
+    distributorService = {
+      findBySlug: jest.fn(),
+      assertActive: jest.fn((id: string) =>
+        Promise.resolve({ distributorId: id }),
+      ),
+      empresaPropiaVigente: jest.fn().mockResolvedValue(null),
+    };
+    // Vetado sólo en VETADA: el doble real recibe (usuario, empresa).
+    estaVetado = jest.fn((userId: string, distribuidora: string) =>
+      Promise.resolve(userId === 'cliente-1' && distribuidora === VETADA),
+    );
+    guard = new AuthGuard(
+      reflector,
+      authService as unknown as AuthService,
+      usersService as unknown as UsersService,
+      distributorService as unknown as DistributorService,
+      soporteNoUsado(),
+      identidadPorCorreo((email) =>
+        (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
+      ),
+      { estaVetado } as unknown as VetoDeClientesService,
+    );
+  });
+
+  it('403 CUSTOMER_VETOED_IN_DISTRIBUTOR en toda ruta de cliente con la empresa que lo vetó', async () => {
+    const request = requestCon(headers(VETADA));
+    await expect(guard.canActivate(contextoCon(request))).rejects.toMatchObject(
+      {
+        status: 403,
+        response: { code: 'CUSTOMER_VETOED_IN_DISTRIBUTOR' },
+      },
+    );
+    expect(request.user).toBeUndefined();
+  });
+
+  it('una ruta marcada @AdmiteClienteVetado (cancelar, reclamar) no corta al vetado con la empresa que lo vetó', async () => {
+    class Cancelar {
+      @AdmiteClienteVetado()
+      metodo(): void {}
+    }
+    const request = requestCon(headers(VETADA));
+    await expect(
+      guard.canActivate(contextoCon(request, Cancelar)),
+    ).resolves.toBe(true);
+    expect(request.distributorId).toBe(VETADA);
+    expect(estaVetado).not.toHaveBeenCalled();
+  });
+
+  it('con otra empresa opera normal', async () => {
+    const request = requestCon(headers(OTRA));
+    await expect(guard.canActivate(contextoCon(request))).resolves.toBe(true);
+    expect(request.distributorId).toBe(OTRA);
+  });
+
+  it('sin X-Distributor el guard no decide empresa (catálogo y rutas sin empresa); el veto del pedido se controla donde se la decide, en los casos de uso', async () => {
+    const request = requestCon(headers());
+    await expect(guard.canActivate(contextoCon(request))).resolves.toBe(true);
+    expect(estaVetado).not.toHaveBeenCalled();
+  });
+
+  it('una ruta @SinDistribuidora() ignora el header y por lo tanto el veto', async () => {
+    const request = requestCon(headers(VETADA));
+    await expect(
+      guard.canActivate(contextoCon(request, ControladorMarcadoEnClase)),
+    ).resolves.toBe(true);
+    expect(estaVetado).not.toHaveBeenCalled();
+  });
+
+  it('el catálogo público con sesión: un vetado queda anónimo, no se rompe', async () => {
+    const request = requestCon(headers(VETADA));
+    await expect(
+      guard.canActivate(contextoCon(request, ControladorPublicoIdentificable)),
+    ).resolves.toBe(true);
+    expect(request.user).toBeUndefined();
+    expect(request.distributorId).toBeNull();
+  });
+
+  it('el personal de la empresa no pasa por el veto (su empresa sale de su perfil)', async () => {
+    usersService.findOneByEmail.mockResolvedValue({
+      userId: 'admin-1',
+      email: 'admin@splg.com',
+      blocked: false,
+      role: { type: RoleType.ADMIN },
+      admins: [{ distributorId: VETADA }],
+    });
+    const request = requestCon({
+      ...headers(VETADA),
+      'x-client-source': 'panel-app',
+    });
+    await expect(guard.canActivate(contextoCon(request))).resolves.toBe(true);
+    expect(estaVetado).not.toHaveBeenCalled();
   });
 });

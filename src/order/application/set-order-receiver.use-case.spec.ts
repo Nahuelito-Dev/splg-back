@@ -1,4 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   MENSAJE_RECEPTOR_CANCELADO,
@@ -6,6 +10,11 @@ import {
   SetOrderReceiverUseCase,
 } from './set-order-receiver.use-case';
 import { Order, OrderStatus } from '../entities/order.entity';
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
+const vetos = {
+  assertNoVetado: jest.fn(() => Promise.resolve()),
+  vigentesDe: jest.fn(() => Promise.resolve(new Map<string, unknown>())),
+};
 
 describe('SetOrderReceiverUseCase (CU-128)', () => {
   let useCase: SetOrderReceiverUseCase;
@@ -38,11 +47,14 @@ describe('SetOrderReceiverUseCase (CU-128)', () => {
       where: jest.fn().mockReturnThis(),
       getOne: jest.fn(() => Promise.resolve(locked)),
     };
-    useCase = new SetOrderReceiverUseCase({
-      transaction: jest.fn((fn: (m: unknown) => unknown) =>
-        fn({ createQueryBuilder: () => qb, save }),
-      ),
-    } as unknown as DataSource);
+    useCase = new SetOrderReceiverUseCase(
+      {
+        transaction: jest.fn((fn: (m: unknown) => unknown) =>
+          fn({ createQueryBuilder: () => qb, save }),
+        ),
+      } as unknown as DataSource,
+      vetos as unknown as VetoDeClientesService,
+    );
   });
 
   it.each([OrderStatus.PENDING, OrderStatus.ACCEPTED, OrderStatus.ON_THE_WAY])(
@@ -59,6 +71,17 @@ describe('SetOrderReceiverUseCase (CU-128)', () => {
       );
     },
   );
+
+  it('un cliente vetado por la empresa no cambia el receptor: 403 y no escribe', async () => {
+    vetos.assertNoVetado.mockRejectedValueOnce(
+      new ForbiddenException('vetado'),
+    );
+    await expect(useCase.execute('o1', dto, 'c1', 'd1')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(vetos.assertNoVetado).toHaveBeenCalledWith('c1', 'd1');
+    expect(save).not.toHaveBeenCalled();
+  });
 
   it('un pedido entregado se rechaza (409) y no escribe', async () => {
     locked = makeOrder({ status: OrderStatus.DELIVERED });

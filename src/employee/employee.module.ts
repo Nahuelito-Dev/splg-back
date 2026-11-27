@@ -7,6 +7,7 @@ import { JobPositionController } from './job-position.controller';
 import { EmployeeService } from './employee.service';
 import { JobPositionService } from './job-position.service';
 import { EmployeeUserRemovedListener } from './employee-user-removed.listener';
+import { EmployeeUserRestoredListener } from './employee-user-restored.listener';
 import { JobPositionSeedListener } from './job-position-seed.listener';
 import { EmployeeRulesRegistry } from './employee-rules.registry';
 import { EmployeeAttachmentOwnerResolver } from './employee-attachment-owner.resolver';
@@ -43,6 +44,7 @@ import { AttachmentModule } from '../attachment/attachment.module';
     JobPositionService,
     JobPositionSeedListener,
     EmployeeUserRemovedListener,
+    EmployeeUserRestoredListener,
     EmployeeRulesRegistry,
     EmployeeAttachmentOwnerResolver,
     TerminateEmployeeUseCase,

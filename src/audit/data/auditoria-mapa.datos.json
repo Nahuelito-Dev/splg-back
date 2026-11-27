@@ -597,6 +597,22 @@
       "orderColumn": null
     },
     {
+      "table": "customer_veto",
+      "entity": "CustomerVeto",
+      "pk": [
+        "veto_id"
+      ],
+      "deleteColumn": null,
+      "distributorMode": "column",
+      "distributorColumn": "distributor_id",
+      "parentTable": null,
+      "parentFkColumn": null,
+      "parentPkColumn": null,
+      "parentDistributorColumn": null,
+      "orderProperty": null,
+      "orderColumn": null
+    },
+    {
       "table": "cylinder",
       "entity": "Cylinder",
       "pk": [
@@ -4819,6 +4835,62 @@
       "position": 7
     },
     {
+      "table": "customer_veto",
+      "column": "veto_id",
+      "property": "vetoId",
+      "secret": false,
+      "kind": "text",
+      "position": 0
+    },
+    {
+      "table": "customer_veto",
+      "column": "user_id",
+      "property": "userId",
+      "secret": false,
+      "kind": "text",
+      "position": 1
+    },
+    {
+      "table": "customer_veto",
+      "column": "distributor_id",
+      "property": "distributorId",
+      "secret": false,
+      "kind": "text",
+      "position": 2
+    },
+    {
+      "table": "customer_veto",
+      "column": "reason",
+      "property": "reason",
+      "secret": false,
+      "kind": "text",
+      "position": 3
+    },
+    {
+      "table": "customer_veto",
+      "column": "vetoed_by_user_id",
+      "property": "vetoedByUserId",
+      "secret": false,
+      "kind": "text",
+      "position": 4
+    },
+    {
+      "table": "customer_veto",
+      "column": "lifted_at",
+      "property": "liftedAt",
+      "secret": false,
+      "kind": "timestamp",
+      "position": 5
+    },
+    {
+      "table": "customer_veto",
+      "column": "lifted_by_user_id",
+      "property": "liftedByUserId",
+      "secret": false,
+      "kind": "text",
+      "position": 6
+    },
+    {
       "table": "cylinder",
       "column": "cylinder_id",
       "property": "cylinderId",
@@ -6508,11 +6580,19 @@
     },
     {
       "table": "employee",
+      "column": "user_removal",
+      "property": "userRemoval",
+      "secret": false,
+      "kind": "json",
+      "position": 25
+    },
+    {
+      "table": "employee",
       "column": "bank_cbu",
       "property": "bankCbu",
       "secret": false,
       "kind": "text",
-      "position": 25
+      "position": 26
     },
     {
       "table": "employee",
@@ -6520,7 +6600,7 @@
       "property": "notes",
       "secret": false,
       "kind": "text",
-      "position": 26
+      "position": 27
     },
     {
       "table": "employee",
@@ -6528,7 +6608,7 @@
       "property": "photoKey",
       "secret": false,
       "kind": "text",
-      "position": 27
+      "position": 28
     },
     {
       "table": "employee",
@@ -6536,7 +6616,7 @@
       "property": "deletedAt",
       "secret": false,
       "kind": "timestamp",
-      "position": 28
+      "position": 29
     },
     {
       "table": "employee_attendance",

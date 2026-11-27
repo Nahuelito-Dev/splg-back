@@ -18,6 +18,7 @@ import { EmployeeService } from '../employee/employee.service';
 import { ConsumptionService } from '../repurchase/consumption.service';
 import type { ConsumoDeclarado } from '../customer/customer.service';
 import { DistributorService } from '../distributor/distributor.service';
+import { TopesDelPlanService } from '../platform/access/topes-del-plan.service';
 import { RoleType } from '../common/constants/role-type.enum';
 import { traducirErrorDeBase } from '../common/errors/db-exceptions';
 import { CODIGOS_DE_ERROR, conCodigo } from '../common/errors/con-codigo';
@@ -57,7 +58,7 @@ export interface ConsentimientoDelAlta extends OrigenDelConsentimiento {
  * 3. Se crea la cuenta en Firebase.
  *    Si trae consentimiento, se valida antes (versión vigente) y se guarda en
  *    la misma transacción del paso 4.
- * 4. En UNA transacción: la fila del usuario y el perfil de su rol, cada uno
+ * 4. En UNA transacción: el tope del plan (choferes y admins), la fila del usuario y el perfil de su rol, cada uno
  *    por el servicio dueño de su tabla. Un chofer es un empleado (CU-177):
  *    su legajo se crea en la misma transacción, o se vincula el existente si
  *    el pedido trae `employeeId`. Lo mismo vale para un admin de distribuidora.
@@ -83,6 +84,7 @@ export class RegistroService {
     private readonly eventos: EventEmitter2,
     private readonly consumption: ConsumptionService,
     private readonly consentimientos: ConsentimientoService,
+    private readonly topes: TopesDelPlanService,
   ) {}
 
   async registrar(
@@ -179,6 +181,15 @@ export class RegistroService {
     let userId: string;
     try {
       userId = await this.dataSource.transaction(async (manager) => {
+        // Primero el tope del plan, con el lock de la empresa tomado: dos altas
+        // a la vez con un solo lugar se serializan y una responde 409.
+        if (alta.rol === RoleType.DELIVERY || alta.rol === RoleType.ADMIN) {
+          await this.topes.asegurarLugar(
+            manager,
+            this.distribuidoraDe(alta),
+            alta.rol,
+          );
+        }
         // El rol del personal se volvió a decidir con el cerrojo de los roles
         // tomado: lo controlado arriba pudo cambiar mientras se creaba la
         // cuenta de Firebase (permisos del actor, rol dado de baja o editado).

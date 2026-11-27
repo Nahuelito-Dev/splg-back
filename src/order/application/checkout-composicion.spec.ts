@@ -22,6 +22,11 @@ import {
 } from '../../payments/domain/ports/payment-gateway.port';
 import { OrderLookupService } from '../lookup/order-lookup.service';
 import { RefundsService } from '../../payments/application/refunds.service';
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
+const vetos = {
+  assertNoVetado: jest.fn(() => Promise.resolve()),
+  vigentesDe: jest.fn(() => Promise.resolve(new Map<string, unknown>())),
+};
 
 /**
  * Composición del cobro de MercadoPago: lo que se le pide a la pasarela
@@ -220,6 +225,7 @@ describe('Checkout de MercadoPago: composición y punta a punta', () => {
       { porcentaje: jest.fn().mockResolvedValue(10) } as never,
       { envasesACobrar: jest.fn().mockResolvedValue([]) } as never,
       acceso as never,
+      vetos as unknown as VetoDeClientesService,
     );
 
     confirmar = new ConfirmPaymentUseCase(

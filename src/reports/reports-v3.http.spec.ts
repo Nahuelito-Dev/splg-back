@@ -19,6 +19,7 @@ import { AppThrottlerGuard } from '../common/guards/app-throttler.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { crearValidationPipe } from '../common/validation/validation-pipe';
 import { DistributorService } from '../distributor/distributor.service';
+import { VetoDeClientesService } from '../customer/veto/veto-de-clientes.service';
 import { SupportSessionResolver } from '../support/application/support-session.resolver';
 import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
@@ -140,6 +141,10 @@ beforeAll(async () => {
         useValue: { empresaPropiaVigente: jest.fn(() => null) },
       },
       { provide: SupportSessionResolver, useValue: sesionesDeSoporte },
+      {
+        provide: VetoDeClientesService,
+        useValue: { estaVetado: () => Promise.resolve(false) },
+      },
       {
         provide: StaffPermissionsService,
         useValue: {
