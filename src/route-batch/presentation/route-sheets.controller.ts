@@ -486,7 +486,7 @@ export class RouteSheetsController {
   @ApiOperation({
     summary: 'Hoja de ruta en PDF',
     description:
-      'Número, fecha, chofer, patente, salida, paradas en orden (cliente, dirección, teléfono, franja, llegada, garrafas), totales y firma. Un borrador sale marcado como tal.',
+      'Número, fecha, chofer, patente, salida, paradas en orden (cliente, dirección, teléfono, franja, llegada, garrafas), totales y firma. Un borrador sale marcado como tal. Con la hoja iniciada o cerrada suma el avance por parada (entregada, no entregada, pendiente, en camino o fuera de la hoja) y los intentos fallidos con su motivo.',
   })
   // Modo soporte: el PDF lleva nombres, direcciones y teléfonos: pide `files`.
   @RequiereAlcanceDeSoporte('files')

@@ -10,6 +10,7 @@ import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { CarService } from '../car/car.service';
 import { ProposalStatus } from '../common/enums/proposal-status.enum';
 import { errorMessage } from '../common/errors/error-message';
+import { diaArgentino } from '../common/utils/dias-argentina';
 import {
   registrarElementoBien,
   registrarFallaDeElemento,
@@ -284,7 +285,7 @@ export class RouteBatchService {
     };
     if (candidatos.length < 2) {
       if (candidatos.length === 1 && diagnostico.activo) {
-        const ocupados = await this.choferesOcupados();
+        const ocupados = await this.choferesOcupados(ahora);
         await this.explicarSobrante(
           distributorId,
           candidatos[0],
@@ -298,7 +299,7 @@ export class RouteBatchService {
     const distancias = await this.distancias(candidatos.map((c) => c.orderId));
     const distancia: DistanciaEntrePedidos = (a, b) =>
       a === b ? 0 : (distancias.get(claveDePar(a, b)) ?? Infinity);
-    const ocupados = await this.choferesOcupados();
+    const ocupados = await this.choferesOcupados(ahora);
 
     let pool = candidatos;
     while (pool.length >= 2) {
@@ -424,12 +425,24 @@ export class RouteBatchService {
     return new Map(filas.map((f) => [claveDePar(f.a, f.b), Number(f.km)]));
   }
 
-  /** Choferes con una oferta de lote sin responder o con un lote asignado en curso. */
-  private async choferesOcupados(): Promise<Set<string>> {
+  /**
+   * Choferes con una oferta de lote sin responder, con un lote asignado en
+   * curso o con una hoja de ruta confirmada para hoy (día argentino): la hoja
+   * confirmada es suya desde que se confirma (§7.4). La de otro día no lo
+   * ocupa: se le asigna cuando empieza ese día.
+   */
+  private async choferesOcupados(
+    ahora: Date = new Date(),
+  ): Promise<Set<string>> {
     const filas: Array<{ deliveryId: string }> = await this.dataSource.query(
       `SELECT o."delivery_id" AS "deliveryId" FROM "route_batch_offer" o WHERE o."status" = 'pending'
        UNION
-       SELECT b."delivery_id" FROM "route_batch" b WHERE b."status" = 'assigned' AND b."delivery_id" IS NOT NULL`,
+       SELECT b."delivery_id" FROM "route_batch" b WHERE b."status" = 'assigned' AND b."delivery_id" IS NOT NULL
+       UNION
+       SELECT b."delivery_id" FROM "route_batch" b
+        WHERE b."kind" = 'planned' AND b."status" = 'confirmed' AND b."delivery_id" IS NOT NULL
+          AND b."plan_date" = $1::date`,
+      [diaArgentino(ahora)],
     );
     return new Set(filas.map((f) => f.deliveryId));
   }
@@ -993,7 +1006,7 @@ export class RouteBatchService {
     const contactados = new Set(
       (await this.offers.find({ where: { batchId } })).map((o) => o.deliveryId),
     );
-    const ocupados = await this.choferesOcupados();
+    const ocupados = await this.choferesOcupados(ahora);
     const excluidos = new Set([...contactados, ...ocupados]);
     const puntoDePartida = await this.puntoDelPedido(vigentes[0].orderId);
     const peso = batch.totalWeightKg;

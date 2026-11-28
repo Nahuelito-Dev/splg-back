@@ -44,6 +44,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { TruckLoadModule } from '../truck-load/truck-load.module';
 import { RouteSheetAssignmentService } from './application/route-sheet-assignment.service';
 import { RouteSheetCloseService } from './application/route-sheet-close.service';
+import { LooseOrderEtaService } from './application/loose-order-eta.service';
 import { RouteSheetEtaService } from './application/route-sheet-eta.service';
 import { RouteSheetExecutionQueryService } from './application/route-sheet-execution-query.service';
 import { RouteSheetInProgressEditingService } from './application/route-sheet-in-progress-editing.service';
@@ -127,6 +128,7 @@ import { RoutePlanningV3Controller } from './presentation/route-planning-v3.cont
     RouteSheetNotifier,
     RouteSheetProgress,
     RouteSheetEtaService,
+    LooseOrderEtaService, // etaAt y remainingKm del pedido suelto (M1)
     RouteSheetInProgress,
     RouteSheetAssignmentService,
     RouteSheetStartService,

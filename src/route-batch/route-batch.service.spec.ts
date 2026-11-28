@@ -186,6 +186,18 @@ function crearMundo(opciones: {
               (l) => l.status === RouteBatchStatus.ASSIGNED && l.deliveryId,
             )
             .map((l) => l.deliveryId as string),
+          // La hoja confirmada del día (argentino) que pide la consulta (`$1`).
+          ...(sql.includes(`b."status" = 'confirmed'`)
+            ? lotes
+                .filter(
+                  (l) =>
+                    l.kind === RouteBatchKind.PLANNED &&
+                    l.status === RouteBatchStatus.CONFIRMED &&
+                    l.deliveryId &&
+                    l.planDate === params[0],
+                )
+                .map((l) => l.deliveryId as string)
+            : []),
         ];
         return Promise.resolve(ocupados.map((deliveryId) => ({ deliveryId })));
       }
@@ -1475,6 +1487,65 @@ describe('RouteBatchService · por qué no se armó el lote («armar ahora»)', 
         reasons: ['ya tiene un lote ofrecido o asignado'],
       },
     ]);
+  });
+
+  describe('choferes ocupados por una hoja de ruta (§7.4)', () => {
+    /** Un chofer habilitado con una hoja planificada en ese estado y para ese día. */
+    async function conHoja(estado: RouteBatchStatus, planDate: string) {
+      const m = escenarioBase();
+      m.ponerElegibles(['u1']);
+      m.ponerRadar(['u1']);
+      m.lotes.push({
+        batchId: 'hoja-1',
+        kind: RouteBatchKind.PLANNED,
+        status: estado,
+        deliveryId: 'dl1',
+        planDate,
+      } as RouteBatch);
+      const r = await m.evaluarConMotivos(D1, ahora);
+      return { m, r };
+    }
+    const OCUPADO = [
+      {
+        driverName: 'Chofer u1',
+        reasons: ['ya tiene un lote ofrecido o asignado'],
+      },
+    ];
+
+    it('una hoja confirmada de hoy ocupa al chofer', async () => {
+      const { r } = await conHoja(RouteBatchStatus.CONFIRMED, '2026-11-01');
+      expect(r.driversNotEligibleDetail).toEqual(OCUPADO);
+    });
+
+    it('una hoja en curso ocupa al chofer', async () => {
+      const { r } = await conHoja(RouteBatchStatus.ASSIGNED, '2026-11-01');
+      expect(r.driversNotEligibleDetail).toEqual(OCUPADO);
+    });
+
+    it('una hoja terminada no lo ocupa', async () => {
+      const { r } = await conHoja(RouteBatchStatus.COMPLETED, '2026-11-01');
+      expect(r.driversNotEligibleDetail).toEqual([]);
+    });
+
+    it('una hoja confirmada de ayer no lo ocupa', async () => {
+      const { r } = await conHoja(RouteBatchStatus.CONFIRMED, '2026-10-31');
+      expect(r.driversNotEligibleDetail).toEqual([]);
+    });
+
+    it('«hoy» es el día argentino, no el UTC (a las 01:00 UTC todavía es la víspera)', async () => {
+      const m = escenarioBase();
+      m.ponerElegibles(['u1']);
+      m.ponerRadar(['u1']);
+      m.lotes.push({
+        batchId: 'hoja-1',
+        kind: RouteBatchKind.PLANNED,
+        status: RouteBatchStatus.CONFIRMED,
+        deliveryId: 'dl1',
+        planDate: '2026-10-31',
+      } as RouteBatch);
+      const r = await m.evaluarConMotivos(D1, new Date('2026-11-01T01:00:00Z'));
+      expect(r.driversNotEligibleDetail).toEqual(OCUPADO);
+    });
   });
 
   it('el detalle se corta en 5 choferes y no repite al mismo chofer entre semillas', async () => {
