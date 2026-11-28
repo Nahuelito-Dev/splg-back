@@ -10,6 +10,7 @@ import { auditContext } from '../audit/data/audit-context';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { UsersService } from './users.service';
 import { User } from './entities/user.entity';
+import { UserSession } from '../auth/sesion/entities/user-session.entity';
 import { RoleType } from '../common/constants/role-type.enum';
 import { FirebaseAuthPort } from '../firebase/ports/firebase-auth.port';
 import { OrderLookupService } from '../order/lookup/order-lookup.service';
@@ -37,7 +38,11 @@ describe('UsersService', () => {
     countActiveByCustomer: jest.Mock;
   };
   let redis: { removeDriver: jest.Mock };
-  let manager: { softRemove: jest.Mock; query: jest.Mock };
+  let manager: {
+    softRemove: jest.Mock;
+    query: jest.Mock;
+    update: jest.Mock;
+  };
   let dataSource: { transaction: jest.Mock; query: jest.Mock };
   let topes: { asegurarLugar: jest.Mock };
 
@@ -60,7 +65,11 @@ describe('UsersService', () => {
       countActiveByDelivery: jest.fn().mockResolvedValue(0),
       countActiveByCustomer: jest.fn().mockResolvedValue(0),
     };
-    manager = { softRemove: jest.fn(), query: jest.fn().mockResolvedValue([]) };
+    manager = {
+      softRemove: jest.fn(),
+      query: jest.fn().mockResolvedValue([]),
+      update: jest.fn().mockResolvedValue({ affected: 0 }),
+    };
     dataSource = {
       transaction: jest.fn((fn: (m: unknown) => Promise<unknown>) =>
         fn(manager),
@@ -177,6 +186,31 @@ describe('UsersService', () => {
       });
       expect(manager.softRemove).toHaveBeenCalledWith(user);
       expect(users.delete).not.toHaveBeenCalled();
+    });
+
+    it('cierra las sesiones abiertas con removed, después de la baja y en la misma transacción', async () => {
+      users.findOne.mockResolvedValue({ userId: 'u1', firebaseUid: 'fb' });
+      await service.remove('u1');
+      expect(manager.update).toHaveBeenCalledWith(
+        UserSession,
+        { userId: 'u1', closedAt: expect.anything() as unknown },
+        { closedAt: expect.any(Date) as unknown, closeReason: 'removed' },
+      );
+      expect(manager.softRemove.mock.invocationCallOrder[0]).toBeLessThan(
+        manager.update.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('si la baja se rechaza (409) no se cierra ninguna sesión', async () => {
+      users.findOne.mockResolvedValue({
+        userId: 'u1',
+        delivery: { deliveryId: 'dl1' },
+      });
+      orderLookup.countActiveByDelivery.mockResolvedValue(2);
+      await expect(service.remove('u1')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(manager.update).not.toHaveBeenCalled();
     });
 
     it('con la baja hecha revoca las sesiones de Firebase', async () => {
@@ -501,7 +535,11 @@ describe('UsersService', () => {
         commitTransaction: jest.fn(),
         rollbackTransaction: jest.fn(),
         release: jest.fn(),
-        manager: { save: jest.fn(), findOne: jest.fn() },
+        manager: {
+          save: jest.fn(),
+          findOne: jest.fn(),
+          update: jest.fn().mockResolvedValue({ affected: 0 }),
+        },
       };
       (
         dataSource as unknown as { createQueryRunner: () => unknown }
@@ -542,6 +580,85 @@ describe('UsersService', () => {
         'fb1',
         expect.anything(),
       );
+    });
+
+    const cierre = (motivo: string) => [
+      UserSession,
+      { userId: 'u1', closedAt: expect.anything() as unknown },
+      { closedAt: expect.any(Date) as unknown, closeReason: motivo },
+    ];
+
+    it('cambiar la clave de otro cierra sus sesiones con password_changed, en la misma transacción', async () => {
+      users.preload.mockResolvedValue({ userId: 'u1', firebaseUid: 'fb1' });
+      const qr = conTransaccion();
+      await service.update('u1', { password: 'Nueva1234' });
+      expect(qr.manager.update).toHaveBeenCalledWith(
+        ...cierre('password_changed'),
+      );
+      expect(qr.manager.update.mock.invocationCallOrder[0]).toBeLessThan(
+        qr.commitTransaction.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('bloquear por PATCH cierra sus sesiones con blocked', async () => {
+      users.preload.mockResolvedValue({ userId: 'u1', firebaseUid: 'fb1' });
+      const qr = conTransaccion();
+      qr.manager.findOne.mockResolvedValue(null);
+      await service.update('u1', { blocked: true });
+      expect(qr.manager.update).toHaveBeenCalledWith(...cierre('blocked'));
+    });
+
+    it('si Firebase rechaza la clave se revierte todo: las sesiones siguen abiertas', async () => {
+      users.preload.mockResolvedValue({ userId: 'u1', firebaseUid: 'fb1' });
+      const qr = conTransaccion();
+      firebase.updateUser.mockRejectedValue(new Error('firebase caído'));
+      await expect(
+        service.update('u1', { password: 'Nueva1234' }),
+      ).rejects.toBeDefined();
+      expect(qr.rollbackTransaction).toHaveBeenCalled();
+      expect(qr.commitTransaction).not.toHaveBeenCalled();
+    });
+
+    it('si Firebase ya cambió la clave y el commit falla, las sesiones se cierran igual, fuera de la transacción revertida', async () => {
+      users.preload.mockResolvedValue({ userId: 'u1', firebaseUid: 'fb1' });
+      const qr = conTransaccion();
+      qr.commitTransaction.mockRejectedValue(new Error('commit caído'));
+      const fuera = {
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      dataSource.transaction.mockImplementation(
+        (fn: (x: unknown) => Promise<unknown>) => fn(fuera),
+      );
+      await expect(
+        service.update('u1', { password: 'Nueva1234' }),
+      ).rejects.toBeDefined();
+      expect(firebase.updateUser).toHaveBeenCalled();
+      expect(qr.rollbackTransaction).toHaveBeenCalled();
+      expect(fuera.update).toHaveBeenCalledWith(
+        UserSession,
+        { userId: 'u1', closedAt: expect.anything() as unknown },
+        {
+          closedAt: expect.any(Date) as unknown,
+          closeReason: 'password_changed',
+        },
+      );
+    });
+
+    it('si falla antes de cambiar la clave en Firebase, no se cierra nada fuera de la transacción', async () => {
+      users.preload.mockResolvedValue({ userId: 'u1', firebaseUid: 'fb1' });
+      conTransaccion();
+      const autorizar = jest.fn(() => Promise.reject(new ForbiddenException()));
+      await expect(
+        service.update('u1', { password: 'Nueva1234' }, autorizar),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('desbloquear o editar el nombre no cierra sesiones', async () => {
+      users.preload.mockResolvedValue({ userId: 'u1', firebaseUid: 'fb1' });
+      const qr = conTransaccion();
+      await service.update('u1', { blocked: false, full_name: 'Ana' });
+      expect(qr.manager.update).not.toHaveBeenCalled();
     });
 
     it('editar sólo el nombre no revoca', async () => {
@@ -794,6 +911,7 @@ describe('UsersService', () => {
           .fn()
           .mockResolvedValue({ userId: 'u1', blocked: false }),
         save: jest.fn(),
+        update: jest.fn().mockResolvedValue({ affected: 0 }),
       };
       dataSource.transaction.mockImplementation(
         (fn: (x: unknown) => Promise<unknown>) => fn(m),
@@ -809,6 +927,20 @@ describe('UsersService', () => {
       );
       expect(m.save).not.toHaveBeenCalled();
       expect(eventos.emit).not.toHaveBeenCalled();
+    });
+
+    it('bloquear cierra sus sesiones con blocked en la transacción; desbloquear no', async () => {
+      users.findOne.mockResolvedValue(admin);
+      const m = conManager(1);
+      await service.toggleBlockUser('u1', true);
+      expect(m.update).toHaveBeenCalledWith(
+        UserSession,
+        { userId: 'u1', closedAt: expect.anything() as unknown },
+        { closedAt: expect.any(Date) as unknown, closeReason: 'blocked' },
+      );
+      m.update.mockClear();
+      await service.toggleBlockUser('u1', false);
+      expect(m.update).not.toHaveBeenCalled();
     });
 
     it('bloquear corta sus conexiones; desbloquear no', async () => {
@@ -926,7 +1058,11 @@ describe('UsersService', () => {
         commitTransaction: jest.fn(),
         rollbackTransaction: jest.fn(),
         release: jest.fn(),
-        manager: { save: jest.fn(), findOne: jest.fn() },
+        manager: {
+          save: jest.fn(),
+          findOne: jest.fn(),
+          update: jest.fn().mockResolvedValue({ affected: 0 }),
+        },
       };
       (
         dataSource as unknown as { createQueryRunner: () => unknown }
@@ -990,6 +1126,25 @@ describe('UsersService', () => {
         service.bloquearEnTransaccion(m as unknown as EntityManager, 'u1'),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(m.update).not.toHaveBeenCalled();
+    });
+
+    it('cierra las sesiones abiertas con blocked, en la misma transacción', async () => {
+      const m = conAdmin(1);
+      await service.bloquearEnTransaccion(m as unknown as EntityManager, 'u1');
+      expect(m.update).toHaveBeenCalledWith(
+        UserSession,
+        { userId: 'u1', closedAt: expect.anything() as unknown },
+        { closedAt: expect.any(Date) as unknown, closeReason: 'blocked' },
+      );
+    });
+
+    it('si la cuenta no existe (404) no cierra nada', async () => {
+      const m = conAdmin(1);
+      m.update.mockResolvedValueOnce({ affected: 0 });
+      await expect(
+        service.bloquearEnTransaccion(m as unknown as EntityManager, 'u1'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(m.update).toHaveBeenCalledTimes(1);
     });
 
     it('con otro administrador activo, bloquea', async () => {

@@ -49,6 +49,7 @@ export enum ProcessName {
   CHAT_ATTACHMENT_SCAN = 'chat_attachment_scan',
   CHAT_INACTIVITY_CLOSE = 'chat_inactivity_close',
   CHAT_AUTO_ASSIGN = 'chat_auto_assign',
+  USER_SESSION_EXPIRY = 'user_session_expiry',
 }
 
 export enum ProcessRunStatus {
@@ -297,6 +298,11 @@ export const CATALOGO: Readonly<Record<ProcessName, ProcessCatalogEntry>> = {
     module: null,
     title: 'Modo soporte: vencimiento de sesiones y pedidos',
     periodSeconds: 5 * MIN,
+  },
+  [ProcessName.USER_SESSION_EXPIRY]: {
+    module: null,
+    title: 'Sesiones de usuario: cierre de las vencidas',
+    periodSeconds: HORA,
   },
   [ProcessName.SUPPORT_HOUSEKEEPING]: {
     module: null,

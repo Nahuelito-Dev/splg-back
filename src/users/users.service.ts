@@ -39,6 +39,8 @@ import {
   EVENTO_USUARIO_DADO_DE_BAJA,
   UsuarioDadoDeBajaEvent,
 } from './events/usuario-dado-de-baja.event';
+import { cerrarSesionesDeLaCuenta } from '../auth/sesion/cerrar-sesiones-de-la-cuenta';
+import { MotivoDeCierreDeSesion } from '../auth/sesion/entities/user-session.entity';
 import { withTransactionRetry } from '../common/utils/with-transaction-retry';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { sinIndefinidos } from '../common/utils/sin-indefinidos.util';
@@ -561,6 +563,7 @@ export class UsersService {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
+    let claveCambiadaEnFirebase = false;
 
     try {
       if (autorizar) await autorizar(queryRunner.manager);
@@ -578,18 +581,30 @@ export class UsersService {
         }
       }
       await queryRunner.manager.save(user);
+      // Bloquear o cambiar la clave de otro cierra sus sesiones abiertas, en la
+      // misma transacción que lo guarda.
+      if (updateUserDto.blocked === true || password) {
+        await cerrarSesionesDeLaCuenta(
+          queryRunner.manager,
+          user.userId,
+          updateUserDto.blocked === true
+            ? MotivoDeCierreDeSesion.BLOCKED
+            : MotivoDeCierreDeSesion.PASSWORD_CHANGED,
+        );
+      }
       // La contraseña se cambia al final, con los controles ya pasados y lo
       // demás guardado: si algo falla antes, no queda cambiada. Si falla
       // Firebase, se revierte la base.
       if (password && user.firebaseUid) {
         await this.cambiarContraseña(user.firebaseUid, password);
+        claveCambiadaEnFirebase = true;
       }
       await queryRunner.commitTransaction();
       await queryRunner.release();
       if (updateUserDto.blocked === true) {
         this.avisarAccesoRevocado(user.userId, 'bloqueo');
       }
-      // Bloquear o cambiar la clave de otro cierra sus sesiones abiertas.
+      // Con la base ya confirmada, los refresh tokens de Firebase.
       if (user.firebaseUid && (updateUserDto.blocked === true || password)) {
         await this.firebaseAuth.revokeRefreshTokensSafe(
           user.firebaseUid,
@@ -601,7 +616,28 @@ export class UsersService {
     } catch (error) {
       await queryRunner.rollbackTransaction();
       await queryRunner.release();
+      // Firebase no es transaccional: si la clave ya cambió allá y el commit
+      // falló, el cierre de sesiones se revirtió con la base. Se repite fuera
+      // de la transacción (idempotente); si también falla, queda en el log.
+      if (claveCambiadaEnFirebase)
+        await this.cerrarSesionesTrasClave(user.userId);
       return this.handleDBExceptions(error);
+    }
+  }
+
+  private async cerrarSesionesTrasClave(userId: string): Promise<void> {
+    try {
+      await this.dataSource.transaction((manager) =>
+        cerrarSesionesDeLaCuenta(
+          manager,
+          userId,
+          MotivoDeCierreDeSesion.PASSWORD_CHANGED,
+        ),
+      );
+    } catch (error) {
+      this.logger.error(
+        `La clave de ${userId} cambió en Firebase pero no se pudieron cerrar sus sesiones: ${errorMessage(error)}`,
+      );
     }
   }
 
@@ -733,6 +769,11 @@ export class UsersService {
           }
 
           await manager.softRemove(user);
+          await cerrarSesionesDeLaCuenta(
+            manager,
+            user.userId,
+            MotivoDeCierreDeSesion.REMOVED,
+          );
 
           if (user.delivery) {
             await this.eventos.emitAsync(
@@ -1257,6 +1298,11 @@ export class UsersService {
     if (!affected) {
       throw new NotFoundException('Usuario no encontrado');
     }
+    await cerrarSesionesDeLaCuenta(
+      manager,
+      userId,
+      MotivoDeCierreDeSesion.BLOCKED,
+    );
   }
 
   /**
@@ -1314,6 +1360,13 @@ export class UsersService {
       });
       actual.blocked = shouldBlock;
       await manager.save(actual);
+      if (shouldBlock) {
+        await cerrarSesionesDeLaCuenta(
+          manager,
+          user.userId,
+          MotivoDeCierreDeSesion.BLOCKED,
+        );
+      }
     });
     user.blocked = shouldBlock;
     if (shouldBlock) {

@@ -19,6 +19,7 @@ describe('DistributorService', () => {
     query: jest.Mock;
     create: jest.Mock;
     save: jest.Mock;
+    manager: { transaction: jest.Mock };
   };
   let eventos: { emit: jest.Mock };
 
@@ -35,6 +36,7 @@ describe('DistributorService', () => {
       ]),
       create: jest.fn((d: Partial<Distributor>) => d),
       save: jest.fn((d: Distributor) => Promise.resolve(d)),
+      manager: { transaction: jest.fn() },
     };
     eventos = { emit: jest.fn() };
     service = new DistributorService(
@@ -275,6 +277,49 @@ describe('DistributorService', () => {
         EVENTO_NOTIFICAR_ADMIN,
         expect.objectContaining({ distributorId: ID }),
       );
+    });
+  });
+
+  describe('remove (baja de la empresa)', () => {
+    const tx = () => ({
+      softRemove: jest.fn().mockResolvedValue(undefined),
+      query: jest.fn().mockResolvedValue([]),
+    });
+
+    it('cierra en la misma transacción las sesiones del personal (admins y choferes) con company_removed', async () => {
+      const m = tx();
+      repo.findOne.mockResolvedValue({ distributorId: 'd1' });
+      repo.manager.transaction.mockImplementation(
+        (fn: (x: unknown) => Promise<unknown>) => fn(m),
+      );
+      await service.remove('d1');
+      expect(m.softRemove).toHaveBeenCalledWith({ distributorId: 'd1' });
+      const [sql, params] = m.query.mock.calls[0] as [string, unknown[]];
+      expect(sql).toContain('FROM "admin"');
+      expect(sql).toContain('FROM "delivery"');
+      expect(sql).not.toContain('customer');
+      expect(params).toEqual([expect.any(Date), 'company_removed', 'd1']);
+      expect(m.softRemove.mock.invocationCallOrder[0]).toBeLessThan(
+        m.query.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('si el cierre falla la transacción se propaga el error (la baja se revierte)', async () => {
+      const m = tx();
+      m.query.mockRejectedValue(new Error('base caída'));
+      repo.findOne.mockResolvedValue({ distributorId: 'd1' });
+      repo.manager.transaction.mockImplementation(
+        (fn: (x: unknown) => Promise<unknown>) => fn(m),
+      );
+      await expect(service.remove('d1')).rejects.toThrow('base caída');
+    });
+
+    it('una empresa que no existe es 404 y no abre transacción', async () => {
+      repo.findOne.mockResolvedValue(null);
+      await expect(service.remove('x')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(repo.manager.transaction).not.toHaveBeenCalled();
     });
   });
 });

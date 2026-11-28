@@ -23,6 +23,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { Alcance } from '../../common/decorators/alcance.decorator';
 import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { AuditaIngresoFallido } from '../../common/decorators/audita-ingreso-fallido.decorator';
 import { SoloIdentidadFirebase } from '../../common/decorators/solo-identidad-firebase.decorator';
 import { CODIGOS_DE_ERROR, conCodigo } from '../../common/errors/con-codigo';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -34,7 +35,7 @@ import { UserMapper } from '../../users/user.mapper';
 import { UsersService } from '../../users/users.service';
 import { PROVEEDOR_GOOGLE } from '../auth.service';
 import { RequestSource, requestSourceDe } from '../enum/request-source.enum';
-import { MENSAJE_USUARIO_INEXISTENTE } from '../guards/jwt-auth.guard';
+import { ipDe, MENSAJE_USUARIO_INEXISTENTE } from '../guards/jwt-auth.guard';
 import { AbrirSesionDto, CerrarSesionDto } from './dto/sesion-request.dto';
 import {
   EstadoDeLaSesion,
@@ -42,6 +43,7 @@ import {
   SesionCerradaDto,
   SesionDelDispositivoDto,
 } from './dto/sesion-response.dto';
+import { IngresosFallidosService } from './ingresos-fallidos.service';
 import { OrigenDeLaSesion, SesionesService } from './sesiones.service';
 
 /** Los 401 del `AuthGuard`, con el `code` que el cliente mapea a un mensaje. */
@@ -72,6 +74,7 @@ export class AuthV3Controller {
     private readonly sesiones: SesionesService,
     private readonly users: UsersService,
     private readonly fotos: UserPhotoService,
+    private readonly ingresosFallidos: IngresosFallidosService,
   ) {}
 
   @Get('me')
@@ -92,6 +95,7 @@ export class AuthV3Controller {
   @Post('session')
   @HttpCode(HttpStatus.OK)
   @SoloIdentidadFirebase()
+  @AuditaIngresoFallido()
   @Throttle(CUPO)
   @ApiOperation({
     summary: 'Abrir la sesión después de ingresar con Firebase',
@@ -100,7 +104,9 @@ export class AuthV3Controller {
       'en cada arranque). Crea la sesión del dispositivo o reusa la que ya está abierta (una por `deviceId`; sin ' +
       '`deviceId`, una por usuario y aplicación), asienta el `Ingreso` en la auditoría (una vez por cada inicio de ' +
       'sesión de Firebase, no por cada llamada), sincroniza `email_verified` desde el token y devuelve el usuario. ' +
-      'La sesión vence a los 30 días sin uso. Si el token es de Google, la app es la de clientes y la cuenta todavía ' +
+      'La sesión vence a los 30 días sin uso. Un rechazo con un token verificado (cuenta bloqueada, rol que no es de la ' +
+      'aplicación, usuario inexistente…) queda asentado como «Ingreso fallido» en la auditoría (con tope: uno cada 10 ' +
+      'minutos por cuenta y motivo). Si el token es de Google, la app es la de clientes y la cuenta todavía ' +
       'no existe, responde 200 con `status: ONBOARDING_REQUIRED` (sin usuario ni sesión, con los datos del token en ' +
       '`profile`): la app completa el alta con `POST /v3/auth/registro/google` y vuelve a llamar acá. Cupo: 20 por minuto.',
   })
@@ -177,7 +183,7 @@ export class AuthV3Controller {
    * la app de clientes se encamina al alta; cualquier otro caso es el 401 de
    * siempre.
    */
-  private sinCuenta(req: Request): SesionAbiertaDto {
+  private async sinCuenta(req: Request): Promise<SesionAbiertaDto> {
     const token = req.tokenDeAcceso;
     const origen = requestSourceDe(req.headers['x-client-source']);
     if (
@@ -185,6 +191,14 @@ export class AuthV3Controller {
       token.proveedor !== PROVEEDOR_GOOGLE ||
       origen !== RequestSource.CUSTOMER_APP
     ) {
+      if (token && origen) {
+        await this.ingresosFallidos.registrar({
+          email: token.email,
+          code: CODIGOS_DE_ERROR.USER_NOT_FOUND,
+          origen,
+          ip: ipDe(req),
+        });
+      }
       throw conCodigo(
         UnauthorizedException,
         401,
@@ -221,12 +235,12 @@ function origenDe(req: Request, deviceId?: string): OrigenDeLaSesion {
       'La sesión llegó sin X-Client-Source',
     );
   }
-  const ip: unknown = req.ip;
+  const ip = ipDe(req);
   const agente = req.headers['user-agent'];
   return {
     clientSource,
     deviceId,
-    ip: typeof ip === 'string' && ip ? ip : null,
+    ip,
     userAgent: typeof agente === 'string' && agente ? agente : null,
   };
 }

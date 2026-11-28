@@ -18,6 +18,14 @@ export enum MotivoDeCierreDeSesion {
   LOGOUT_ALL = 'logout_all',
   /** Pasaron 30 días sin uso. */
   EXPIRED = 'expired',
+  /** Bloquearon la cuenta. */
+  BLOCKED = 'blocked',
+  /** Dieron de baja la cuenta (propia o ajena). */
+  REMOVED = 'removed',
+  /** Le cambiaron la contraseña a la cuenta (otro usuario, desde el panel). */
+  PASSWORD_CHANGED = 'password_changed',
+  /** Dieron de baja la distribuidora del admin o del chofer. */
+  COMPANY_REMOVED = 'company_removed',
 }
 
 /**
@@ -35,6 +43,9 @@ export enum MotivoDeCierreDeSesion {
   where: '"closed_at" IS NULL',
 })
 @Index('IDX_user_session_usuario', ['userId'])
+@Index('IDX_user_session_vencimiento', ['expiresAt'], {
+  where: '"closed_at" IS NULL',
+})
 @Check(
   'CHK_user_session_origen',
   `"client_source" IN ('panel-app', 'customer-app', 'delivery-app')`,
@@ -45,7 +56,7 @@ export enum MotivoDeCierreDeSesion {
 )
 @Check(
   'CHK_user_session_motivo',
-  `"close_reason" IS NULL OR "close_reason" IN ('logout', 'logout_all', 'expired')`,
+  `"close_reason" IS NULL OR "close_reason" IN ('logout', 'logout_all', 'expired', 'blocked', 'removed', 'password_changed', 'company_removed')`,
 )
 @Check('CHK_user_session_vigencia', `"expires_at" > "last_seen_at"`)
 @Entity('user_session')

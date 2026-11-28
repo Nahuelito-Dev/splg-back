@@ -12,6 +12,7 @@ import {
   type TokenDecodificado,
 } from '../auth.service';
 import { IdentidadDeSesionService } from '../identidad/identidad-de-sesion.service';
+import { IngresosFallidosService } from '../sesion/ingresos-fallidos.service';
 import { CODIGOS_DE_ERROR, conCodigo } from '../../common/errors/con-codigo';
 import { UsersService } from '../../users/users.service';
 import { clienteVetado } from '../../customer/veto/cliente-vetado.error';
@@ -21,6 +22,7 @@ import { User } from '../../users/entities/user.entity';
 import { DistributorService } from '../../distributor/distributor.service';
 import { RoleType } from '../../common/constants/role-type.enum';
 import { ADMITE_CLIENTE_VETADO_KEY } from '../../common/decorators/admite-cliente-vetado.decorator';
+import { AUDITA_INGRESO_FALLIDO_KEY } from '../../common/decorators/audita-ingreso-fallido.decorator';
 import { SOLO_IDENTIDAD_FIREBASE_KEY } from '../../common/decorators/solo-identidad-firebase.decorator';
 import { SIN_DISTRIBUIDORA_KEY } from '../../common/decorators/sin-distribuidora.decorator';
 import { resolverAlcance } from '../../common/alcance/resolver-alcance';
@@ -49,6 +51,7 @@ export class AuthGuard implements CanActivate {
     private readonly sesionesDeSoporte: SupportSessionResolver,
     private readonly identidad: IdentidadDeSesionService,
     private readonly vetos: VetoDeClientesService,
+    private readonly ingresosFallidos: IngresosFallidosService,
   ) {}
 
   public async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -74,6 +77,7 @@ export class AuthGuard implements CanActivate {
     const requestSource = this.extractRequestSourceFromHeader(request);
 
     if (!requestSource) {
+      await this.asentarSinOrigen(request, token, context);
       throw noAutorizado(
         'Falta el encabezado X-Client-Source o no es válido',
         CODIGOS_DE_ERROR.MISSING_CLIENT_SOURCE,
@@ -110,6 +114,41 @@ export class AuthGuard implements CanActivate {
     await this.identificar(request, token, requestSource, context);
 
     return true;
+  }
+
+  /**
+   * En la ruta de ingreso, un `X-Client-Source` faltante o inválido corta antes
+   * de leer el token. Si el token es de alguien, el intento queda asentado como
+   * «Ingreso fallido» (`MISSING_CLIENT_SOURCE`), sin el valor crudo del
+   * encabezado y con el origen en blanco. Un token que no se verifica no se
+   * asienta, y nada de esto cambia el 401.
+   */
+  private async asentarSinOrigen(
+    request: Request,
+    token: string | null,
+    context: ExecutionContext,
+  ): Promise<void> {
+    if (
+      !token ||
+      this.reflector.get<boolean | undefined>(
+        AUDITA_INGRESO_FALLIDO_KEY,
+        context.getHandler(),
+      ) !== true
+    ) {
+      return;
+    }
+    try {
+      const { email } = await this.authService.decodeToken(token);
+      if (!email) return;
+      await this.ingresosFallidos.registrar({
+        email,
+        code: CODIGOS_DE_ERROR.MISSING_CLIENT_SOURCE,
+        origen: null,
+        ip: ipDe(request),
+      });
+    } catch {
+      // Token que no verifica o falla de infraestructura: el 401 es el de siempre.
+    }
   }
 
   /**
@@ -154,6 +193,39 @@ export class AuthGuard implements CanActivate {
       );
     }
 
+    try {
+      await this.identificarCuenta(request, token_user, requestSource, context);
+    } catch (error) {
+      // Un rechazo de la ruta de ingreso con un token verificado queda como
+      // «Ingreso fallido»; el rechazo sale igual que siempre.
+      if (
+        error instanceof UnauthorizedException &&
+        this.reflector.get<boolean | undefined>(
+          AUDITA_INGRESO_FALLIDO_KEY,
+          context.getHandler(),
+        ) === true
+      ) {
+        const code = codigoDe(error);
+        if (code) {
+          await this.ingresosFallidos.registrar({
+            email: token_user.email,
+            code,
+            origen: requestSource,
+            ip: ipDe(request),
+          });
+        }
+      }
+      throw error;
+    }
+  }
+
+  /** La cuenta del token ya verificado: identidad, rol, bloqueo y tenant. */
+  private async identificarCuenta(
+    request: Request,
+    token_user: TokenDecodificado,
+    requestSource: RequestSource,
+    context: ExecutionContext,
+  ): Promise<void> {
     // `@SoloIdentidadFirebase()`: sin cuenta en la base la request sigue con el
     // token verificado y sin usuario; con cuenta, todo igual que siempre.
     let resuelto: User | undefined;
@@ -462,6 +534,12 @@ function codigoDe(error: HttpException): string | undefined {
     return typeof cuerpo.code === 'string' ? cuerpo.code : undefined;
   }
   return undefined;
+}
+
+/** La IP de la conexión, si Express la conoce. */
+export function ipDe(request: Request): string | null {
+  const ip: unknown = request.ip;
+  return typeof ip === 'string' && ip ? ip : null;
 }
 
 function emailDelCuerpo(cuerpo: unknown): string | null {

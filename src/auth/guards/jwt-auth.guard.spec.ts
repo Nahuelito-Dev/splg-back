@@ -12,6 +12,7 @@ import {
   Public,
   PublicIdentificable,
 } from '../../common/decorators/isPublic.decorator';
+import { AuditaIngresoFallido } from '../../common/decorators/audita-ingreso-fallido.decorator';
 import { SoloIdentidadFirebase } from '../../common/decorators/solo-identidad-firebase.decorator';
 import { SinDistribuidora } from '../../common/decorators/sin-distribuidora.decorator';
 import { AdmiteClienteVetado } from '../../common/decorators/admite-cliente-vetado.decorator';
@@ -21,6 +22,7 @@ import { SupportSessionResolver } from '../../support/application/support-sessio
 import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
 import { identidadPorCorreo } from '../testing/identidad-por-correo';
 import { IdentidadDeSesionService } from '../identidad/identidad-de-sesion.service';
+import { IngresosFallidosService } from '../sesion/ingresos-fallidos.service';
 
 /** El veto de clientes: por omisión nadie está vetado. */
 function vetosDe(vetados: string[] = []): VetoDeClientesService {
@@ -29,6 +31,13 @@ function vetosDe(vetados: string[] = []): VetoDeClientesService {
       Promise.resolve(vetados.includes(userId)),
     ),
   } as unknown as VetoDeClientesService;
+}
+
+/** El registro de ingresos fallidos, sin nada que contar. */
+function ingresosFallidosNoUsado(): IngresosFallidosService {
+  return {
+    registrar: jest.fn().mockResolvedValue(undefined),
+  } as unknown as IngresosFallidosService;
 }
 
 /** Un resolvedor de sesiones de soporte que falla si alguien lo llama. */
@@ -139,6 +148,7 @@ describe('AuthGuard — @SinDistribuidora() ignora el header, no el tenant', () 
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
       vetosDe(),
+      ingresosFallidosNoUsado(),
     );
   });
 
@@ -260,6 +270,7 @@ describe('AuthGuard — @PublicIdentificable()', () => {
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
       vetosDe(),
+      ingresosFallidosNoUsado(),
     );
   });
 
@@ -366,6 +377,7 @@ describe('AuthGuard — mensajes del 401', () => {
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
       vetosDe(),
+      ingresosFallidosNoUsado(),
     );
   });
 
@@ -476,6 +488,7 @@ describe('AuthGuard — modo soporte del super admin', () => {
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
       vetosDe(),
+      ingresosFallidosNoUsado(),
     );
   });
 
@@ -627,6 +640,7 @@ describe('AuthGuard — empresa propia de la plataforma', () => {
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
       vetosDe(),
+      ingresosFallidosNoUsado(),
     );
   });
 
@@ -809,6 +823,7 @@ describe('AuthGuard — cada 401 trae su código', () => {
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
       vetosDe(),
+      ingresosFallidosNoUsado(),
     );
   });
 
@@ -1093,6 +1108,7 @@ describe('AuthGuard — identidad por firebase_uid', () => {
       soporteNoUsado(),
       new IdentidadDeSesionService(usersService as unknown as UsersService),
       vetosDe(),
+      ingresosFallidosNoUsado(),
     );
   });
 
@@ -1266,6 +1282,7 @@ describe('AuthGuard — veto de un cliente por una distribuidora', () => {
         (usersService.findOneByEmail as (e: string) => Promise<User>)(email),
       ),
       { estaVetado } as unknown as VetoDeClientesService,
+      ingresosFallidosNoUsado(),
     );
   });
 
@@ -1391,6 +1408,7 @@ describe('AuthGuard — @SoloIdentidadFirebase() verifica el token sin exigir la
       soporteNoUsado(),
       new IdentidadDeSesionService(usersService as unknown as UsersService),
       vetosDe(),
+      ingresosFallidosNoUsado(),
     );
   });
 
@@ -1453,5 +1471,234 @@ describe('AuthGuard — @SoloIdentidadFirebase() verifica el token sin exigir la
     await expect(
       guard.canActivate(contextoCon(request(), ControladorSoloIdentidad)),
     ).rejects.toMatchObject({ response: { code: 'TOKEN_INVALID' } });
+  });
+});
+
+class ControladorDeIngreso {
+  @SoloIdentidadFirebase()
+  @AuditaIngresoFallido()
+  metodo(): void {}
+}
+
+/**
+ * `POST /v3/auth/session`: un rechazo con un token verificado queda como
+ * «Ingreso fallido» y el 401 sale igual que siempre.
+ */
+describe('AuthGuard — ingreso fallido de la ruta de sesión', () => {
+  const reflector = new Reflector();
+  let authService: { decodeToken: jest.Mock };
+  let usersService: { findOneByEmail: jest.Mock };
+  let registrar: jest.Mock;
+  let guard: AuthGuard;
+  let cuenta: User | null;
+
+  const headers = (origen = 'customer-app') => ({
+    authorization: 'Bearer token',
+    'x-client-source': origen,
+  });
+  const pedido = (origen?: string) =>
+    ({
+      headers: headers(origen),
+      method: 'POST',
+      url: '/v3/auth/session',
+      ip: '10.0.0.9',
+    }) as unknown as Request;
+  const cliente = (datos: Partial<User> = {}) =>
+    ({
+      userId: 'u-1',
+      email: 'ana@splg.com',
+      blocked: false,
+      role: { type: RoleType.CUSTOMER },
+      ...datos,
+    }) as unknown as User;
+
+  beforeEach(() => {
+    authService = { decodeToken: jest.fn() };
+    usersService = { findOneByEmail: jest.fn() };
+    registrar = jest.fn().mockResolvedValue(undefined);
+    cuenta = cliente();
+    authService.decodeToken.mockResolvedValue({
+      email: 'ana@splg.com',
+      uid: 'uid-1',
+    });
+    guard = new AuthGuard(
+      reflector,
+      authService as unknown as AuthService,
+      usersService as unknown as UsersService,
+      {} as unknown as DistributorService,
+      soporteNoUsado(),
+      identidadPorCorreo(() => cuenta),
+      vetosDe(),
+      { registrar } as unknown as IngresosFallidosService,
+    );
+  });
+
+  const rechazar = (request: Request, Controller = ControladorDeIngreso) =>
+    guard.canActivate(contextoCon(request, Controller));
+
+  it('cuenta bloqueada: asienta ACCOUNT_BLOCKED con el correo del token, el origen y la IP, y el 401 sale igual', async () => {
+    cuenta = cliente({ blocked: true });
+    await expect(rechazar(pedido())).rejects.toMatchObject({
+      status: 401,
+      response: expect.objectContaining({
+        code: 'ACCOUNT_BLOCKED',
+      }) as unknown,
+    });
+    expect(registrar).toHaveBeenCalledTimes(1);
+    expect(registrar).toHaveBeenCalledWith({
+      email: 'ana@splg.com',
+      code: 'ACCOUNT_BLOCKED',
+      origen: 'customer-app',
+      ip: '10.0.0.9',
+    });
+  });
+
+  it('rol que no es de la aplicación: INVALID_CLIENT_SOURCE_ROLE', async () => {
+    await expect(rechazar(pedido('panel-app'))).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(registrar).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'INVALID_CLIENT_SOURCE_ROLE' }),
+    );
+  });
+
+  it('cuenta sin rol: USER_WITHOUT_ROLE (el texto del 401 no cambia)', async () => {
+    cuenta = cliente({ role: undefined });
+    await expect(rechazar(pedido())).rejects.toThrow(
+      'Usuario inexistente o sin un rol válido para esta aplicación',
+    );
+    expect(registrar).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'USER_WITHOUT_ROLE' }),
+    );
+  });
+
+  it('personal sin distribuidora: ADMIN_WITHOUT_DISTRIBUTOR', async () => {
+    cuenta = cliente({
+      role: { type: RoleType.ADMIN },
+      admins: [],
+    } as unknown as Partial<User>);
+    await expect(rechazar(pedido('panel-app'))).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(registrar).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'ADMIN_WITHOUT_DISTRIBUTOR' }),
+    );
+  });
+
+  it('sin cuenta en la base la request sigue: lo asienta el controlador, no el guard', async () => {
+    cuenta = null;
+    await expect(rechazar(pedido())).resolves.toBe(true);
+    expect(registrar).not.toHaveBeenCalled();
+  });
+
+  it('un ingreso correcto no asienta nada', async () => {
+    await expect(rechazar(pedido())).resolves.toBe(true);
+    expect(registrar).not.toHaveBeenCalled();
+  });
+
+  it('un token que Firebase rechaza no se asienta: no hay a quién atribuirlo', async () => {
+    authService.decodeToken.mockRejectedValue(
+      new UnauthorizedException('El token venció'),
+    );
+    await expect(rechazar(pedido())).rejects.toThrow('El token venció');
+    expect(registrar).not.toHaveBeenCalled();
+  });
+
+  it('un token sin correo tampoco', async () => {
+    authService.decodeToken.mockResolvedValue({});
+    await expect(rechazar(pedido())).rejects.toMatchObject({ status: 401 });
+    expect(registrar).not.toHaveBeenCalled();
+  });
+
+  it('sin X-Client-Source (o inválido) y con un token que identifica a alguien: asienta MISSING_CLIENT_SOURCE sin el encabezado crudo y el 401 sale igual', async () => {
+    const request = {
+      headers: { authorization: 'Bearer token', 'x-client-source': 'hackeado' },
+      method: 'POST',
+      url: '/v3/auth/session',
+      ip: '10.0.0.9',
+    } as unknown as Request;
+    await expect(rechazar(request)).rejects.toMatchObject({
+      status: 401,
+      response: expect.objectContaining({
+        code: 'MISSING_CLIENT_SOURCE',
+      }) as unknown,
+    });
+    expect(registrar).toHaveBeenCalledWith({
+      email: 'ana@splg.com',
+      code: 'MISSING_CLIENT_SOURCE',
+      origen: null,
+      ip: '10.0.0.9',
+    });
+    expect(JSON.stringify(registrar.mock.calls)).not.toContain('hackeado');
+  });
+
+  it('sin X-Client-Source y con un token que Firebase rechaza: el mismo 401 y no se asienta', async () => {
+    authService.decodeToken.mockRejectedValue(new Error('token malo'));
+    const request = {
+      headers: { authorization: 'Bearer token' },
+      method: 'POST',
+      url: '/v3/auth/session',
+    } as unknown as Request;
+    await expect(rechazar(request)).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'MISSING_CLIENT_SOURCE',
+      }) as unknown,
+    });
+    expect(registrar).not.toHaveBeenCalled();
+  });
+
+  it('en otra ruta, sin X-Client-Source, ni se verifica el token', async () => {
+    const request = {
+      headers: { authorization: 'Bearer token' },
+      method: 'GET',
+      url: '/x',
+    } as unknown as Request;
+    await expect(rechazar(request, ControladorSinMarca)).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(authService.decodeToken).not.toHaveBeenCalled();
+    expect(registrar).not.toHaveBeenCalled();
+  });
+
+  it('sin token no se asienta (no hay a quién atribuirlo)', async () => {
+    const sinToken = {
+      headers: { 'x-client-source': 'customer-app' },
+      method: 'POST',
+      url: '/v3/auth/session',
+    } as unknown as Request;
+    await expect(rechazar(sinToken)).rejects.toMatchObject({ status: 401 });
+    const sinNada = {
+      headers: {},
+      method: 'POST',
+      url: '/v3/auth/session',
+    } as unknown as Request;
+    await expect(rechazar(sinNada)).rejects.toMatchObject({ status: 401 });
+    expect(registrar).not.toHaveBeenCalled();
+  });
+
+  it('otra ruta (sin la marca) no asienta ingresos fallidos', async () => {
+    cuenta = cliente({ blocked: true });
+    await expect(rechazar(pedido(), ControladorSinMarca)).rejects.toMatchObject(
+      { status: 401 },
+    );
+    expect(registrar).not.toHaveBeenCalled();
+  });
+
+  it('una falla de infraestructura no se asienta y se propaga tal cual', async () => {
+    const caida = new Error('base caída');
+    guard = new AuthGuard(
+      reflector,
+      authService as unknown as AuthService,
+      usersService as unknown as UsersService,
+      {} as unknown as DistributorService,
+      soporteNoUsado(),
+      {
+        resolver: jest.fn().mockRejectedValue(caida),
+      } as unknown as IdentidadDeSesionService,
+      vetosDe(),
+      { registrar } as unknown as IngresosFallidosService,
+    );
+    await expect(rechazar(pedido())).rejects.toBe(caida);
+    expect(registrar).not.toHaveBeenCalled();
   });
 });

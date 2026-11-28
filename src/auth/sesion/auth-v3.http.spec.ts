@@ -36,6 +36,7 @@ import { AuthGuard } from '../guards/jwt-auth.guard';
 import { IdentidadDeSesionService } from '../identidad/identidad-de-sesion.service';
 import { BaseDeSesionesFalsa } from '../testing/base-de-sesiones-falsa';
 import { AuthV3Controller } from './auth-v3.controller';
+import { IngresosFallidosService } from './ingresos-fallidos.service';
 import { SesionesService } from './sesiones.service';
 
 /**
@@ -108,6 +109,7 @@ const firebase = {
   revokeRefreshTokens: jest.fn(),
 };
 const auditoria = { registrarIngreso: jest.fn(), registrarSalida: jest.fn() };
+const ingresos = { registrar: jest.fn() };
 const soporte = { vigente: jest.fn() };
 const distribuidoras = {
   findBySlug: jest.fn(),
@@ -210,6 +212,7 @@ beforeAll(async () => {
           ),
       },
       { provide: UsersService, useValue: users },
+      { provide: IngresosFallidosService, useValue: ingresos },
       IdentidadDeSesionService,
       { provide: UserPhotoService, useValue: { firmar: jest.fn() } },
       { provide: DistributorService, useValue: distribuidoras },
@@ -301,6 +304,7 @@ beforeEach(() => {
     });
   });
   firebase.revokeRefreshTokens.mockResolvedValue(undefined);
+  ingresos.registrar.mockResolvedValue(undefined);
 
   users.findParaSesion.mockImplementation(
     (criterio: { firebaseUid?: string; email?: string }) =>
@@ -1044,6 +1048,151 @@ describe('ingreso con Google sin cuenta en la base (ONBOARDING_REQUIRED)', () =>
       });
       expect(res.status).toBe(401);
       expect(cuerpo(res).code).toBe('USER_NOT_FOUND');
+    },
+  );
+});
+
+describe('POST /api/v3/auth/session — los rechazos quedan como «Ingreso fallido»', () => {
+  it.each([
+    ['cuenta bloqueada', 'bloqueado', undefined, 'ACCOUNT_BLOCKED'],
+    ['cuenta sin rol', 'sin-rol', undefined, 'USER_WITHOUT_ROLE'],
+    [
+      'admin sin distribuidora',
+      'admin-huerfano',
+      undefined,
+      'ADMIN_WITHOUT_DISTRIBUTOR',
+    ],
+    [
+      'un cliente en el panel',
+      'cliente',
+      'panel-app',
+      'INVALID_CLIENT_SOURCE_ROLE',
+    ],
+    [
+      'un admin en la app del chofer',
+      'admin',
+      'driver-app',
+      'INVALID_CLIENT_SOURCE_ROLE',
+    ],
+  ])('%s: 401 y asienta %s', async (_caso, como, origen, code) => {
+    const res = await pedir('post', 'session', { como, origen });
+    expect(res.status).toBe(401);
+    expect(cuerpo(res).code).toBe(code);
+    expect(ingresos.registrar).toHaveBeenCalledTimes(1);
+    expect(ingresos.registrar).toHaveBeenCalledWith(
+      expect.objectContaining({ email: `${como}@splg.com`, code }),
+    );
+    expect(base.sesiones).toHaveLength(0);
+  });
+
+  it('el token de nadie (USER_NOT_FOUND) lo asienta el controlador con el correo del token', async () => {
+    const res = await pedir('post', 'session', {
+      origen: 'panel-app',
+      headers: { Authorization: 'Bearer uid-fantasma' },
+    });
+    expect(res.status).toBe(401);
+    expect(ingresos.registrar).toHaveBeenCalledTimes(1);
+    expect(ingresos.registrar).toHaveBeenCalledWith({
+      email: 'fantasma@splg.com',
+      code: 'USER_NOT_FOUND',
+      origen: 'panel-app',
+      ip: expect.anything() as unknown,
+    });
+  });
+
+  it('lo asentado no lleva el token ni nada más que el correo, el motivo, el origen y la IP', async () => {
+    await pedir('post', 'session', { como: 'bloqueado' });
+    const [rechazo] = ingresos.registrar.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    expect(Object.keys(rechazo).sort()).toEqual([
+      'code',
+      'email',
+      'ip',
+      'origen',
+    ]);
+    expect(JSON.stringify(rechazo)).not.toContain('uid-bloqueado');
+  });
+
+  it.each([
+    ['sin token', {}, 'MISSING_TOKEN'],
+    [
+      'token vencido',
+      { headers: { Authorization: 'Bearer vencido' } },
+      'auth/id-token-expired',
+    ],
+    [
+      'token inválido',
+      { headers: { Authorization: 'Bearer basura' } },
+      'auth/argument-error',
+    ],
+  ])(
+    '%s: 401 y no se asienta (no hay a quién atribuirlo)',
+    async (_c, extra, code) => {
+      const res = await pedir('post', 'session', {
+        origen: 'panel-app',
+        ...extra,
+      });
+      expect(res.status).toBe(401);
+      expect(cuerpo(res).code).toBe(code);
+      expect(ingresos.registrar).not.toHaveBeenCalled();
+    },
+  );
+
+  it('sin X-Client-Source y con un token de una cuenta: MISSING_CLIENT_SOURCE asentado, sin origen', async () => {
+    const res = await pedir('post', 'session', {
+      como: 'bloqueado',
+      origen: null,
+    });
+    expect(res.status).toBe(401);
+    expect(cuerpo(res).code).toBe('MISSING_CLIENT_SOURCE');
+    expect(ingresos.registrar).toHaveBeenCalledWith({
+      email: 'bloqueado@splg.com',
+      code: 'MISSING_CLIENT_SOURCE',
+      origen: null,
+      ip: expect.anything() as unknown,
+    });
+  });
+
+  it('con un X-Client-Source inválido el valor crudo no se guarda', async () => {
+    const res = await pedir('post', 'session', {
+      como: 'cliente',
+      origen: 'x-raro-<script>',
+    });
+    expect(res.status).toBe(401);
+    expect(JSON.stringify(ingresos.registrar.mock.calls)).not.toContain(
+      'x-raro',
+    );
+  });
+
+  it('get me y post logout sin X-Client-Source: no se asienta ni se verifica el token', async () => {
+    firebase.verifyIdToken.mockClear();
+    await pedir('get', 'me', { como: 'cliente', origen: null });
+    await pedir('post', 'logout', { como: 'cliente', origen: null });
+    expect(ingresos.registrar).not.toHaveBeenCalled();
+    expect(firebase.verifyIdToken).not.toHaveBeenCalled();
+  });
+
+  it('un ingreso correcto y el alta pendiente con Google no son ingresos fallidos', async () => {
+    await pedir('post', 'session', { como: 'cliente' });
+    proveedores['uid-ana'] = 'google.com';
+    const res = await pedir('post', 'session', {
+      origen: 'customer-app',
+      headers: { Authorization: 'Bearer uid-ana' },
+    });
+    expect(cuerpo(res).status).toBe('ONBOARDING_REQUIRED');
+    expect(ingresos.registrar).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['get', 'me'],
+    ['post', 'logout'],
+  ] as Array<[Metodo, string]>)(
+    '%s /%s: sus 401 no son ingresos (no se asientan)',
+    async (metodo, ruta) => {
+      await pedir(metodo, ruta, { como: 'bloqueado' });
+      await pedir(metodo, ruta, { como: 'cliente', origen: 'panel-app' });
+      expect(ingresos.registrar).not.toHaveBeenCalled();
     },
   );
 });

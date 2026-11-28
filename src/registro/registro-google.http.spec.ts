@@ -32,6 +32,7 @@ import {
 } from '../common/guards/app-throttler.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { crearValidationPipe } from '../common/validation/validation-pipe';
+import { IngresosFallidosService } from '../auth/sesion/ingresos-fallidos.service';
 import { VetoDeClientesService } from '../customer/veto/veto-de-clientes.service';
 import { CustomersService } from '../customer/customer.service';
 import { DeliveryService } from '../delivery/delivery.service';
@@ -387,6 +388,10 @@ beforeAll(async () => {
       { provide: TopesDelPlanService, useValue: {} },
       IdentidadDeSesionService,
       { provide: SupportSessionResolver, useValue: { vigente: jest.fn() } },
+      {
+        provide: IngresosFallidosService,
+        useValue: { registrar: jest.fn() },
+      },
       {
         provide: VetoDeClientesService,
         useValue: { estaVetado: () => Promise.resolve(false) },

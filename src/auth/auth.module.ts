@@ -9,6 +9,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthV3Controller } from './sesion/auth-v3.controller';
 import { UserSession } from './sesion/entities/user-session.entity';
 import { SesionesService } from './sesion/sesiones.service';
+import { IngresosFallidosService } from './sesion/ingresos-fallidos.service';
+import { SesionesVencidasCron } from './sesion/sesiones-vencidas.cron';
 import { IdentidadDeSesionService } from './identidad/identidad-de-sesion.service';
 
 @Module({
@@ -20,7 +22,13 @@ import { IdentidadDeSesionService } from './identidad/identidad-de-sesion.servic
     TypeOrmModule.forFeature([UserSession]),
   ],
   controllers: [AuthController, AuthV3Controller],
-  providers: [AuthService, IdentidadDeSesionService, SesionesService],
-  exports: [AuthService, IdentidadDeSesionService],
+  providers: [
+    AuthService,
+    IdentidadDeSesionService,
+    SesionesService,
+    IngresosFallidosService,
+    SesionesVencidasCron,
+  ],
+  exports: [AuthService, IdentidadDeSesionService, IngresosFallidosService],
 })
 export class AuthModule {}

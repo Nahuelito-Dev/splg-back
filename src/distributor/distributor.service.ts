@@ -10,6 +10,7 @@ import { Repository } from 'typeorm';
 import { Distributor, DistributorStatus } from './entities/distributor.entity';
 import { CreateDistributorDto } from './dto/create-distributor.dto';
 import { UpdateDistributorDto } from './dto/update-distributor.dto';
+import { cerrarSesionesDelPersonalDeLaEmpresa } from '../auth/sesion/cerrar-sesiones-de-la-cuenta';
 import { sinIndefinidos } from '../common/utils/sin-indefinidos.util';
 import { CODIGOS_DE_ERROR, conCodigo } from '../common/errors/con-codigo';
 import {
@@ -305,6 +306,13 @@ export class DistributorService {
 
   async remove(id: string): Promise<void> {
     const distributor = await this.findOne(id);
-    await this.repo.softRemove(distributor);
+    // La baja y el cierre de las sesiones de su personal, en una transacción.
+    await this.repo.manager.transaction(async (manager) => {
+      await manager.softRemove(distributor);
+      await cerrarSesionesDelPersonalDeLaEmpresa(
+        manager,
+        distributor.distributorId,
+      );
+    });
   }
 }
