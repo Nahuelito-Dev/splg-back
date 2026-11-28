@@ -31,6 +31,8 @@ export type PayloadDelMensaje =
   | { claimId: string }
   /** Adjunto (CH7): si es una foto o un archivo, para la vista previa sin leer el adjunto. */
   | { media: 'photo' | 'file' }
+  /** Botón de acción que el cliente tocó (4e), en un mensaje de texto: la clave de la acción. */
+  | { action: string }
   /** Respuesta del asistente (fuera de horario, aviso de recibido): `senderLabel` es su firma al mandarla. */
   | { until: string; senderLabel?: string }
   | { senderLabel: string }
@@ -164,7 +166,10 @@ export interface PayloadDeLaDerivacion {
   'CHK_message_cita',
   `"kind" <> 'quoted_excerpt' OR "redacted_at" IS NOT NULL OR (jsonb_typeof("payload" -> 'items') = 'array' AND "payload" ? 'sourceConversationId' AND "payload" ? 'fromSeq' AND "payload" ? 'toSeq')`,
 )
-@Check('CHK_message_payload_texto', `"kind" <> 'text' OR "payload" IS NULL`)
+@Check(
+  'CHK_message_payload_texto',
+  `"kind" <> 'text' OR "payload" IS NULL OR (jsonb_typeof("payload") = 'object' AND "payload" ? 'action' AND jsonb_typeof("payload" -> 'action') = 'string' AND ("payload" - 'action') = '{}'::jsonb)`,
+)
 export class Message {
   @PrimaryGeneratedColumn('uuid', {
     name: 'message_id',

@@ -1111,6 +1111,7 @@ describe('BandejaService: botones de acción del cliente (4e)', () => {
       senderUserId: 'cli-1',
       clientMessageId: '0d6f0c34-8b7e-4c1a-9f3b-5a2e7d9c1b20',
       body: '¿Dónde está mi pedido?',
+      payload: { action: 'where_is_my_order' },
     });
     expect(
       t.consultas.some((q) => q.includes('SET "awaiting_human_since" = $2')),
@@ -1233,6 +1234,7 @@ describe('BandejaService: abrir el chat tocando un botón (4e)', () => {
       senderParty: Party.CUSTOMER,
       clientMessageId: 'cm-a',
       body: 'Quiero hablar con una persona.',
+      payload: { action: 'talk_to_person' },
     });
     expect(
       t.consultas.some((q) => q.includes('SET "awaiting_human_since" = $2')),
@@ -1247,6 +1249,7 @@ describe('BandejaService: abrir el chat tocando un botón (4e)', () => {
     await abrirCon(t.servicio, 'where_is_my_order');
     expect(t.escribir.mock.calls[0][1]).toMatchObject({
       body: '¿Dónde está mi pedido?',
+      payload: { action: 'where_is_my_order' },
     });
     expect(
       t.consultas.some((q) => q.includes('SET "awaiting_human_since" = $2')),

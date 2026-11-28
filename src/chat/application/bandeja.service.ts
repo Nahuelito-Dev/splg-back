@@ -76,6 +76,8 @@ import { valoresDePlantilla } from './valores-de-plantilla';
 /** Lo que cambia un envío del cliente: con «hablar con una persona» (4e), la pasa a una persona. */
 export interface OpcionesDelEnvio {
   pedirPersona?: boolean;
+  /** La clave de la acción tocada (ya validada): queda en `payload.action` del mensaje. */
+  accion?: string;
 }
 
 /**
@@ -247,7 +249,10 @@ export class BandejaService {
           clientMessageId: dto.firstAction.clientMessageId,
           body: accion.text,
         };
-        opciones = { pedirPersona: accion.kind === 'handoff' };
+        opciones = {
+          pedirPersona: accion.kind === 'handoff',
+          accion: accion.key,
+        };
       }
     }
     const destino = await this.dataSource.transaction((manager) =>
@@ -317,7 +322,7 @@ export class BandejaService {
       conversationId,
       { clientMessageId: dto.clientMessageId, body: accion.text },
       ahora,
-      { pedirPersona: accion.kind === 'handoff' },
+      { pedirPersona: accion.kind === 'handoff', accion: accion.key },
     );
   }
 
@@ -622,7 +627,7 @@ export class BandejaService {
       kind: MessageKind.TEXT,
       visibility: MessageVisibility.ALL,
       body,
-      payload: null,
+      payload: opciones.accion ? { action: opciones.accion } : null,
       systemCode: null,
       templateKey,
       replyToSeq: dto.replyToSeq ?? null,
