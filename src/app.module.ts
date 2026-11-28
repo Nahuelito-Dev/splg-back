@@ -11,7 +11,9 @@ import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthGuard } from './auth/guards/jwt-auth.guard';
 import {
   AppThrottlerGuard,
+  THROTTLER_ALTA_POR_IP,
   THROTTLER_CUENTA,
+  esAltaConGoogle,
   esRutaDeAcceso,
   esRutaDeSubida,
   THROTTLER_SUBIDAS,
@@ -148,6 +150,14 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
           ttl: Number(process.env.THROTTLE_UPLOAD_TTL_MS ?? 60_000),
           limit: Number(process.env.THROTTLE_UPLOAD_LIMIT ?? 10),
           skipIf: (context) => !esRutaDeSubida(context),
+        },
+        // Cuarto cupo, SOLO en el alta con Google: va con token y el cupo
+        // general cuenta por sesión, así que se suma un techo por IP (10/min).
+        {
+          name: THROTTLER_ALTA_POR_IP,
+          ttl: 60_000,
+          limit: 10,
+          skipIf: (context) => !esAltaConGoogle(context),
         },
       ],
       // Storage en Redis: con más de una instancia, el rate-limit se cuenta de

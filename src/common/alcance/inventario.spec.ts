@@ -195,6 +195,8 @@ const PLATAFORMA = [
   'GET /v3/auth/me',
   'POST /v3/auth/session',
   'POST /v3/auth/logout',
+  // Alta con Google: es de la cuenta (todavía sin empresa), no de una distribuidora.
+  'POST /v3/auth/registro/google',
 ];
 
 const AMBOS = [

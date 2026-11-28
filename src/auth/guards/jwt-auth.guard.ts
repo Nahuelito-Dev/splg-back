@@ -21,6 +21,7 @@ import { User } from '../../users/entities/user.entity';
 import { DistributorService } from '../../distributor/distributor.service';
 import { RoleType } from '../../common/constants/role-type.enum';
 import { ADMITE_CLIENTE_VETADO_KEY } from '../../common/decorators/admite-cliente-vetado.decorator';
+import { SOLO_IDENTIDAD_FIREBASE_KEY } from '../../common/decorators/solo-identidad-firebase.decorator';
 import { SIN_DISTRIBUIDORA_KEY } from '../../common/decorators/sin-distribuidora.decorator';
 import { resolverAlcance } from '../../common/alcance/resolver-alcance';
 import { SupportSessionResolver } from '../../support/application/support-session.resolver';
@@ -31,7 +32,7 @@ import { requestDelContexto } from '../../common/contexto/request-del-contexto';
 export const ENCABEZADO_DE_SOPORTE = 'x-support-session';
 
 /** El 401 de un token válido que no corresponde a un usuario de esta app. */
-const MENSAJE_USUARIO_INEXISTENTE =
+export const MENSAJE_USUARIO_INEXISTENTE =
   'Usuario inexistente o sin un rol válido para esta aplicación';
 
 /** Un uuid v4 canónico (para distinguir header X-Distributor id vs slug). */
@@ -153,7 +154,26 @@ export class AuthGuard implements CanActivate {
       );
     }
 
-    const local_user = await this.getUser(token_user, requestSource);
+    // `@SoloIdentidadFirebase()`: sin cuenta en la base la request sigue con el
+    // token verificado y sin usuario; con cuenta, todo igual que siempre.
+    let resuelto: User | undefined;
+    if (
+      this.reflector.get<boolean | undefined>(
+        SOLO_IDENTIDAD_FIREBASE_KEY,
+        context.getHandler(),
+      ) === true
+    ) {
+      const encontrado = await this.identidad.resolver(token_user, 'completo');
+      if (!encontrado) {
+        request.user = undefined;
+        request.distributorId = null;
+        request.tokenDeAcceso = token_user;
+        return;
+      }
+      resuelto = encontrado;
+    }
+
+    const local_user = await this.getUser(token_user, requestSource, resuelto);
 
     // Rutas marcadas @SinDistribuidora() ignoran el HEADER, no el tenant:
     // el admin/chofer sigue acotado a la distribuidora de su perfil (y
@@ -353,10 +373,12 @@ export class AuthGuard implements CanActivate {
   private async getUser(
     token_user: TokenDecodificado,
     request_source: RequestSource,
+    resuelto?: User,
   ): Promise<User> {
     let user: User | null;
     try {
-      user = await this.identidad.resolver(token_user, 'completo');
+      user =
+        resuelto ?? (await this.identidad.resolver(token_user, 'completo'));
       if (user) this.validateUserRoleForApp(user, request_source);
     } catch (error) {
       // Una falla de infraestructura no es "usuario inexistente".

@@ -216,6 +216,36 @@ describe('AuthService', () => {
     },
   );
 
+  it('del token de Google toma el proveedor, el nombre y la foto', async () => {
+    firebase.verifyIdToken.mockResolvedValue({
+      uid: 'uid-1',
+      sub: 'uid-1',
+      email: 'ana@gmail.com',
+      email_verified: true,
+      name: ' Ana Pérez ',
+      picture: 'https://fotos.test/ana.jpg',
+      firebase: { sign_in_provider: 'google.com', identities: {} },
+    });
+    await expect(service.decodeToken('t')).resolves.toMatchObject({
+      proveedor: 'google.com',
+      nombre: 'Ana Pérez',
+      foto: 'https://fotos.test/ana.jpg',
+    });
+  });
+
+  it('un token de correo y clave no trae nombre ni foto', async () => {
+    firebase.verifyIdToken.mockResolvedValue({
+      uid: 'uid-1',
+      sub: 'uid-1',
+      email: 'ana@splg.com',
+      firebase: { sign_in_provider: 'password', identities: {} },
+    });
+    const token = await service.decodeToken('t');
+    expect(token.proveedor).toBe('password');
+    expect(token.nombre).toBeUndefined();
+    expect(token.foto).toBeUndefined();
+  });
+
   it('del token verificado toma el uid, el correo verificado y el inicio de sesión', async () => {
     firebase.verifyIdToken.mockResolvedValue({
       uid: 'uid-1',

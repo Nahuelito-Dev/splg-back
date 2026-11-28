@@ -12,6 +12,7 @@ import {
   Public,
   PublicIdentificable,
 } from '../../common/decorators/isPublic.decorator';
+import { SoloIdentidadFirebase } from '../../common/decorators/solo-identidad-firebase.decorator';
 import { SinDistribuidora } from '../../common/decorators/sin-distribuidora.decorator';
 import { AdmiteClienteVetado } from '../../common/decorators/admite-cliente-vetado.decorator';
 import { Auth } from '../../common/decorators/auth.decorator';
@@ -1335,5 +1336,122 @@ describe('AuthGuard — veto de un cliente por una distribuidora', () => {
     });
     await expect(guard.canActivate(contextoCon(request))).resolves.toBe(true);
     expect(estaVetado).not.toHaveBeenCalled();
+  });
+});
+
+class ControladorSoloIdentidad {
+  @SoloIdentidadFirebase()
+  metodo(): void {}
+}
+
+/** La marca se busca sólo en el método: en la clase no abre nada. */
+@SoloIdentidadFirebase()
+class ControladorSoloIdentidadEnClase {
+  metodo(): void {}
+}
+
+describe('AuthGuard — @SoloIdentidadFirebase() verifica el token sin exigir la cuenta', () => {
+  const reflector = new Reflector();
+  let authService: { decodeToken: jest.Mock };
+  let usersService: {
+    findParaSesion: jest.Mock;
+    vincularFirebaseUid: jest.Mock;
+  };
+  let guard: AuthGuard;
+  let porUid: Record<string, User>;
+
+  const token = {
+    uid: 'uid-nuevo',
+    email: 'ana@gmail.com',
+    emailVerified: true,
+    proveedor: 'google.com',
+  };
+  const request = (origen = 'customer-app') =>
+    requestCon({ authorization: 'Bearer token', 'x-client-source': origen });
+
+  beforeEach(() => {
+    porUid = {};
+    authService = { decodeToken: jest.fn().mockResolvedValue(token) };
+    usersService = {
+      findParaSesion: jest.fn(
+        (criterio: { firebaseUid?: string; email?: string }) =>
+          Promise.resolve(
+            criterio.firebaseUid !== undefined
+              ? (porUid[criterio.firebaseUid] ?? null)
+              : null,
+          ),
+      ),
+      vincularFirebaseUid: jest.fn().mockResolvedValue(true),
+    };
+    guard = new AuthGuard(
+      reflector,
+      authService as unknown as AuthService,
+      usersService as unknown as UsersService,
+      {} as unknown as DistributorService,
+      soporteNoUsado(),
+      new IdentidadDeSesionService(usersService as unknown as UsersService),
+      vetosDe(),
+    );
+  });
+
+  it('sin cuenta: pasa, con el token en la request y sin usuario ni tenant', async () => {
+    const req = request();
+    await expect(
+      guard.canActivate(contextoCon(req, ControladorSoloIdentidad)),
+    ).resolves.toBe(true);
+    expect(req.user).toBeUndefined();
+    expect(req.distributorId).toBeNull();
+    expect(req.tokenDeAcceso).toBe(token);
+  });
+
+  it('sin la marca en el método: 401 USER_NOT_FOUND como siempre', async () => {
+    await expect(
+      guard.canActivate(contextoCon(request())),
+    ).rejects.toMatchObject({
+      response: { code: 'USER_NOT_FOUND' },
+    });
+  });
+
+  it('la marca en la clase no vale: 401 USER_NOT_FOUND', async () => {
+    await expect(
+      guard.canActivate(
+        contextoCon(request(), ControladorSoloIdentidadEnClase),
+      ),
+    ).rejects.toMatchObject({ response: { code: 'USER_NOT_FOUND' } });
+  });
+
+  it('con cuenta: el mismo camino de siempre (rol, usuario y tenant)', async () => {
+    porUid['uid-nuevo'] = {
+      userId: 'u-1',
+      email: 'ana@gmail.com',
+      blocked: false,
+      role: { type: RoleType.CUSTOMER },
+    } as unknown as User;
+    const req = request();
+    await expect(
+      guard.canActivate(contextoCon(req, ControladorSoloIdentidad)),
+    ).resolves.toBe(true);
+    expect(req.user).toMatchObject({ user_id: 'u-1', role: RoleType.CUSTOMER });
+  });
+
+  it('con cuenta de otro rol: sigue el 401 INVALID_CLIENT_SOURCE_ROLE', async () => {
+    porUid['uid-nuevo'] = {
+      userId: 'u-1',
+      email: 'ana@gmail.com',
+      blocked: false,
+      role: { type: RoleType.ADMIN },
+    } as unknown as User;
+    await expect(
+      guard.canActivate(contextoCon(request(), ControladorSoloIdentidad)),
+    ).rejects.toMatchObject({
+      response: { code: 'INVALID_CLIENT_SOURCE_ROLE' },
+    });
+  });
+
+  it('un token sin correo se rechaza igual (TOKEN_INVALID)', async () => {
+    authService.decodeToken.mockResolvedValue({ ...token, email: '' });
+    await expect(
+      guard.canActivate(contextoCon(request(), ControladorSoloIdentidad)),
+    ).rejects.toMatchObject({ response: { code: 'TOKEN_INVALID' } });
   });
 });

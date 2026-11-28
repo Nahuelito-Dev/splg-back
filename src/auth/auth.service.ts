@@ -33,7 +33,16 @@ export interface TokenDecodificado {
   authTime?: number;
   /** Vencimiento del token, en segundos desde epoch (`exp` de Firebase). */
   exp?: number;
+  /** Con qué proveedor se ingresó (`firebase.sign_in_provider`: `password`, `google.com`…). */
+  proveedor?: string;
+  /** Nombre de la cuenta (`name`; lo trae el ingreso con Google). */
+  nombre?: string;
+  /** Foto de la cuenta (`picture`; lo trae el ingreso con Google). */
+  foto?: string;
 }
+
+/** El proveedor de Firebase del ingreso con Google. */
+export const PROVEEDOR_GOOGLE = 'google.com';
 
 /** Lo que responde el login cuando el email o la contraseña no sirven. */
 export const MENSAJE_CREDENCIALES = 'El email o la contraseña son incorrectos';
@@ -188,6 +197,9 @@ export class AuthService {
         emailVerified: decoded.email_verified === true,
         authTime: decoded.auth_time,
         exp: decoded.exp,
+        proveedor: decoded.firebase?.sign_in_provider,
+        nombre: textoONada(decoded['name']),
+        foto: textoONada(decoded['picture']),
       };
     } catch (error) {
       const code = errorCode(error);
@@ -226,4 +238,8 @@ export class AuthService {
       throw new UnauthorizedException('Administrador no encontrado');
     }
   }
+}
+
+function textoONada(valor: unknown): string | undefined {
+  return typeof valor === 'string' && valor.trim() ? valor.trim() : undefined;
 }

@@ -36,7 +36,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
  */
 /** Sólo los campos del consentimiento: el resto del cuerpo (la contraseña) no sale del controlador. */
 export function pedidoDeConsentimiento(
-  dto: RegistrarClienteConConsentimientoDto,
+  dto: PedidoDeConsentimiento,
 ): PedidoDeConsentimiento {
   return {
     acceptedTerms: dto.acceptedTerms,

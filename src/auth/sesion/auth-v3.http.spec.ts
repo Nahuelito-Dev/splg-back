@@ -100,6 +100,8 @@ let base: BaseDeSesionesFalsa;
 let usuarios: User[];
 /** uid de Firebase → `email_verified` del token. */
 let correoVerificado: Record<string, boolean>;
+/** uid de Firebase → proveedor del ingreso (por omisión `password`). */
+let proveedores: Record<string, string>;
 
 const firebase = {
   verifyIdToken: jest.fn(),
@@ -130,8 +132,9 @@ interface Cuerpo {
   user_id?: string;
   email?: string;
   role?: { type: string };
-  user?: { user_id: string; email: string; email_verified: boolean };
-  session?: {
+  user?: { user_id: string; email: string; email_verified: boolean } | null;
+  profile?: { email: string; fullName: string | null; photoUrl: string | null };
+  session?: null | {
     sessionId: string;
     deviceId: string | null;
     clientSource: string;
@@ -258,6 +261,7 @@ beforeEach(() => {
   usuarios = cuentas();
   base.clientes.push({ userId: 'cliente', notificationToken: 'push-1' });
   correoVerificado = {};
+  proveedores = {};
   inicioDeSesion = 1_800_000_000;
 
   firebase.verifyIdToken.mockImplementation((token: string) => {
@@ -287,6 +291,13 @@ beforeEach(() => {
       email_verified: correoVerificado[token] === true,
       auth_time: inicioDeSesion,
       exp: inicioDeSesion + 3600,
+      firebase: {
+        sign_in_provider: proveedores[token] ?? 'password',
+        identities: {},
+      },
+      ...(proveedores[token] === 'google.com'
+        ? { name: 'Ana Google', picture: 'https://fotos.test/ana.jpg' }
+        : {}),
     });
   });
   firebase.revokeRefreshTokens.mockResolvedValue(undefined);
@@ -926,4 +937,113 @@ describe('POST /api/v3/auth/logout', () => {
     expect(estados.slice(0, 20).every((s) => s === 200)).toBe(true);
     expect(estados[20]).toBe(429);
   });
+});
+
+describe('ingreso con Google sin cuenta en la base (ONBOARDING_REQUIRED)', () => {
+  const google = (uid: string, verificado = true) => {
+    proveedores[uid] = 'google.com';
+    correoVerificado[uid] = verificado;
+    return { headers: { Authorization: `Bearer ${uid}` } };
+  };
+
+  it('session con token de Google, app de clientes y sin cuenta: 200 ONBOARDING_REQUIRED con los datos del token', async () => {
+    const res = await pedir('post', 'session', {
+      origen: 'customer-app',
+      ...google('uid-ana'),
+    });
+    expect(res.status).toBe(200);
+    expect(cuerpo(res)).toEqual({
+      status: 'ONBOARDING_REQUIRED',
+      user: null,
+      session: null,
+      profile: {
+        email: 'ana@splg.com',
+        fullName: 'Ana Google',
+        photoUrl: 'https://fotos.test/ana.jpg',
+      },
+    });
+  });
+
+  it('no abre sesión ni asienta ingreso', async () => {
+    await pedir('post', 'session', {
+      origen: 'customer-app',
+      ...google('uid-ana'),
+    });
+    expect(base.sesiones).toHaveLength(0);
+    expect(auditoria.registrarIngreso).not.toHaveBeenCalled();
+  });
+
+  it('con cuenta en la base: AUTHENTICATED como siempre', async () => {
+    proveedores['uid-cliente'] = 'google.com';
+    const res = await pedir('post', 'session', {
+      como: 'cliente',
+      origen: 'customer-app',
+    });
+    expect(res.status).toBe(200);
+    expect(cuerpo(res).status).toBe('AUTHENTICATED');
+    expect(cuerpo(res).user?.user_id).toBe('cliente');
+    expect(cuerpo(res).session).not.toBeNull();
+  });
+
+  it('el correo existe con otro uid (cuenta con clave): sigue sin identidad y no se vincula', async () => {
+    // `cliente@splg.com` ya tiene uid propio: el token de Google con ese correo
+    // no es de esa cuenta.
+    const verifyPrevio = firebase.verifyIdToken.getMockImplementation();
+    firebase.verifyIdToken.mockImplementation(async (token: string) => ({
+      ...(await (verifyPrevio as (t: string) => Promise<object>)(token)),
+      uid: 'uid-google-de-cliente',
+      email: 'cliente@splg.com',
+      email_verified: true,
+    }));
+    proveedores['uid-google-otro'] = 'google.com';
+    const res = await pedir('post', 'session', {
+      origen: 'customer-app',
+      headers: { Authorization: 'Bearer uid-google-otro' },
+    });
+    expect(res.status).toBe(200);
+    expect(cuerpo(res).status).toBe('ONBOARDING_REQUIRED');
+    expect(users.vincularFirebaseUid).not.toHaveBeenCalled();
+  });
+
+  it('token de Google pero desde el panel: 401 USER_NOT_FOUND', async () => {
+    const res = await pedir('post', 'session', {
+      origen: 'panel-app',
+      ...google('uid-ana'),
+    });
+    expect(res.status).toBe(401);
+    expect(cuerpo(res).code).toBe('USER_NOT_FOUND');
+  });
+
+  it('token de Google desde la app del chofer: 401 USER_NOT_FOUND', async () => {
+    const res = await pedir('post', 'session', {
+      origen: 'driver-app',
+      ...google('uid-ana'),
+    });
+    expect(res.status).toBe(401);
+    expect(cuerpo(res).code).toBe('USER_NOT_FOUND');
+  });
+
+  it('token de correo y clave sin cuenta, desde la app de clientes: 401 USER_NOT_FOUND', async () => {
+    const res = await pedir('post', 'session', {
+      origen: 'customer-app',
+      headers: { Authorization: 'Bearer uid-fantasma' },
+    });
+    expect(res.status).toBe(401);
+    expect(cuerpo(res).code).toBe('USER_NOT_FOUND');
+  });
+
+  it.each([
+    ['get', 'me'],
+    ['post', 'logout'],
+  ] as Array<[Metodo, string]>)(
+    '%s /%s: ninguna otra ruta acepta un token sin usuario (401 USER_NOT_FOUND)',
+    async (metodo, ruta) => {
+      const res = await pedir(metodo, ruta, {
+        origen: 'customer-app',
+        ...google('uid-ana'),
+      });
+      expect(res.status).toBe(401);
+      expect(cuerpo(res).code).toBe('USER_NOT_FOUND');
+    },
+  );
 });

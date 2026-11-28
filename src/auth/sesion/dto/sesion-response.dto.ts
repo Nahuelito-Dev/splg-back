@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UserResponseDto } from '../../../users/dto/user-response.dto';
 import { RequestSource } from '../../enum/request-source.enum';
 import type { UserSession } from '../entities/user-session.entity';
@@ -7,6 +7,23 @@ import type { UserSession } from '../entities/user-session.entity';
 export enum EstadoDeLaSesion {
   /** La cuenta existe y puede operar. */
   AUTHENTICATED = 'AUTHENTICATED',
+  /**
+   * El token de Google es válido pero la cuenta todavía no existe: la app
+   * completa el alta con `POST /v3/auth/registro/google`.
+   */
+  ONBOARDING_REQUIRED = 'ONBOARDING_REQUIRED',
+}
+
+/** Lo que la app puede precargar del token de Google en el formulario de alta. */
+export class PerfilDeGoogleDto {
+  @ApiProperty({ example: 'ana@gmail.com' })
+  email!: string;
+
+  @ApiProperty({ type: String, nullable: true, example: 'Ana Pérez' })
+  fullName!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  photoUrl!: string | null;
 }
 
 export class SesionDelDispositivoDto {
@@ -58,12 +75,25 @@ export class SesionAbiertaDto {
 
   @ApiProperty({
     type: UserResponseDto,
-    description: 'El usuario de la sesión: lo mismo que `GET /v3/auth/me`.',
+    nullable: true,
+    description:
+      'El usuario de la sesión: lo mismo que `GET /v3/auth/me`. `null` con `ONBOARDING_REQUIRED`.',
   })
-  user!: UserResponseDto;
+  user!: UserResponseDto | null;
 
-  @ApiProperty({ type: SesionDelDispositivoDto })
-  session!: SesionDelDispositivoDto;
+  @ApiProperty({
+    type: SesionDelDispositivoDto,
+    nullable: true,
+    description: '`null` con `ONBOARDING_REQUIRED`: todavía no hay sesión.',
+  })
+  session!: SesionDelDispositivoDto | null;
+
+  @ApiPropertyOptional({
+    type: PerfilDeGoogleDto,
+    description:
+      'Sólo con `ONBOARDING_REQUIRED`: los datos del token de Google para precargar el alta.',
+  })
+  profile?: PerfilDeGoogleDto;
 }
 
 export class SesionCerradaDto {

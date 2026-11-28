@@ -1,8 +1,11 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
   InternalServerErrorException,
   Logger,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -22,7 +25,10 @@ import { TopesDelPlanService } from '../platform/access/topes-del-plan.service';
 import { RoleType } from '../common/constants/role-type.enum';
 import { traducirErrorDeBase } from '../common/errors/db-exceptions';
 import { CODIGOS_DE_ERROR, conCodigo } from '../common/errors/con-codigo';
-import { normalizarEmail } from '../common/utils/email.util';
+import { emailIgualA, normalizarEmail } from '../common/utils/email.util';
+import { PROVEEDOR_GOOGLE, type TokenDecodificado } from '../auth/auth.service';
+import { RequestSource } from '../auth/enum/request-source.enum';
+import { RegistrarClienteGoogleDto } from './dto/consentimiento.dto';
 import { RegistrarUsuarioDto } from './dto/registrar-usuario.dto';
 import {
   ConsentimientoService,
@@ -247,6 +253,147 @@ export class RegistroService {
   }
 
   /**
+   * El alta de un cliente que ya tiene cuenta de Firebase con Google
+   * (`POST /v3/auth/registro/google`). La identidad sale del token verificado:
+   * el `uid` y el correo nunca vienen del cuerpo. No crea nada en Firebase ni
+   * manda el correo de verificación (el correo lo verificó Google).
+   *
+   * Todo en UNA transacción, consentimiento incluido. Un lock por `uid` y otro
+   * por correo (en orden estable) serializan las altas a la vez del mismo token
+   * o del mismo correo: la segunda espera, ve la cuenta ya creada y responde 409
+   * `ALREADY_REGISTERED` o `EMAIL_ALREADY_REGISTERED`. Las restricciones únicas
+   * de `firebase_uid` y de correo quedan de red de seguridad con el mismo código.
+   *
+   * @param yaTieneCuenta el guard encontró un usuario para ese token
+   */
+  async registrarConGoogle(
+    token: TokenDecodificado,
+    yaTieneCuenta: boolean,
+    origen: RequestSource | null,
+    datos: RegistrarClienteGoogleDto,
+    consentimiento: ConsentimientoDelAlta,
+  ): Promise<User> {
+    if (token.proveedor !== PROVEEDOR_GOOGLE) {
+      throw conCodigo(
+        ForbiddenException,
+        403,
+        'Este registro es sólo para cuentas de Google',
+        CODIGOS_DE_ERROR.GOOGLE_PROVIDER_REQUIRED,
+      );
+    }
+    if (yaTieneCuenta) {
+      throw yaRegistrado();
+    }
+    if (origen !== RequestSource.CUSTOMER_APP) {
+      throw conCodigo(
+        UnauthorizedException,
+        401,
+        'Tu rol no tiene acceso a esta aplicación',
+        CODIGOS_DE_ERROR.INVALID_CLIENT_SOURCE_ROLE,
+      );
+    }
+    const aceptados = this.consentimientos.resolver(
+      consentimiento.pedido,
+      consentimiento.exigido,
+    );
+    const nombre = (datos.full_name ?? token.nombre ?? '').trim();
+    if (nombre.length < 2) {
+      throw conCodigo(
+        BadRequestException,
+        400,
+        'Indicá tu nombre completo',
+        CODIGOS_DE_ERROR.FULL_NAME_REQUIRED,
+      );
+    }
+    const rol = await this.roles.findByType(RoleType.CUSTOMER);
+    if (!rol) {
+      throw new InternalServerErrorException(
+        `No existe el rol ${RoleType.CUSTOMER}: falta correr el seed de roles`,
+      );
+    }
+    const consumo = datos.consumption
+      ? await this.consumption.calcularDeclaracion(datos.consumption)
+      : undefined;
+    const email = normalizarEmail(token.email);
+
+    let userId: string;
+    try {
+      userId = await this.dataSource.transaction(async (manager) => {
+        // Un lock por uid y otro por correo, siempre en el mismo orden
+        // (alfabético): dos altas que comparten uno o los dos no se cruzan.
+        const claves = [
+          `registro-google:uid:${token.uid}`,
+          `registro-google:email:${email}`,
+        ].sort();
+        for (const clave of claves) {
+          await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+            clave,
+          ]);
+        }
+        const usuarios = manager.getRepository(User);
+        const sinFilas = { select: { userId: true }, withDeleted: true };
+        if (
+          await usuarios.findOne({
+            where: { firebaseUid: token.uid },
+            ...sinFilas,
+          })
+        ) {
+          throw yaRegistrado();
+        }
+        if (
+          await usuarios.findOne({
+            where: { email: emailIgualA(email) },
+            ...sinFilas,
+          })
+        ) {
+          throw correoYaRegistrado();
+        }
+        if (
+          await usuarios.findOne({
+            where: { phoneNumber: datos.phone_number },
+            ...sinFilas,
+          })
+        ) {
+          throw new ConflictException('Email o teléfono ya en uso');
+        }
+        const user = await this.users.crearEnTransaccion(manager, {
+          email,
+          fullName: nombre,
+          phoneNumber: datos.phone_number,
+          firebaseUid: token.uid,
+          roleId: rol.roleId,
+        });
+        if (token.emailVerified) {
+          await usuarios.update(
+            { userId: user.userId },
+            { emailVerified: true },
+          );
+        }
+        await this.customers.crearPerfil(manager, user.userId, {
+          lat_lang: datos.lat_lang,
+          notification_token: datos.notification_token,
+          consumo,
+        });
+        await this.consentimientos.registrar(
+          manager,
+          user.userId,
+          aceptados,
+          consentimiento,
+        );
+        return user.userId;
+      });
+    } catch (error) {
+      // Red de seguridad: si una restricción única se adelantó a los chequeos,
+      // el código es el mismo que el de los chequeos.
+      const unica = restriccionUnicaViolada(error);
+      if (unica === 'uid') throw yaRegistrado();
+      if (unica === 'email') throw correoYaRegistrado();
+      traducirErrorDeBase(error, this.logger, 'usuarios');
+    }
+    return this.users.findOne(userId);
+  }
+
+  /**
    * La distribuidora que queda dueña de un cliente dado de alta desde el
    * panel: la del admin que lo crea; para un super admin, la que indique
    * (cuerpo) o la del contexto (`X-Distributor`). Sin ninguna, el cliente
@@ -365,4 +512,38 @@ export class RegistroService {
     }
     return alta.distributorId;
   }
+}
+
+function yaRegistrado(): ConflictException {
+  return conCodigo(
+    ConflictException,
+    409,
+    'Esta cuenta de Google ya está registrada: ingresá directamente',
+    CODIGOS_DE_ERROR.ALREADY_REGISTERED,
+  );
+}
+
+function correoYaRegistrado(): ConflictException {
+  return conCodigo(
+    ConflictException,
+    409,
+    'Ese correo ya tiene una cuenta con contraseña: ingresá con tu correo y tu contraseña',
+    CODIGOS_DE_ERROR.EMAIL_ALREADY_REGISTERED,
+  );
+}
+
+/** Restricciones únicas de `user` que el alta con Google traduce con su propio código. */
+const UNICA_DE_UID = ['UQ_40fe3048b17f675b652c1999270'];
+const UNICAS_DE_CORREO = [
+  'UQ_e12875dfb3b1d92d7d7c5377e22',
+  'UQ_user_email_minusculas',
+];
+
+function restriccionUnicaViolada(error: unknown): 'uid' | 'email' | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const { code, constraint } = error as Record<string, unknown>;
+  if (code !== '23505' || typeof constraint !== 'string') return null;
+  if (UNICA_DE_UID.includes(constraint)) return 'uid';
+  if (UNICAS_DE_CORREO.includes(constraint)) return 'email';
+  return null;
 }

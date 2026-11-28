@@ -1,5 +1,11 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
+import {
+  IsBoolean,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import { RegistrarClienteDto } from './registrar-usuario.dto';
 
 /**
@@ -86,4 +92,26 @@ export class VersionesLegalesDto {
     description: 'Política de privacidad',
   })
   privacyVersion!: string;
+}
+
+/**
+ * El alta de un cliente que ingresó con Google (`POST /v3/auth/registro/google`).
+ * El correo y el uid salen del token y la contraseña no existe: ninguno de los
+ * dos se acepta en el cuerpo (el validador rechaza los campos de más). El
+ * consentimiento es el mismo de `POST /v3/auth/registro`.
+ */
+export class RegistrarClienteGoogleDto extends OmitType(RegistrarClienteV3Dto, [
+  'email',
+  'password',
+  'full_name',
+] as const) {
+  @ApiPropertyOptional({
+    example: 'Ana Pérez',
+    description:
+      'Nombre completo (2 caracteres o más). Si falta se usa el nombre del token de Google; si tampoco lo trae, 400 `FULL_NAME_REQUIRED`',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  full_name?: string;
 }
