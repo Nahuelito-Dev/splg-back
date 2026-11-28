@@ -1,5 +1,8 @@
-import PDFDocument from 'pdfkit';
+import type PDFDocument from 'pdfkit';
+import { crearCargadorPerezoso } from '../carga-diferida';
 import { acotar, aWinAnsi, fechaHora } from './pdf-formato';
+
+const cargarPdfKit = crearCargadorPerezoso<typeof PDFDocument>('pdfkit');
 
 /** Datos del membrete: salen de la distribuidora del documento. */
 export interface Membrete {
@@ -61,7 +64,7 @@ export class PdfBuilder {
     private readonly membrete: Membrete,
     private readonly encabezado: EncabezadoDeDocumento,
   ) {
-    this.doc = new PDFDocument({
+    this.doc = new (cargarPdfKit())({
       size: 'A4',
       margin: MARGEN,
       bufferPages: true,

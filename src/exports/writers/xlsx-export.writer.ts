@@ -1,5 +1,5 @@
 import type { Writable } from 'node:stream';
-import { stream as streamDeExcel } from 'exceljs';
+import { crearCargadorDiferido } from '../../carga-diferida';
 import type { Celda, Encabezado, TipoDeColumna } from '../export.types';
 import {
   aDiaDePlanilla,
@@ -12,6 +12,8 @@ import {
 const MAXIMO_DE_TEXTO = 32_000;
 
 export const NOMBRE_DE_HOJA = 'Exporte';
+
+const cargarExcel = crearCargadorDiferido<typeof import('exceljs')>('exceljs');
 
 const FORMATO_DE_CELDA: Record<TipoDeColumna, string> = {
   texto: '@',
@@ -64,7 +66,8 @@ export async function escribirXlsx(
 ): Promise<void> {
   const cortado = (): boolean => destino.destroyed || signal?.aborted === true;
   try {
-    const libro = new streamDeExcel.xlsx.WorkbookWriter({
+    const { stream } = await cargarExcel();
+    const libro = new stream.xlsx.WorkbookWriter({
       stream: destino,
       useStyles: true,
       useSharedStrings: false,
