@@ -38,7 +38,7 @@ describe('UsersService', () => {
   };
   let redis: { removeDriver: jest.Mock };
   let manager: { softRemove: jest.Mock; query: jest.Mock };
-  let dataSource: { transaction: jest.Mock };
+  let dataSource: { transaction: jest.Mock; query: jest.Mock };
   let topes: { asegurarLugar: jest.Mock };
 
   beforeEach(() => {
@@ -65,6 +65,7 @@ describe('UsersService', () => {
       transaction: jest.fn((fn: (m: unknown) => Promise<unknown>) =>
         fn(manager),
       ),
+      query: jest.fn(),
     };
     topes = { asegurarLugar: jest.fn().mockResolvedValue(undefined) };
     service = new UsersService(
@@ -105,6 +106,63 @@ describe('UsersService', () => {
         phoneNumber: false,
       });
       expect(users.exists).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findRemoved', () => {
+    it('hace una consulta paginada y otra de total, con búsqueda escapada', async () => {
+      const query = jest
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            id: 'u-1',
+            full_name: '50%_ off',
+            email: 'baja@splg.com',
+            phone_number: '+5493764000000',
+            role: RoleType.DELIVERY,
+            photo_key: null,
+            removed_at: new Date('2026-11-20T10:00:00Z'),
+            removed_by_id: 'u-admin',
+            removed_by_full_name: 'Admin',
+            employee_id: 'e-1',
+            plan_has_capacity: false,
+            restore_conflict: true,
+          },
+        ])
+        .mockResolvedValueOnce([{ total: '1' }]);
+      dataSource.query = query;
+      const page = await service.findRemoved(
+        { page: 2, limit: 20, search: '50%_ off' },
+        'd-1',
+      );
+      expect(query).toHaveBeenCalledTimes(2);
+      const [pageQuery, pageParams] = query.mock.calls[0] as [
+        string,
+        unknown[],
+      ];
+      expect(pageQuery).toContain("ILIKE $3 ESCAPE E'\\\\'");
+      expect(pageParams).toEqual([
+        'd-1',
+        [RoleType.DELIVERY, RoleType.ADMIN],
+        '%50\\%\\_ off%',
+        20,
+        20,
+      ]);
+      expect(page).toMatchObject({
+        total: 1,
+        page: 2,
+        limit: 20,
+        items: [
+          {
+            id: 'u-1',
+            removedBy: { id: 'u-admin', fullName: 'Admin' },
+            employeeId: 'e-1',
+            planHasCapacity: false,
+            canRestore: false,
+            restoreBlockedReason: 'USER_RESTORE_CONFLICT',
+          },
+        ],
+      });
     });
   });
 
@@ -1208,7 +1266,7 @@ describe('UsersService', () => {
           return Promise.resolve([{ deleted: true }]);
         }
         return Promise.resolve(
-          sql.includes('lower(email)') ? [{ '?column?': 1 }] : [],
+          sql.includes('lower(otra.email)') ? [{ '?column?': 1 }] : [],
         );
       });
       await expect(service.restore('u-1')).rejects.toMatchObject({

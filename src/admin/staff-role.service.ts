@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { StaffRole } from './entities/staff-role.entity';
 import { Admin } from './entities/admin.entity';
 import { CreateStaffRoleDto, UpdateStaffRoleDto } from './dto/staff-role.dto';
@@ -33,6 +33,7 @@ import {
   AutoridadSobreCuentas,
   type CuentaDestino,
   type OpcionesSobreCuentas,
+  type VeredictoSobreCuenta,
 } from '../common/permisos/autoridad-sobre-cuentas';
 import type { PermisosDelUsuario } from './staff-permissions.service';
 import {
@@ -459,6 +460,119 @@ export class StaffRoleService implements AutoridadSobreCuentas {
     );
   }
 
+  /** Si el actor tiene el permiso para administrar cuentas de ese rol (sin mirar una cuenta en particular). */
+  async puedeAdministrarRol(actor: Actor, rol: string): Promise<boolean> {
+    if (
+      actor.role === RoleType.SUPER_ADMIN ||
+      actor.actuaComoEmpresaPropia === true
+    ) {
+      return true;
+    }
+    const pedido = permisoParaAdministrar(rol);
+    if (!pedido) return false;
+    const propios = await this.permisos.deUsuario(
+      actor.user_id,
+      actor.role,
+      this.dataSource.manager,
+      false,
+    );
+    return propios.todos || propios.permisos.includes(pedido);
+  }
+
+  /**
+   * La misma regla que `assertPuedeAdministrarA`, para muchas cuentas a la
+   * vez (listados): resuelve los permisos del actor una sola vez y lee los
+   * perfiles y roles de personal de los administradores en dos consultas.
+   * No toma cerrojos: informa, no escribe. Clave del resultado: `userId`.
+   */
+  async autoridadEnLote(
+    actor: Actor,
+    destinos: CuentaDestino[],
+    distributorId: string,
+  ): Promise<Map<string, VeredictoSobreCuenta>> {
+    const resultado = new Map<string, VeredictoSobreCuenta>();
+    const pendientes = destinos.filter((d) => {
+      if (d.userId.toLowerCase() === actor.user_id.toLowerCase()) {
+        resultado.set(d.userId, { puede: true, codigo: null });
+        return false;
+      }
+      return true;
+    });
+    if (pendientes.length === 0) return resultado;
+    if (
+      actor.role === RoleType.SUPER_ADMIN ||
+      actor.actuaComoEmpresaPropia === true
+    ) {
+      for (const d of pendientes) {
+        resultado.set(d.userId, { puede: true, codigo: null });
+      }
+      return resultado;
+    }
+    const manager = this.dataSource.manager;
+    const propios = await this.permisos.deUsuario(
+      actor.user_id,
+      actor.role,
+      manager,
+      false,
+    );
+    const admins = pendientes.filter(
+      (d) => d.rol === String(RoleType.ADMIN) && !propios.todos,
+    );
+    const perfiles = admins.length
+      ? await manager.getRepository(Admin).find({
+          where: { userId: In(admins.map((d) => d.userId)) },
+        })
+      : [];
+    const staffRoleIds = [
+      ...new Set(
+        perfiles.map((p) => p.staffRoleId).filter((id): id is string => !!id),
+      ),
+    ];
+    const roles = new Map(
+      (staffRoleIds.length
+        ? await manager.getRepository(StaffRole).find({
+            where: { staffRoleId: In(staffRoleIds), distributorId },
+          })
+        : []
+      ).map((r) => [r.staffRoleId, r]),
+    );
+    const perfilDe = new Map(perfiles.map((p) => [p.userId, p]));
+    for (const d of pendientes) {
+      if (propios.todos) {
+        resultado.set(d.userId, { puede: true, codigo: null });
+        continue;
+      }
+      const pedido = permisoParaAdministrar(d.rol);
+      if (!pedido) {
+        resultado.set(d.userId, { puede: false, codigo: null });
+        continue;
+      }
+      if (!propios.permisos.includes(pedido)) {
+        resultado.set(d.userId, {
+          puede: false,
+          codigo: CODIGOS_DE_ERROR.PERMISSION_DENIED,
+        });
+        continue;
+      }
+      const staffRoleId =
+        d.rol === String(RoleType.ADMIN)
+          ? perfilDe.get(d.userId)?.staffRoleId
+          : null;
+      const actual = staffRoleId ? roles.get(staffRoleId) : undefined;
+      const falta = actual ? this.faltaConRol(propios, actual) : null;
+      resultado.set(
+        d.userId,
+        falta
+          ? {
+              puede: false,
+              codigo: CODIGOS_DE_ERROR.STAFF_ROLE_TARGET_OUTRANKS,
+            }
+          : { puede: true, codigo: null },
+      );
+    }
+    return resultado;
+  }
+
   /**
    * Regla de producto (17/11): nadie sube ni baja a quien tiene más permisos.
    * Para modificar, bloquear o dar de baja la cuenta de OTRO usuario:
@@ -564,6 +678,15 @@ export class StaffRoleService implements AutoridadSobreCuentas {
       .getRepository(StaffRole)
       .findOne({ where: { staffRoleId: rolId, distributorId } });
     if (!actual) return null;
+    return this.faltaConRol(propios, actual);
+  }
+
+  /** La regla «nadie baja a quien tiene más», sobre un rol ya leído. */
+  private faltaConRol(
+    propios: PermisosDelUsuario,
+    actual: StaffRole,
+  ): Permiso[] | 'sistema' | null {
+    if (propios.todos) return null;
     if (actual.isSystem) return 'sistema';
     const faltan = actual.permissions
       .filter(esPermiso)

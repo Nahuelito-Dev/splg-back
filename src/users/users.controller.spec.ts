@@ -37,6 +37,7 @@ describe('UsersController — alcance', () => {
     toggleBlockUser: jest.Mock;
     perteneceA: jest.Mock;
     findAlcance: jest.Mock;
+    findRemoved: jest.Mock;
   };
 
   const usuario = (role: RoleType, user_id = 'yo'): AuthenticatedUser => ({
@@ -45,7 +46,11 @@ describe('UsersController — alcance', () => {
     role,
   });
   const fila = { userId: 'otro', blocked: false } as User;
-  let autoridad: { assertPuedeAdministrarA: jest.Mock };
+  let autoridad: {
+    assertPuedeAdministrarA: jest.Mock;
+    puedeAdministrarRol: jest.Mock;
+    autoridadEnLote: jest.Mock;
+  };
 
   beforeEach(() => {
     service = {
@@ -57,6 +62,7 @@ describe('UsersController — alcance', () => {
       toggleBlockUser: jest.fn(),
       perteneceA: jest.fn().mockResolvedValue(true),
       findAlcance: jest.fn().mockResolvedValue({ rol: RoleType.DELIVERY }),
+      findRemoved: jest.fn(),
     };
     photo = {
       firmar: jest.fn().mockResolvedValue(undefined),
@@ -66,6 +72,15 @@ describe('UsersController — alcance', () => {
     };
     autoridad = {
       assertPuedeAdministrarA: jest.fn().mockResolvedValue(undefined),
+      puedeAdministrarRol: jest.fn().mockResolvedValue(true),
+      autoridadEnLote: jest.fn(
+        (_actor: unknown, destinos: { userId: string }[]) =>
+          Promise.resolve(
+            new Map(
+              destinos.map((d) => [d.userId, { puede: true, codigo: null }]),
+            ),
+          ),
+      ),
     };
     controller = new UsersController(
       service as unknown as UsersService,
@@ -545,6 +560,148 @@ describe('UsersController — alcance', () => {
         'otro',
         { password: 'NuevaClave1' },
         undefined,
+      );
+    });
+  });
+
+  describe('bajas de personal (v3)', () => {
+    const baja = {
+      id: 'baja-1',
+      fullName: 'Chofer dado de baja',
+      email: 'chofer@splg.com',
+      phoneNumber: '+5493764000000',
+      role: RoleType.DELIVERY,
+      removedAt: new Date('2026-11-20T10:00:00Z'),
+      removedBy: null,
+      employeeId: null,
+      canRestore: true,
+      restoreBlockedReason: null,
+      planHasCapacity: true,
+    };
+
+    beforeEach(() => {
+      service.findRemoved = jest.fn().mockResolvedValue({
+        items: [baja],
+        total: 1,
+        page: 1,
+        limit: 20,
+      });
+    });
+
+    it('usa la regla compartida para filtrar roles y calcular canRestore', async () => {
+      const yo = usuario(RoleType.ADMIN);
+      const response = await controller.findRemoved({}, yo, 'd1');
+      expect(response.items).toEqual([
+        expect.objectContaining({
+          id: baja.id,
+          canRestore: true,
+          restoreBlockedReason: null,
+        }),
+      ]);
+      expect(autoridad.autoridadEnLote).toHaveBeenCalledTimes(1);
+      expect(autoridad.autoridadEnLote).toHaveBeenCalledWith(
+        yo,
+        [{ userId: baja.id, rol: RoleType.DELIVERY }],
+        'd1',
+      );
+      expect(autoridad.assertPuedeAdministrarA).not.toHaveBeenCalled();
+    });
+
+    it('resuelve la autoridad de toda la página en una sola llamada', async () => {
+      service.findRemoved.mockResolvedValueOnce({
+        items: [baja, { ...baja, id: 'baja-2' }, { ...baja, id: 'baja-3' }],
+        total: 3,
+        page: 1,
+        limit: 20,
+      });
+      await controller.findRemoved({}, usuario(RoleType.ADMIN), 'd1');
+      expect(autoridad.autoridadEnLote).toHaveBeenCalledTimes(1);
+      expect(autoridad.assertPuedeAdministrarA).not.toHaveBeenCalled();
+    });
+
+    it('conserva el conflicto de correo o teléfono que trae el ítem', async () => {
+      service.findRemoved.mockResolvedValueOnce({
+        items: [
+          {
+            ...baja,
+            canRestore: false,
+            restoreBlockedReason: 'USER_RESTORE_CONFLICT',
+          },
+        ],
+        total: 1,
+        page: 1,
+        limit: 20,
+      });
+      const response = await controller.findRemoved(
+        {},
+        usuario(RoleType.ADMIN),
+        'd1',
+      );
+      expect(response.items[0]).toMatchObject({
+        canRestore: false,
+        restoreBlockedReason: 'USER_RESTORE_CONFLICT',
+      });
+    });
+
+    it('informa el tope del plan sin habilitar la restauración', async () => {
+      service.findRemoved.mockResolvedValueOnce({
+        items: [{ ...baja, planHasCapacity: false }],
+        total: 1,
+        page: 1,
+        limit: 20,
+      });
+      const response = await controller.findRemoved(
+        { role: RoleType.DELIVERY },
+        usuario(RoleType.ADMIN),
+        'd1',
+      );
+      expect(response.items[0]).toMatchObject({
+        canRestore: false,
+        restoreBlockedReason: 'PLAN_LIMIT_REACHED',
+      });
+    });
+
+    it('no expone una baja de admin si el actor no puede administrarla', async () => {
+      autoridad.autoridadEnLote.mockResolvedValue(
+        new Map([
+          [baja.id, { puede: false, codigo: 'STAFF_ROLE_TARGET_OUTRANKS' }],
+        ]),
+      );
+      const response = await controller.findRemoved(
+        {},
+        usuario(RoleType.ADMIN),
+        'd1',
+      );
+      expect(response.items[0]).toMatchObject({
+        canRestore: false,
+        restoreBlockedReason: 'STAFF_ROLE_TARGET_OUTRANKS',
+      });
+    });
+
+    it('sin permiso sobre el rol pedido responde 403 sin consultar las bajas', async () => {
+      autoridad.puedeAdministrarRol.mockImplementation(
+        (_actor: unknown, rol: string) =>
+          Promise.resolve(rol === String(RoleType.DELIVERY)),
+      );
+      await expect(
+        controller.findRemoved(
+          { role: RoleType.ADMIN },
+          usuario(RoleType.ADMIN),
+          'd1',
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(service.findRemoved).not.toHaveBeenCalled();
+    });
+
+    it('sin rol pedido lista sólo los roles que el actor puede administrar', async () => {
+      autoridad.puedeAdministrarRol.mockImplementation(
+        (_actor: unknown, rol: string) =>
+          Promise.resolve(rol === String(RoleType.DELIVERY)),
+      );
+      await controller.findRemoved({}, usuario(RoleType.ADMIN), 'd1');
+      expect(service.findRemoved).toHaveBeenCalledWith(
+        expect.objectContaining({ role: RoleType.DELIVERY }),
+        'd1',
       );
     });
   });

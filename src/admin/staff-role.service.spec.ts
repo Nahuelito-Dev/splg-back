@@ -636,6 +636,193 @@ describe('StaffRoleService', () => {
     });
   });
 
+  describe('puedeAdministrarRol (para listar, sin cuenta destino)', () => {
+    it('con el permiso del rol pedido, sí; sin él, no; con un rol sin permiso propio, no', async () => {
+      delActor = {
+        todos: false,
+        permisos: ['personal.gestionar'],
+        rolId: 'r-actor',
+      };
+      await expect(
+        service.puedeAdministrarRol(ADMIN, RoleType.DELIVERY),
+      ).resolves.toBe(true);
+      await expect(
+        service.puedeAdministrarRol(ADMIN, RoleType.ADMIN),
+      ).resolves.toBe(false);
+      await expect(
+        service.puedeAdministrarRol(ADMIN, RoleType.SUPER_ADMIN),
+      ).resolves.toBe(false);
+    });
+
+    it('el rol de sistema (todos los permisos) administra choferes y admins', async () => {
+      delActor = { todos: true, permisos: [], rolId: 'r-sistema' };
+      await expect(
+        service.puedeAdministrarRol(ADMIN, RoleType.ADMIN),
+      ).resolves.toBe(true);
+    });
+
+    it('el super admin no necesita permisos de empresa', async () => {
+      delActor = { todos: false, permisos: [], rolId: 'r-actor' };
+      await expect(
+        service.puedeAdministrarRol(
+          { ...ADMIN, role: RoleType.SUPER_ADMIN },
+          RoleType.ADMIN,
+        ),
+      ).resolves.toBe(true);
+      expect(deUsuario).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('autoridadEnLote: coincide ítem por ítem con assertPuedeAdministrarA', () => {
+    const roles = [
+      rol({ staffRoleId: 'r-menos', permissions: ['pedidos.ver'] }),
+      rol({
+        staffRoleId: 'r-mas',
+        permissions: ['pedidos.ver', 'caja.anular'],
+      }),
+      rol({ staffRoleId: 'r-sis', isSystem: true, permissions: [] }),
+    ];
+    const perfiles: Record<string, Partial<Admin>> = {
+      'u-menos': {
+        userId: 'u-menos',
+        distributorId: D,
+        staffRoleId: 'r-menos',
+      },
+      'u-mas': { userId: 'u-mas', distributorId: D, staffRoleId: 'r-mas' },
+      'u-sis': { userId: 'u-sis', distributorId: D, staffRoleId: 'r-sis' },
+      'u-sin': { userId: 'u-sin', distributorId: D, staffRoleId: null },
+    };
+    const destinos = [
+      { userId: 'u-c', rol: RoleType.DELIVERY },
+      { userId: 'u-menos', rol: RoleType.ADMIN },
+      { userId: 'u-mas', rol: RoleType.ADMIN },
+      { userId: 'u-sis', rol: RoleType.ADMIN },
+      { userId: 'u-sin', rol: RoleType.ADMIN },
+      { userId: 'u-k', rol: RoleType.CUSTOMER },
+      { userId: 'u-actor', rol: RoleType.ADMIN },
+    ];
+    let llamadasAPermisos: number;
+
+    beforeEach(() => {
+      const manager = (
+        service as unknown as { dataSource: { manager: EntityManager } }
+      ).dataSource.manager;
+      const valores = (op: unknown): string[] => {
+        const v = (op as { value?: unknown }).value ?? op;
+        return Array.isArray(v) ? (v as string[]) : [v as string];
+      };
+      (manager as unknown as { getRepository: unknown }).getRepository = (
+        clase: unknown,
+      ) =>
+        clase === StaffRole
+          ? {
+              findOne: ({ where }: { where: { staffRoleId: string } }) =>
+                Promise.resolve(
+                  roles.find((r) => r.staffRoleId === where.staffRoleId) ??
+                    null,
+                ),
+              find: ({ where }: { where: { staffRoleId: unknown } }) =>
+                Promise.resolve(
+                  roles.filter((r) =>
+                    valores(where.staffRoleId).includes(r.staffRoleId),
+                  ),
+                ),
+            }
+          : {
+              findOne: ({ where }: { where: { userId: string } }) =>
+                Promise.resolve(perfiles[where.userId] ?? null),
+              find: ({ where }: { where: { userId: unknown } }) =>
+                Promise.resolve(
+                  valores(where.userId)
+                    .map((id) => perfiles[id])
+                    .filter(Boolean),
+                ),
+            };
+      llamadasAPermisos = 0;
+      const original = deUsuario.getMockImplementation();
+      deUsuario.mockImplementation((...args) => {
+        llamadasAPermisos++;
+        return original!(...args);
+      });
+    });
+
+    const individual = async (actor: Actor, d: (typeof destinos)[number]) => {
+      try {
+        await service.assertPuedeAdministrarA(actor, d, D);
+        return { puede: true, codigo: null };
+      } catch (e) {
+        const c = (e as HttpException).getResponse();
+        return {
+          puede: false,
+          codigo: typeof c === 'object' && 'code' in c ? String(c.code) : null,
+        };
+      }
+    };
+
+    const actores: Array<[string, Actor, Partial<PermisosDelUsuario>]> = [
+      [
+        'admin con permisos sobre choferes y admins, con menos que el rol «mas»',
+        ADMIN,
+        {
+          todos: false,
+          permisos: [
+            'personal.gestionar',
+            'administradores.gestionar',
+            'pedidos.ver',
+          ],
+        },
+      ],
+      [
+        'admin que cubre todos los roles de personal pero no el de sistema',
+        ADMIN,
+        {
+          todos: false,
+          permisos: [
+            'personal.gestionar',
+            'administradores.gestionar',
+            'pedidos.ver',
+            'caja.anular',
+          ],
+        },
+      ],
+      [
+        'admin sin permisos de gestión',
+        ADMIN,
+        { todos: false, permisos: ['pedidos.ver'] },
+      ],
+      [
+        'admin con rol de sistema (todos)',
+        ADMIN,
+        { todos: true, permisos: [] },
+      ],
+      ['super admin', SUPER, { todos: true, permisos: [] }],
+      [
+        'empresa propia',
+        { ...ADMIN, actuaComoEmpresaPropia: true },
+        { todos: false, permisos: [] },
+      ],
+    ];
+
+    it.each(actores)('%s', async (_nombre, actor, propios) => {
+      delActor = { todos: false, permisos: [], rolId: 'r-actor', ...propios };
+      const lote = await service.autoridadEnLote(actor, destinos, D);
+      for (const d of destinos) {
+        expect({ id: d.userId, ...lote.get(d.userId) }).toEqual({
+          id: d.userId,
+          ...(await individual(actor, d)),
+        });
+      }
+    });
+
+    it('resuelve los permisos del actor una sola vez y su propia cuenta pasa', async () => {
+      delActor = { todos: false, permisos: ['personal.gestionar'], rolId: 'r' };
+      llamadasAPermisos = 0;
+      const lote = await service.autoridadEnLote(ADMIN, destinos, D);
+      expect(llamadasAPermisos).toBe(1);
+      expect(lote.get('u-actor')).toEqual({ puede: true, codigo: null });
+    });
+  });
+
   describe('nadie sube ni baja a quien tiene más permisos: cuentas de otros', () => {
     const codigo = (p: Promise<unknown>) =>
       p.then(

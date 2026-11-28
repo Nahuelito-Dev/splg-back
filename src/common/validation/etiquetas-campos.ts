@@ -515,6 +515,7 @@ export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
   rol: 'Rol',
   role: 'Rol',
   runHour: 'Hora de ejecución',
+  search: 'Búsqueda',
   scheduledAt: 'Fecha programada',
   scheduledDate: 'Fecha programada',
   serial: 'Serial',

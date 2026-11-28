@@ -43,6 +43,7 @@ import { withTransactionRetry } from '../common/utils/with-transaction-retry';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { sinIndefinidos } from '../common/utils/sin-indefinidos.util';
 import { QueryUsersDto } from './dto/query-users.dto';
+import { QueryRemovedUsersDto } from './dto/query-removed-users.dto';
 import { ConfigService } from '@nestjs/config';
 import { bloquearCuentaParaBaja } from '../common/locks/cuenta-lock';
 import { FirebaseAuthPort } from '../firebase/ports/firebase-auth.port';
@@ -56,6 +57,7 @@ import {
   BloqueoDeUsuarioDto,
   UsuarioExisteDto,
 } from './dto/usuarios-response.dto';
+import type { RemovedUserItemDto } from './dto/removed-users-response.dto';
 import { usuarioDeLaDistribuidora } from '../common/tenancy/pertenencia';
 import { emailIgualA, normalizarEmail } from '../common/utils/email.util';
 import { bloquearChoferes } from '../common/locks/chofer-lock';
@@ -109,6 +111,37 @@ export interface DatosDeUsuarioNuevo {
   phoneNumber: string;
   firebaseUid: string;
   roleId: string;
+}
+
+interface FilaDeUsuarioDadoDeBaja {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  phone_number: string | null;
+  role: RoleType.DELIVERY | RoleType.ADMIN;
+  photo_key: string | null;
+  removed_at: Date;
+  removed_by_id: string | null;
+  removed_by_full_name: string | null;
+  employee_id: string | null;
+  plan_has_capacity: boolean;
+  restore_conflict: boolean;
+}
+
+/**
+ * La regla de conflicto al restaurar: otra cuenta activa con el mismo correo
+ * (sin distinguir mayúsculas) o el mismo teléfono. La usan `restore` y el
+ * listado de bajas (`canRestore`), para que no se contradigan.
+ */
+function cuentaActivaConElMismoContacto(
+  userId: string,
+  email: string,
+  phone: string,
+): string {
+  return `SELECT 1 FROM "user" otra
+        WHERE otra.user_id <> ${userId} AND otra."deletedAt" IS NULL
+          AND ((${email}::text IS NOT NULL AND lower(otra.email) = lower(${email}))
+            OR (${phone}::text IS NOT NULL AND otra.phone_number = ${phone}))`;
 }
 
 @Injectable()
@@ -217,6 +250,115 @@ export class UsersService {
     return {
       users,
       maxUsers: total,
+    };
+  }
+
+  /**
+   * Bajas lógicas de choferes y administradores de una empresa. La consulta
+   * trae el actor de la baja desde la auditoría de datos, que es la fuente
+   * inmutable del hecho, y el legajo que la baja desligó mediante
+   * `employee.user_removal`.
+   */
+  async findRemoved(
+    query: QueryRemovedUsersDto,
+    distributorId: string,
+  ): Promise<{
+    items: Array<RemovedUserItemDto & { planHasCapacity: boolean }>;
+    total: number;
+    page: number;
+    limit: number;
+  }> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const offset = (page - 1) * limit;
+    const roles = query.role
+      ? [query.role]
+      : [RoleType.DELIVERY, RoleType.ADMIN];
+    const search = query.search?.trim();
+    const pattern = search ? `%${search.replace(/[\\%_]/g, '\\$&')}%` : null;
+    const filters = search
+      ? `AND (u.full_name ILIKE $3 ESCAPE E'\\\\' OR u.email ILIKE $3 ESCAPE E'\\\\' OR u.phone_number ILIKE $3 ESCAPE E'\\\\')`
+      : '';
+    const baseParams: unknown[] = [distributorId, roles];
+    if (pattern) baseParams.push(pattern);
+    const position = baseParams.length;
+    const where = `u."deletedAt" IS NOT NULL
+      AND r.type = ANY($2::text[])
+      AND COALESCE(d.distributor_id, ad.distributor_id) = $1
+      ${filters}`;
+    const [rows, count] = await Promise.all([
+      this.dataSource.query<FilaDeUsuarioDadoDeBaja[]>(
+        `SELECT u.user_id AS id, u.full_name, u.email, u.phone_number,
+                r.type::text AS role, u.photo_key, u."deletedAt" AS removed_at,
+                baja.user_id AS removed_by_id, autor.full_name AS removed_by_full_name,
+                e.employee_id,
+                CASE r.type::text
+                  WHEN 'delivery' THEN COALESCE(
+                    (s.plan_snapshot -> 'limits' ->> 'maxDrivers') IS NULL OR
+                    (SELECT count(*) FROM delivery activo
+                       JOIN "user" ua ON ua.user_id = activo.user_id AND ua."deletedAt" IS NULL
+                      WHERE activo.distributor_id = d.distributor_id AND activo."deletedAt" IS NULL)
+                    < (s.plan_snapshot -> 'limits' ->> 'maxDrivers')::int,
+                    true)
+                  WHEN 'admin' THEN COALESCE(
+                    (s.plan_snapshot -> 'limits' ->> 'maxAdmins') IS NULL OR
+                    (SELECT count(*) FROM admin activo
+                       JOIN "user" ua ON ua.user_id = activo.user_id AND ua."deletedAt" IS NULL
+                       JOIN role ra ON ra.role_id = ua.role_id AND ra.type = 'admin'
+                      WHERE activo.distributor_id = ad.distributor_id)
+                    < (s.plan_snapshot -> 'limits' ->> 'maxAdmins')::int,
+                    true)
+                END AS plan_has_capacity,
+                EXISTS (${cuentaActivaConElMismoContacto('u.user_id', 'u.email', 'u.phone_number')}) AS restore_conflict
+           FROM "user" u
+           JOIN role r ON r.role_id = u.role_id
+           LEFT JOIN delivery d ON d.user_id = u.user_id AND r.type = 'delivery'
+           LEFT JOIN admin ad ON ad.user_id = u.user_id AND r.type = 'admin'
+           LEFT JOIN employee e ON e.distributor_id = COALESCE(d.distributor_id, ad.distributor_id)
+             AND e.user_removal ->> 'userId' = u.user_id::text AND e."deletedAt" IS NULL
+           LEFT JOIN distributor_subscription s ON s.distributor_id = COALESCE(d.distributor_id, ad.distributor_id)
+           LEFT JOIN LATERAL (
+             SELECT a.user_id FROM audit a
+              WHERE a.entity = 'User' AND a.record_id = u.user_id::text
+                AND a.action_type_id = 3
+              ORDER BY a.created_at DESC, a.audit_id DESC LIMIT 1
+           ) baja ON true
+           LEFT JOIN "user" autor ON autor.user_id = baja.user_id
+          WHERE ${where}
+          ORDER BY u."deletedAt" DESC, u.user_id ASC
+          LIMIT $${position + 1} OFFSET $${position + 2}`,
+        [...baseParams, limit, offset],
+      ),
+      this.dataSource.query<Array<{ total: string }>>(
+        `SELECT count(*)::text AS total FROM "user" u
+           JOIN role r ON r.role_id = u.role_id
+           LEFT JOIN delivery d ON d.user_id = u.user_id AND r.type = 'delivery'
+           LEFT JOIN admin ad ON ad.user_id = u.user_id AND r.type = 'admin'
+          WHERE ${where}`,
+        baseParams,
+      ),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        fullName: row.full_name,
+        email: row.email,
+        phoneNumber: row.phone_number,
+        role: row.role,
+        removedAt: row.removed_at,
+        removedBy: row.removed_by_id
+          ? { id: row.removed_by_id, fullName: row.removed_by_full_name }
+          : null,
+        employeeId: row.employee_id,
+        canRestore: !row.restore_conflict,
+        restoreBlockedReason: row.restore_conflict
+          ? 'USER_RESTORE_CONFLICT'
+          : null,
+        planHasCapacity: row.plan_has_capacity,
+      })),
+      total: Number(count[0]?.total ?? 0),
+      page,
+      limit,
     };
   }
 
@@ -939,11 +1081,7 @@ export class UsersService {
     user: User,
   ): Promise<void> {
     const filas: unknown[] = await manager.query(
-      `SELECT 1 FROM "user"
-        WHERE user_id <> $1 AND "deletedAt" IS NULL
-          AND (($2::text IS NOT NULL AND lower(email) = lower($2))
-            OR ($3::text IS NOT NULL AND phone_number = $3))
-        LIMIT 1`,
+      `${cuentaActivaConElMismoContacto('$1', '$2', '$3')} LIMIT 1`,
       [user.userId, user.email ?? null, user.phoneNumber ?? null],
     );
     if (filas.length > 0) {

@@ -75,7 +75,13 @@ import {
   AutoridadSobreCuentas,
   type AutorizarEnTransaccion,
   type OpcionesSobreCuentas,
+  type VeredictoSobreCuenta,
 } from '../common/permisos/autoridad-sobre-cuentas';
+import { QueryRemovedUsersDto } from './dto/query-removed-users.dto';
+import {
+  RemovedUsersPageDto,
+  type RemovedUserItemDto,
+} from './dto/removed-users-response.dto';
 
 /**
  * Lo que responde la regla sobre la cuenta de otro (`AutoridadSobreCuentas`),
@@ -181,6 +187,108 @@ export class UsersController {
     informarTotal(res, maxUsers);
     await this.userPhoto.firmar(users);
     return { users: users.map((u) => UserMapper.toDto(u)), maxUsers };
+  }
+
+  @Get('removed')
+  @Version('3')
+  @Alcance('empresa')
+  @Permiso('personal.gestionar', 'administradores.gestionar')
+  @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
+  @ApiOperation({
+    summary: 'Listar las bajas de choferes y administradores de la empresa',
+    description:
+      'Incluye sólo cuentas dadas de baja de la distribuidora en contexto. `canRestore` usa la misma regla de autoridad del restore y además informa si el plan ya alcanzó su tope. En modo soporte es sólo lectura y no permite restaurar.',
+  })
+  @ApiOkResponse({ type: RemovedUsersPageDto })
+  @ApiBadRequestResponse({ description: 'Parámetros de consulta inválidos' })
+  @ApiForbiddenResponse({
+    description:
+      'No tiene ninguno de los permisos para gestionar personal o administradores, o pidió un rol que no puede ver',
+  })
+  async findRemoved(
+    @Query() query: QueryRemovedUsersDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentDistributor({ required: 'staff' }) distributorId: string,
+  ): Promise<RemovedUsersPageDto> {
+    if (user.role === RoleType.SUPER_ADMIN && !user.actuaComoEmpresaPropia) {
+      const page = await this.usersService.findRemoved(query, distributorId);
+      return {
+        ...page,
+        items: page.items.map((item) => ({
+          ...this.sinEstadoDelPlan(item),
+          canRestore: false,
+          restoreBlockedReason: 'COMPANY_ACCOUNT_RESTORE_NOT_ALLOWED',
+        })),
+      };
+    }
+    const visibles = await this.rolesVisibles(user, query.role);
+    if (visibles.length === 0) {
+      throw new ForbiddenException('No tenés permiso para ver esas bajas');
+    }
+    const page = await this.usersService.findRemoved(
+      visibles.length === 1 && !query.role
+        ? Object.assign(query, { role: visibles[0] })
+        : query,
+      distributorId,
+    );
+    const veredictos = await this.autoridad.autoridadEnLote(
+      user,
+      page.items.map((item) => ({ userId: item.id, rol: item.role })),
+      distributorId,
+    );
+    const items = page.items.map(({ planHasCapacity, ...item }) =>
+      this.conRestauracion(item, planHasCapacity, veredictos.get(item.id)),
+    );
+    return { ...page, items };
+  }
+
+  private sinEstadoDelPlan(
+    item: RemovedUserItemDto & { planHasCapacity: boolean },
+  ): RemovedUserItemDto {
+    const { planHasCapacity, ...dto } = item;
+    void planHasCapacity;
+    return dto;
+  }
+
+  private async rolesVisibles(
+    user: AuthenticatedUser,
+    requested: RoleType.DELIVERY | RoleType.ADMIN | undefined,
+  ): Promise<Array<RoleType.DELIVERY | RoleType.ADMIN>> {
+    const candidates = requested
+      ? [requested]
+      : [RoleType.DELIVERY, RoleType.ADMIN];
+    const results = await Promise.all(
+      candidates.map(async (role) =>
+        (await this.autoridad.puedeAdministrarRol(user, role)) ? role : null,
+      ),
+    );
+    return results.filter(
+      (role): role is RoleType.DELIVERY | RoleType.ADMIN => role !== null,
+    );
+  }
+
+  private conRestauracion(
+    item: RemovedUserItemDto,
+    planHasCapacity: boolean,
+    veredicto: VeredictoSobreCuenta | undefined,
+  ): RemovedUserItemDto {
+    if (!planHasCapacity) {
+      return {
+        ...item,
+        canRestore: false,
+        restoreBlockedReason: 'PLAN_LIMIT_REACHED',
+      };
+    }
+    if (!veredicto?.puede) {
+      return {
+        ...item,
+        canRestore: false,
+        restoreBlockedReason: veredicto?.codigo ?? 'INSUFFICIENT_AUTHORITY',
+      };
+    }
+    // Mismo orden que el restore: tope del plan, autoridad y, al final, el
+    // conflicto de correo o teléfono que ya trae el ítem.
+    return item;
   }
 
   @Put('me/photo')
