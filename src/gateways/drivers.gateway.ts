@@ -17,7 +17,12 @@ import { SocketIdentityService } from './socket-identity.service';
 import { CustomersGateway } from './customers.gateway';
 import { AdminGateway } from './admin.gateway';
 import { errorMessage } from '../common/errors/error-message';
-import { avisarRechazo, salaDeUsuario, type SocketDeSplg } from './socket-data';
+import {
+  avisarRechazo,
+  salaDeEmpresa,
+  salaDeUsuario,
+  type SocketDeSplg,
+} from './socket-data';
 import { CODIGOS_DE_ERROR } from '../common/errors/con-codigo';
 import { ParticipacionEnConversaciones } from './participacion-en-conversaciones.service';
 import { RegistroDeEstimadores } from './estimacion-del-pedido-suelto';
@@ -91,6 +96,9 @@ export class DriversGateway
     }
 
     await client.join(salaDeUsuario(identidad.userId));
+    if (identidad.distributorId) {
+      await client.join(salaDeEmpresa(identidad.distributorId));
+    }
     this.logger.log(`🔌 Chofer conectado: ${identidad.email} (${client.id})`);
   }
 
@@ -301,7 +309,15 @@ export class DriversGateway
   ): Promise<void> {
     const identidad = await this.identidades.obtener(client);
     if (!identidad || identidad.role !== RoleType.DELIVERY) return;
-    pedirEscribiendo(client, cuerpo, identidad.userId, 'driver', this.events);
+    await pedirEscribiendo(
+      client,
+      cuerpo,
+      identidad.userId,
+      'driver',
+      this.events,
+      this.participacion,
+      this.logger,
+    );
   }
 
   /** Un evento del chat a la sala de una conversación del chofer. */

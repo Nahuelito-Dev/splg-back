@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { S3Module } from '../s3/s3.module';
 import { PlatformController } from './platform.controller';
 import { PlatformActivityService } from './application/platform-activity.service';
@@ -17,6 +18,9 @@ import { CompanyModulesService } from './modules/company-modules.service';
 import { ModulosDeLaEmpresaRepository } from './modules/modulos-de-la-empresa.repository';
 import { PlatformModulesController } from './modules/platform-modules.controller';
 import { PublicFeaturesController } from './modules/public-features.controller';
+import { CompanyStatusController } from './company-status.controller';
+import { CompanyStatusService } from './application/company-status.service';
+import { CompanyStatusHistory } from './entities/company-status-history.entity';
 
 /**
  * Lo de la plataforma dueña del sistema: nombre y contacto (E0, público) y el
@@ -27,7 +31,7 @@ import { PublicFeaturesController } from './modules/public-features.controller';
  * `DistributorModule` y `ProcessRunModule` son globales.
  */
 @Module({
-  imports: [S3Module],
+  imports: [S3Module, TypeOrmModule.forFeature([CompanyStatusHistory])],
   controllers: [
     PlatformController,
     PlatformConsoleController,
@@ -36,6 +40,7 @@ import { PublicFeaturesController } from './modules/public-features.controller';
     CompanyModulesController,
     MeFeaturesController,
     PublicFeaturesController,
+    CompanyStatusController,
   ],
   providers: [
     PlatformMetricsRepository,
@@ -46,6 +51,7 @@ import { PublicFeaturesController } from './modules/public-features.controller';
     PlatformScheduleService,
     ModulosDeLaEmpresaRepository,
     CompanyModulesService,
+    CompanyStatusService,
   ],
 })
 export class PlatformModule {}

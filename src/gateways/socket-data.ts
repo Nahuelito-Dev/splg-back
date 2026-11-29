@@ -38,6 +38,15 @@ export function salaDeUsuario(userId: string): string {
   return `usuario:${userId}`;
 }
 
+/**
+ * Sala de la empresa del chofer en el namespace de choferes (en el del panel
+ * cumple ese papel `admins:<id>`): por acá se cortan sus conexiones cuando la
+ * plataforma suspende la empresa (también las de otra instancia, por el adapter).
+ */
+export function salaDeEmpresa(distributorId: string): string {
+  return `empresa:${distributorId}`;
+}
+
 /** El token del handshake: en `auth.token` o en la cabecera Authorization. */
 export function tokenDelHandshake(client: SocketDeSplg): string | null {
   const auth: unknown = client.handshake.auth;

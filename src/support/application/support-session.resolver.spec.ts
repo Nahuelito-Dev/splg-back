@@ -1,5 +1,4 @@
 import type { DataSource, EntityManager } from 'typeorm';
-import { DistributorStatus } from '../../distributor/entities/distributor.entity';
 import {
   SupportEndReason,
   SupportSessionStatus,
@@ -22,7 +21,6 @@ function fila(cambios: Record<string, unknown> = {}) {
     scope: ['files'],
     expires_at: VENCE,
     vigente: true,
-    distributor_status: DistributorStatus.ACTIVE,
     distributor_baja: false,
     ...cambios,
   };
@@ -140,10 +138,7 @@ describe('SupportSessionResolver', () => {
     );
   });
 
-  it.each([
-    ['suspendida', { distributor_status: DistributorStatus.SUSPENDED }],
-    ['dada de baja', { distributor_baja: true }],
-  ])(
+  it.each([['dada de baja', { distributor_baja: true }]])(
     'empresa %s durante la sesión: la cierra (revocada por la plataforma) y 403',
     async (_n, cambios) => {
       query.mockResolvedValue([fila(cambios)]);
@@ -184,14 +179,14 @@ describe('SupportSessionResolver', () => {
     );
   });
 
-  it('caché caliente y DESPUÉS se suspende la empresa: la cierra y 403', async () => {
+  it('caché caliente y DESPUÉS se da de baja la empresa: la cierra y 403', async () => {
     // Primero la sesión anda y queda en la caché...
     query.mockResolvedValueOnce([fila()]);
     await resolver.vigente(ID, 'super-1', AHORA);
     const guardado = (
       cache.guardar.mock.calls as Array<[typeof enCache]>
     )[0][0];
-    // ...la empresa se suspende y la request siguiente sale de la caché.
+    // ...la empresa se da de baja y la request siguiente sale de la caché.
     cache.leer.mockResolvedValue(guardado);
     query.mockResolvedValueOnce([{ disponible: false }]);
 
@@ -203,6 +198,24 @@ describe('SupportSessionResolver', () => {
       endReason: SupportEndReason.REVOKED_BY_PLATFORM,
     });
     expect(cache.olvidar).toHaveBeenCalledWith(ID);
+  });
+
+  it('empresa suspendida: la sesión sigue (sólo lectura); ninguna consulta mira el estado de la empresa', async () => {
+    query.mockResolvedValueOnce([fila()]);
+    await resolver.vigente(ID, 'super-1', AHORA);
+    const guardado = (
+      cache.guardar.mock.calls as Array<[typeof enCache]>
+    )[0][0];
+    cache.leer.mockResolvedValue(guardado);
+    query.mockResolvedValueOnce([{ disponible: true }]);
+
+    await expect(resolver.vigente(ID, 'super-1', AHORA)).resolves.toMatchObject(
+      { id: ID },
+    );
+    const sql = (query.mock.calls as string[][]).map((c) => c[0]).join('\n');
+    expect(sql).not.toMatch(/d\."status"|SELECT \("status"/);
+    expect(cache.olvidar).not.toHaveBeenCalled();
+    expect(fin.avisar).not.toHaveBeenCalled();
   });
 
   it('la caché de otro administrador general también es 404', async () => {

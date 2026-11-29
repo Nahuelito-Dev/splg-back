@@ -390,6 +390,7 @@ export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
   tire: 'Neumático',
   traffic_fine: 'Multa',
   transfer: 'Transferencia',
+  trial: 'En prueba',
   truck_load: 'Carga del camión',
   truck_return: 'Vuelta del camión',
   under_review: 'En revisión',

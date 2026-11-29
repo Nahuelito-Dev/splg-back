@@ -360,6 +360,71 @@ describe('Apps: salas de sus conversaciones con la empresa (CH3)', () => {
     ).toBe(false);
   });
 
+  it.each([
+    ['cliente', RoleType.CUSTOMER, 'cli-1', 'customer'],
+    ['chofer', RoleType.DELIVERY, 'cho-1', 'driver'],
+  ] as const)(
+    '%s conectado y en la sala ANTES de suspender: su «escribiendo…» ya no sale y lo saca de la sala',
+    async (_n, rol, userId, punta) => {
+      participacion.deConversacion.mockResolvedValue(
+        punta === 'customer' ? deCliente : deChofer,
+      );
+      const events = { emit: jest.fn() };
+      const g =
+        punta === 'customer'
+          ? new CustomersGateway(
+              identidad(userId, rol) as unknown as SocketIdentityService,
+              participacion as unknown as ParticipacionEnConversaciones,
+              events as unknown as EventEmitter2,
+            )
+          : new DriversGateway(
+              {} as unknown as RedisService,
+              identidad(userId, rol) as unknown as SocketIdentityService,
+              {} as unknown as CustomersGateway,
+              {} as unknown as AdminGateway,
+              events as unknown as EventEmitter2,
+              participacion as unknown as ParticipacionEnConversaciones,
+            );
+      const c = cliente();
+      expect(
+        await g.handleChatJoin(
+          { conversationId: conv },
+          c as unknown as SocketDeSplg,
+        ),
+      ).toEqual({ ok: true });
+      // La empresa se suspende: AccesoDeLaEmpresa la da `blocked`, sin módulos.
+      chat = false;
+      await g.handleChatTyping(
+        { conversationId: conv },
+        c as unknown as SocketDeSplg,
+      );
+      expect(events.emit).not.toHaveBeenCalled();
+      expect(participacion.chatHabilitado).toHaveBeenLastCalledWith('dist-1');
+      expect(c.rooms.has(`conv:${conv}:${punta}`)).toBe(false);
+    },
+  );
+
+  it('si revalidar falla (base caída), falla cerrado: no reenvía', async () => {
+    participacion.deConversacion.mockResolvedValue(deCliente);
+    const events = { emit: jest.fn() };
+    const g = new CustomersGateway(
+      identidad('cli-1', RoleType.CUSTOMER) as unknown as SocketIdentityService,
+      participacion as unknown as ParticipacionEnConversaciones,
+      events as unknown as EventEmitter2,
+    );
+    const c = cliente();
+    await g.handleChatJoin(
+      { conversationId: conv },
+      c as unknown as SocketDeSplg,
+    );
+    participacion.deConversacion.mockRejectedValueOnce(new Error('base caída'));
+    await g.handleChatTyping(
+      { conversationId: conv },
+      c as unknown as SocketDeSplg,
+    );
+    expect(events.emit).not.toHaveBeenCalled();
+  });
+
   it('el «escribiendo…» de la app sale sólo desde una sala en la que entró', async () => {
     const events = { emit: jest.fn() };
     const g = new CustomersGateway(

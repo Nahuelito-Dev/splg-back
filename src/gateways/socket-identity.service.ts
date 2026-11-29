@@ -10,6 +10,8 @@ import { User } from '../users/entities/user.entity';
 import { RoleType } from '../common/constants/role-type.enum';
 import { errorMessage } from '../common/errors/error-message';
 import { avisarRechazo, SocketDeSplg, tokenDelHandshake } from './socket-data';
+import { AccesoDeLaEmpresa } from '../platform/access/acceso-de-la-empresa.service';
+import { MENSAJE_EMPRESA_SUSPENDIDA } from '../platform/access/errores';
 
 /** Quién es, de verdad, el que está del otro lado del socket. */
 export interface IdentidadDeSocket {
@@ -50,6 +52,7 @@ export class SocketIdentityService {
   constructor(
     private readonly authService: AuthService,
     private readonly identidad: IdentidadDeSesionService,
+    private readonly acceso: AccesoDeLaEmpresa,
   ) {}
 
   /**
@@ -124,6 +127,23 @@ export class SocketIdentityService {
       distributorId: this.resolverDistribuidora(user, role),
       expiraEn: exp ? exp * 1000 : null,
     };
+
+    // El personal de una empresa suspendida no entra (misma regla que el 403
+    // `COMPANY_SUSPENDED` de HTTP): si no, reconectaría apenas se le corta.
+    if (
+      identidad.distributorId &&
+      (await this.acceso.vigente(identidad.distributorId)).nivel === 'blocked'
+    ) {
+      this.logger.warn(
+        `Socket del personal de una empresa suspendida: ${identidad.userId}`,
+      );
+      avisarRechazo(
+        client,
+        CODIGOS_DE_ERROR.COMPANY_SUSPENDED,
+        MENSAJE_EMPRESA_SUSPENDIDA,
+      );
+      return null;
+    }
 
     client.data.identidad = identidad;
     return identidad;

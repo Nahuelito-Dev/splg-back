@@ -78,7 +78,7 @@ export class SupportSessionsController {
   })
   @ApiConflictResponse({
     description:
-      'Ya tiene una sesión activa (`SUPPORT_SESSION_ALREADY_ACTIVE`), ya hay un pedido pendiente para esa empresa (`SUPPORT_REQUEST_ALREADY_PENDING`) o la empresa está suspendida (`SUPPORT_COMPANY_SUSPENDED`)',
+      'Ya tiene una sesión activa (`SUPPORT_SESSION_ALREADY_ACTIVE`) o ya hay un pedido pendiente para esa empresa (`SUPPORT_REQUEST_ALREADY_PENDING`). Una empresa suspendida sí se puede pedir: se mira en sólo lectura',
   })
   async pedir(
     @CurrentUser('user_id') userId: string,

@@ -193,7 +193,9 @@ const PLATAFORMA = [
   // que el super admin entra, consulta su cuenta y sale aunque tenga una sesión
   // de soporte activa o vencida (salir no es una escritura de soporte).
   'GET /v3/auth/me',
+  'GET /v3/platform/companies/:id/status-history',
   'POST /v3/auth/session',
+  'POST /v3/platform/companies/:id/status',
   'POST /v3/auth/logout',
   // Alta con Google: es de la cuenta (todavía sin empresa), no de una distribuidora.
   'POST /v3/auth/registro/google',

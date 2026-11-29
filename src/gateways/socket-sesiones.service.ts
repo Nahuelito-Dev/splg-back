@@ -9,7 +9,13 @@ import {
 import { AdminGateway } from './admin.gateway';
 import { CustomersGateway } from './customers.gateway';
 import { DriversGateway } from './drivers.gateway';
-import { salaDeUsuario, type SocketDeSplg } from './socket-data';
+import {
+  EVENTO_EMPRESA_SUSPENDIDA,
+  EmpresaSuspendidaEvent,
+} from '../common/events/empresa-suspendida.event';
+import { CODIGOS_DE_ERROR } from '../common/errors/con-codigo';
+import { MENSAJE_EMPRESA_SUSPENDIDA } from '../platform/access/errores';
+import { salaDeEmpresa, salaDeUsuario, type SocketDeSplg } from './socket-data';
 
 /** Cada cuánto se buscan conexiones con el token vencido. */
 const REVISION_MS = 60_000;
@@ -70,6 +76,36 @@ export class SocketSesionesService {
       espacio.in(sala).disconnectSockets();
     }
     this.logger.log(`🚫 Conexiones de ${userId} cortadas (${motivo})`);
+  }
+
+  /**
+   * La plataforma suspendió la empresa: se cortan todas las conexiones de su
+   * personal (panel y choferes), con `server:access-revoked` antes (el cliente
+   * no reconecta; si lo intenta, el handshake lo rechaza con
+   * `COMPANY_SUSPENDED`). Los clientes no tienen una sola empresa por conexión:
+   * lo que pidan de la suspendida lo corta la API (403).
+   */
+  @OnEvent(EVENTO_EMPRESA_SUSPENDIDA)
+  cortarEmpresa({ distributorId }: EmpresaSuspendidaEvent): void {
+    const aviso = {
+      motivo: 'empresa-suspendida',
+      code: CODIGOS_DE_ERROR.COMPANY_SUSPENDED,
+      message: MENSAJE_EMPRESA_SUSPENDIDA,
+    };
+    // En el panel, la sala de la empresa ya existe: `admins:<id>` (sólo su
+    // personal; el super admin nunca entra). En el de choferes, `empresa:<id>`.
+    const salas: Array<[Namespace | undefined, string]> = [
+      [this.admin.server, AdminGateway.salaDeDistribuidora(distributorId)],
+      [this.drivers.server, salaDeEmpresa(distributorId)],
+    ];
+    for (const [espacio, sala] of salas) {
+      if (!espacio) continue;
+      espacio.to(sala).emit(EVENTO_ACCESO_REVOCADO_SOCKET, aviso);
+      espacio.in(sala).disconnectSockets();
+    }
+    this.logger.log(
+      `🚫 Conexiones de la empresa ${distributorId} cortadas (suspendida)`,
+    );
   }
 
   /** Sin servidor de sockets (seed, CLI con `createApplicationContext`) no hay namespaces. */

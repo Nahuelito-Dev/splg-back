@@ -254,13 +254,12 @@ describe('SupportSessionsService', () => {
       ).toBe('DuracionInvalidaError');
     });
 
-    it('empresa suspendida: 409', async () => {
+    it('empresa suspendida: se puede pedir (soporte en sólo lectura, decisión del 28/11)', async () => {
       distribuidoras.findOne.mockResolvedValue(
         empresa({ status: DistributorStatus.SUSPENDED }),
       );
-      expect(await falla(service.pedir('super-1', pedido()))).toBe(
-        'SUPPORT_COMPANY_SUSPENDED',
-      );
+      const sesion = await service.pedir('super-1', pedido());
+      expect(sesion.status).toBe(S.PENDING);
     });
 
     it('con una sesión activa: 409 ya tiene una activa', async () => {

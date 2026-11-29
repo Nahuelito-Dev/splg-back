@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { DistributorStatus } from '../../distributor/entities/distributor.entity';
+import { SubscriptionStatus } from '../modules/entities/distributor-subscription.entity';
 import {
   ProcessHealth,
   ProcessName,
@@ -30,6 +31,10 @@ const empresa = (
   tax_id: null,
   email: `contacto@${id}.com`,
   status: DistributorStatus.ACTIVE,
+  subscription_status: SubscriptionStatus.ACTIVE,
+  last_change_status: null,
+  last_change_reason: null,
+  last_change_at: null,
   owned_by_platform: false,
   plan: null,
   created_at: new Date('2026-01-01T00:00:00Z'),
@@ -244,6 +249,46 @@ describe('PlatformCompaniesService', () => {
 
       expect(repo.empresas).toHaveBeenCalledWith(null, true, 10, 0);
       expect(r.items[0].ownedByPlatform).toBe(true);
+    });
+
+    it('expone el estado de la suscripción y el último cambio del historial (null si nunca cambió)', async () => {
+      const { service, repo } = armar();
+      const cuando = new Date('2026-11-27T15:00:00Z');
+      repo.empresas.mockResolvedValue({
+        filas: [
+          empresa('a'),
+          empresa('b', {
+            status: 'suspended',
+            subscription_status: SubscriptionStatus.SUSPENDED,
+            last_change_status: 'suspended',
+            last_change_reason: 'Falta de pago de noviembre',
+            last_change_at: cuando,
+          }),
+          empresa('c', { subscription_status: SubscriptionStatus.TRIAL }),
+        ],
+        total: 3,
+      });
+      repo.metricas.mockResolvedValue([]);
+      const r = await service.listar({ limit: 10, offset: 0 }, AHORA);
+      const [a, b, c] = r.items;
+      expect(a).toMatchObject({
+        status: 'active',
+        subscriptionStatus: 'active',
+        lastStatusChange: null,
+      });
+      expect(b).toMatchObject({
+        status: 'suspended',
+        subscriptionStatus: 'suspended',
+        lastStatusChange: {
+          status: 'suspended',
+          reason: 'Falta de pago de noviembre',
+          at: cuando,
+        },
+      });
+      expect(c).toMatchObject({
+        status: 'active',
+        subscriptionStatus: 'trial',
+      });
     });
 
     it('una página vacía no consulta métricas ni procesos', async () => {

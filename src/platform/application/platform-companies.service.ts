@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DistributorStatus } from '../../distributor/entities/distributor.entity';
+import { SubscriptionStatus } from '../modules/entities/distributor-subscription.entity';
 import { PlatformMetricsRepository } from '../infrastructure/platform-metrics.repository';
 import type { FilaDeMetricas } from '../infrastructure/platform-metrics.repository';
 import {
@@ -113,6 +114,9 @@ export class PlatformCompaniesService {
         dto.slug = f.slug;
         dto.logoUrl = await this.fotos.urlDe(f.logo_key);
         dto.status = f.status as DistributorStatus;
+        dto.subscriptionStatus =
+          f.subscription_status as SubscriptionStatus | null;
+        dto.lastStatusChange = PlatformMapper.ultimoCambio(f);
         dto.ownedByPlatform = f.owned_by_platform;
         dto.plan = f.plan;
         dto.createdAt = new Date(f.created_at);

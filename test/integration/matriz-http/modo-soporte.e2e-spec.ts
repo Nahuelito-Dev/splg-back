@@ -294,8 +294,9 @@ describe('Matriz HTTP: modo soporte del super admin (E1, e2e)', () => {
       },
       body: (c) => cuerpo(c, { distributorId: c.p.empresaDeBaja }),
     }),
-    crear('empresa suspendida', 'super', 409, {
+    crear('empresa suspendida: se puede pedir (sólo lectura)', 'super', 201, {
       antes: async (c) => {
+        await nuevoSuper('aSuspendida');
         const r = await ds().query<Array<{ distributor_id: string }>>(
           `INSERT INTO distributor (name, slug, status)
            VALUES ('Suspendida', $1, 'suspended') RETURNING distributor_id`,
@@ -303,8 +304,11 @@ describe('Matriz HTTP: modo soporte del super admin (E1, e2e)', () => {
         );
         c.p.empresaSuspendida = r[0].distributor_id;
       },
+      cabeceras: (c) => c.actores.aSuspendida,
       body: (c) => cuerpo(c, { distributorId: c.p.empresaSuspendida }),
-      code: 'SUPPORT_COMPANY_SUSPENDED',
+      verificar: (b) => {
+        expect(b).toMatchObject({ status: 'pending' });
+      },
     }),
     crear('consentido: queda pendiente', 'super', 201, {
       antes: () => nuevoSuper('pide').then(() => undefined),
@@ -510,36 +514,39 @@ describe('Matriz HTTP: modo soporte del super admin (E1, e2e)', () => {
       cabeceras: () => enSesion('vencido'),
       code: 'SUPPORT_SESSION_ENDED',
     }),
-    ordenes('empresa suspendida durante la sesión: la cierra', 'super', 403, {
-      antes: async (c) => {
-        const r = await ds().query<Array<{ distributor_id: string }>>(
-          `INSERT INTO distributor (name, slug) VALUES ('Se suspende', $1)
+    ordenes(
+      'empresa suspendida durante la sesión: sigue, en sólo lectura',
+      'super',
+      200,
+      {
+        antes: async (c) => {
+          const r = await ds().query<Array<{ distributor_id: string }>>(
+            `INSERT INTO distributor (name, slug) VALUES ('Se suspende', $1)
            RETURNING distributor_id`,
-          [`se-susp-${randomUUID().slice(0, 6)}`],
-        );
-        c.p.seSuspende = r[0].distributor_id;
-        const id = await pedirAcceso('suspension', c.p.seSuspende, {
-          emergency: true,
-          minutes: 15,
-        });
-        c.p.sesionSuspension = id;
-        // Primero la sesión anda y queda en la caché (Redis)...
-        await pedir('get', '/orders', enSesion('suspension'), 200);
-        // ...y recién después se suspende la empresa.
-        await ds().query(
-          `UPDATE distributor SET status = 'suspended' WHERE distributor_id = $1`,
-          [c.p.seSuspende],
-        );
+            [`se-susp-${randomUUID().slice(0, 6)}`],
+          );
+          c.p.seSuspende = r[0].distributor_id;
+          const id = await pedirAcceso('suspension', c.p.seSuspende, {
+            emergency: true,
+            minutes: 15,
+          });
+          c.p.sesionSuspension = id;
+          // Primero la sesión anda y queda en la caché (Redis)...
+          await pedir('get', '/orders', enSesion('suspension'), 200);
+          // ...y recién después se suspende la empresa.
+          await ds().query(
+            `UPDATE distributor SET status = 'suspended' WHERE distributor_id = $1`,
+            [c.p.seSuspende],
+          );
+        },
+        cabeceras: () => enSesion('suspension'),
+        verificar: async (_b, c) => {
+          expect(await estadoDe(c.p.sesionSuspension)).toMatchObject({
+            status: 'active',
+          });
+        },
       },
-      cabeceras: () => enSesion('suspension'),
-      code: 'SUPPORT_SESSION_ENDED',
-      verificar: async (_b, c) => {
-        expect(await estadoDe(c.p.sesionSuspension)).toMatchObject({
-          status: 'revoked',
-          end_reason: 'revoked_by_platform',
-        });
-      },
-    }),
+    ),
     ordenes(
       'admin de empresa sigue igual (con X-Support-Session ajeno)',
       'adminA',

@@ -18,7 +18,6 @@ import { AuditActionTypeId } from '../../audit/entities/audit-action-type.entity
 import { AuditoriaDeDatos } from '../../audit/data/auditoria-de-datos';
 import { CODIGOS_DE_ERROR, conCodigo } from '../../common/errors/con-codigo';
 import { codigoSqlDelError } from '../../common/errors/db-exceptions';
-import { DistributorStatus } from '../../distributor/entities/distributor.entity';
 import { DistributorService } from '../../distributor/distributor.service';
 import {
   SupportEndReason,
@@ -104,15 +103,9 @@ export class SupportSessionsService {
     dto: CreateSupportSessionDto,
     ahora: Date = new Date(),
   ): Promise<SupportSession> {
+    // Una empresa suspendida también se puede mirar en soporte (sólo lectura,
+    // decisión del 28/11); la dada de baja no existe para `findOne` (404).
     const empresa = await this.distribuidoras.findOne(dto.distributorId);
-    if (empresa.status !== DistributorStatus.ACTIVE) {
-      throw conCodigo(
-        ConflictException,
-        409,
-        'La empresa está suspendida: no se puede pedir acceso de soporte',
-        CODIGOS_DE_ERROR.SUPPORT_COMPANY_SUSPENDED,
-      );
-    }
     const tipo = dto.emergency
       ? SupportSessionKind.EMERGENCY
       : SupportSessionKind.CONSENTED;

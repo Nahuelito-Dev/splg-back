@@ -30,6 +30,7 @@ import { ObservabilityModule } from './observability/observability.module';
 import { PlatformModule } from './platform/platform.module';
 import { PlatformAccessModule } from './platform/access/platform-access.module';
 import { ModuloGuard } from './platform/access/modulo.guard';
+import { EstadoDeLaEmpresaGuard } from './platform/access/estado-de-la-empresa.guard';
 import { UsersModule } from './users/users.module';
 import { AdminModule } from './admin/admin.module';
 import { AutoridadSobreCuentasModule } from './admin/autoridad-sobre-cuentas.module';
@@ -344,6 +345,12 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
     {
       provide: APP_GUARD,
       useClass: AuthGuard,
+    },
+    {
+      // Empresa suspendida (justo después de AuthGuard, que resuelve el
+      // tenant): 403 `COMPANY_SUSPENDED` salvo las excepciones del guard.
+      provide: APP_GUARD,
+      useClass: EstadoDeLaEmpresaGuard,
     },
     {
       provide: APP_GUARD,

@@ -85,6 +85,7 @@ export const ETIQUETAS_ENTIDADES: Readonly<Record<string, string>> = {
   UserAddress: 'Dirección',
   UserConsent: 'Consentimiento del usuario',
   CustomerVeto: 'Veto de un cliente',
+  CompanyStatusHistory: 'Cambio de estado de la empresa',
   VehicleAssignment: 'Asignación de vehículo',
   AdminNotification: 'Notificación del panel',
   AdminNotificationRead: 'Lectura de notificación',

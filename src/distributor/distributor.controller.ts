@@ -84,7 +84,7 @@ export class DistributorController {
   @ApiConflictResponse({ description: 'slug duplicado' })
   @ApiBadRequestResponse({
     description:
-      'Datos inválidos (p. ej.: Nombre: tiene que tener al menos 2 caracteres; Identificador de la distribuidora: tiene que tener sólo minúsculas, números y guiones (ej: demo))',
+      'Datos inválidos (p. ej.: Nombre: tiene que tener al menos 2 caracteres; Identificador de la distribuidora: tiene que tener sólo minúsculas, números y guiones (ej: demo)), o `status` distinto de `active`: la empresa nace activa y se suspende con `POST /v3/platform/companies/:id/status` (`USE_COMPANY_STATUS_ENDPOINT`)',
   })
   async create(
     @Body() dto: CreateDistributorDto,
@@ -140,7 +140,7 @@ export class DistributorController {
   @ApiNotFoundResponse({ description: 'La distribuidora no existe' })
   @ApiBadRequestResponse({
     description:
-      'Datos inválidos (p. ej.: Se envió un dato que no corresponde: Identificador de la distribuidora)',
+      'Datos inválidos (p. ej.: Se envió un dato que no corresponde: Identificador de la distribuidora), o viene `status`: el estado se cambia con `POST /v3/platform/companies/:id/status` (`USE_COMPANY_STATUS_ENDPOINT`)',
   })
   async update(
     @Param('id', ParseUUIDPipe) id: string,

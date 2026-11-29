@@ -746,7 +746,8 @@ export class AdminGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
-  private static salaDeDistribuidora(distributorId: string): string {
+  /** Sala del personal de una empresa en el panel (también la corta la suspensión). */
+  static salaDeDistribuidora(distributorId: string): string {
     return `admins:${distributorId}`;
   }
 

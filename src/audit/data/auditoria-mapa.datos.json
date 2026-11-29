@@ -371,6 +371,22 @@
       "orderColumn": null
     },
     {
+      "table": "company_status_history",
+      "entity": "CompanyStatusHistory",
+      "pk": [
+        "company_status_history_id"
+      ],
+      "deleteColumn": null,
+      "distributorMode": "column",
+      "distributorColumn": "distributor_id",
+      "parentTable": null,
+      "parentFkColumn": null,
+      "parentPkColumn": null,
+      "parentDistributorColumn": null,
+      "orderProperty": null,
+      "orderColumn": null
+    },
+    {
       "table": "conversation",
       "entity": "Conversation",
       "pk": [
@@ -3825,6 +3841,62 @@
       "secret": false,
       "kind": "text",
       "position": 8
+    },
+    {
+      "table": "company_status_history",
+      "column": "company_status_history_id",
+      "property": "companyStatusHistoryId",
+      "secret": false,
+      "kind": "text",
+      "position": 0
+    },
+    {
+      "table": "company_status_history",
+      "column": "distributor_id",
+      "property": "distributorId",
+      "secret": false,
+      "kind": "text",
+      "position": 1
+    },
+    {
+      "table": "company_status_history",
+      "column": "previous_status",
+      "property": "previousStatus",
+      "secret": false,
+      "kind": "text",
+      "position": 2
+    },
+    {
+      "table": "company_status_history",
+      "column": "new_status",
+      "property": "newStatus",
+      "secret": false,
+      "kind": "text",
+      "position": 3
+    },
+    {
+      "table": "company_status_history",
+      "column": "reason",
+      "property": "reason",
+      "secret": false,
+      "kind": "text",
+      "position": 4
+    },
+    {
+      "table": "company_status_history",
+      "column": "actor_user_id",
+      "property": "actorUserId",
+      "secret": false,
+      "kind": "text",
+      "position": 5
+    },
+    {
+      "table": "company_status_history",
+      "column": "actor_name",
+      "property": "actorName",
+      "secret": false,
+      "kind": "text",
+      "position": 6
     },
     {
       "table": "conversation",

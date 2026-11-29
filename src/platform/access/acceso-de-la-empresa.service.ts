@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { CODIGOS_DE_ERROR, conCodigo } from '../../common/errors/con-codigo';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { errorMessage } from '../../common/errors/error-message';
@@ -26,6 +31,21 @@ export interface AccesoVigente {
   planCode: string | null;
 }
 
+/**
+ * La suscripción decide (D-P2, PLATAFORMA.md): `distributor.status` es su
+ * reflejo y no se mira. Sólo sin la fila de suscripción (no debería pasar: la
+ * crea un trigger con el alta) rige el reflejo, para no abrir una empresa
+ * suspendida por un dato que falta.
+ */
+function suspendida(empresa: {
+  status: string;
+  subscription_status: string | null;
+}): boolean {
+  return empresa.subscription_status == null
+    ? empresa.status !== 'active'
+    : empresa.subscription_status === 'suspended';
+}
+
 /** La forma en que se guarda en Redis (sin `Set`). */
 interface AccesoEnCache extends Omit<AccesoVigente, 'modulos'> {
   modulos: ModuloKey[];
@@ -33,6 +53,7 @@ interface AccesoEnCache extends Omit<AccesoVigente, 'modulos'> {
 
 interface FilaDeEmpresa {
   status: string;
+  subscription_status: string | null;
   deleted: boolean;
   plan_code: string | null;
   plan_snapshot: { modules?: unknown; limits?: LimitesDelPlan } | null;
@@ -93,6 +114,8 @@ export const claveDeAcceso = (distributorId: string, version: string): string =>
 @Injectable()
 export class AccesoDeLaEmpresa {
   static readonly TTL_SEGUNDOS = 60;
+  /** Esperas entre reintentos de `invalidarConReintentos` (ms). */
+  static RETROCESO_MS: readonly number[] = [50, 200, 800];
   private readonly logger = new Logger(AccesoDeLaEmpresa.name);
 
   constructor(
@@ -115,6 +138,55 @@ export class AccesoDeLaEmpresa {
     return (await this.vigente(distributorId)).modulos.has(modulo);
   }
 
+  /**
+   * Primer tiempo de la invalidación de un cambio de estado de la empresa
+   * (`CompanyStatusService`), DENTRO de la transacción y antes de escribir: si
+   * Redis no sube la versión, el cambio no se hace (503
+   * `COMPANY_STATUS_CACHE_UNAVAILABLE`, se reintenta). Así nunca queda
+   * confirmado un estado nuevo con el valor viejo todavía alcanzable en la
+   * caché: el que estaba guardado queda bajo una versión que nadie vuelve a
+   * leer, aunque después falle el segundo tiempo.
+   */
+  async invalidarAntesDelCambio(distributorId: string): Promise<void> {
+    try {
+      await this.redis.incr(claveDeVersion(distributorId));
+    } catch (error) {
+      this.logger.error(
+        `No se pudo invalidar el acceso de ${distributorId} antes de cambiar su estado: ${errorMessage(error)}`,
+      );
+      throw conCodigo(
+        ServiceUnavailableException,
+        503,
+        'No se pudo aplicar el cambio de estado ahora: probá de nuevo en unos segundos',
+        CODIGOS_DE_ERROR.COMPANY_STATUS_CACHE_UNAVAILABLE,
+      );
+    }
+  }
+
+  /**
+   * Segundo tiempo, ya confirmado el cambio: descarta lo que alguien haya
+   * calculado entre el primer tiempo y el commit (leyó la base vieja). Con
+   * reintentos y retroceso; si igual falla queda un error en el log, y el peor
+   * caso es ese valor calculado en esa ventana (milisegundos), por el TTL.
+   */
+  async invalidarConReintentos(distributorId: string): Promise<boolean> {
+    for (let intento = 0; ; intento++) {
+      try {
+        await this.redis.incr(claveDeVersion(distributorId));
+        return true;
+      } catch (error) {
+        const espera = AccesoDeLaEmpresa.RETROCESO_MS[intento];
+        if (espera === undefined) {
+          this.logger.error(
+            `No se pudo invalidar el acceso de ${distributorId} tras cambiar su estado (${intento + 1} intentos): ${errorMessage(error)}`,
+          );
+          return false;
+        }
+        await new Promise((r) => setTimeout(r, espera));
+      }
+    }
+  }
+
   async invalidar(distributorId: string): Promise<void> {
     try {
       await this.redis.incr(claveDeVersion(distributorId));
@@ -128,7 +200,7 @@ export class AccesoDeLaEmpresa {
   /** Lo calcula de la base, sin caché. */
   async calcular(distributorId: string): Promise<AccesoVigente> {
     const filas = await this.dataSource.query<FilaDeEmpresa[]>(
-      `SELECT d."status"::text AS status, d."deletedAt" IS NOT NULL AS deleted,
+      `SELECT d."status"::text AS status, s."status"::text AS subscription_status, d."deletedAt" IS NOT NULL AS deleted,
               s."plan_code", s."plan_snapshot"
          FROM "distributor" d
          LEFT JOIN "distributor_subscription" s ON s."distributor_id" = d."distributor_id"
@@ -136,7 +208,7 @@ export class AccesoDeLaEmpresa {
       [distributorId],
     );
     const empresa = filas[0];
-    if (!empresa || empresa.deleted || empresa.status !== 'active') {
+    if (!empresa || empresa.deleted || suspendida(empresa)) {
       return {
         distributorId,
         nivel: 'blocked',

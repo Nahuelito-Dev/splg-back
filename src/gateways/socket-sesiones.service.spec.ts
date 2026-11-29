@@ -4,6 +4,7 @@ import type { AdminGateway } from './admin.gateway';
 import type { CustomersGateway } from './customers.gateway';
 import type { DriversGateway } from './drivers.gateway';
 import { AccesoRevocadoEvent } from '../common/events/acceso-revocado.event';
+import { EmpresaSuspendidaEvent } from '../common/events/empresa-suspendida.event';
 
 /**
  * La identidad del socket se resuelve una vez; esto la mantiene vigente: corta
@@ -91,6 +92,31 @@ describe('SocketSesionesService', () => {
       expect(e.sala.emit).toHaveBeenCalledWith('server:access-revoked', {
         motivo: 'bloqueo',
       });
+      expect(e.sala.disconnectSockets).toHaveBeenCalled();
+    }
+  });
+
+  it('al suspender la empresa corta su personal: admins:<id> en el panel y empresa:<id> en choferes, con el código', () => {
+    const [panel, clientes, choferes] = [espacio([]), espacio([]), espacio([])];
+    const service = armar(panel, clientes, choferes);
+
+    service.cortarEmpresa(new EmpresaSuspendidaEvent('d-1'));
+
+    expect(clientes.to).not.toHaveBeenCalled();
+    expect(clientes.in).not.toHaveBeenCalled();
+    for (const [e, sala] of [
+      [panel, 'admins:d-1'],
+      [choferes, 'empresa:d-1'],
+    ] as const) {
+      expect(e.to).toHaveBeenCalledWith(sala);
+      expect(e.in).toHaveBeenCalledWith(sala);
+      expect(e.sala.emit).toHaveBeenCalledWith(
+        'server:access-revoked',
+        expect.objectContaining({
+          motivo: 'empresa-suspendida',
+          code: 'COMPANY_SUSPENDED',
+        }),
+      );
       expect(e.sala.disconnectSockets).toHaveBeenCalled();
     }
   });

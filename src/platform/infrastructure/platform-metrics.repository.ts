@@ -26,6 +26,10 @@ export interface FilaDeEmpresa {
   tax_id: string | null;
   email: string | null;
   status: string;
+  subscription_status: string | null;
+  last_change_status: string | null;
+  last_change_reason: string | null;
+  last_change_at: Date | null;
   owned_by_platform: boolean;
   plan: string | null;
   created_at: Date;
@@ -149,7 +153,7 @@ export class PlatformMetricsRepository {
     const filas = await this.ds.query<FilaDeEmpresa[]>(
       `/* plataforma:empresas */
        SELECT ${COLUMNAS_DE_EMPRESA}
-         FROM "distributor" d
+         FROM ${ORIGEN_DE_EMPRESA}
         WHERE d."deletedAt" IS NULL
           AND ($1::text IS NULL OR d."status"::text = $1)
           AND ($2::boolean IS NULL OR d."owned_by_platform" = $2)
@@ -184,7 +188,7 @@ export class PlatformMetricsRepository {
     const [fila] = await this.ds.query<FilaDeEmpresa[]>(
       `/* plataforma:empresa */
        SELECT ${COLUMNAS_DE_EMPRESA}
-         FROM "distributor" d
+         FROM ${ORIGEN_DE_EMPRESA}
         WHERE d."distributor_id" = $1 AND d."deletedAt" IS NULL`,
       [id],
     );
@@ -475,5 +479,21 @@ export class PlatformMetricsRepository {
 const VENTA = `o."status"::text = $4 AND o."paymentStatus"::text = $5 AND o."deliveredAt" >= $2 AND o."deliveredAt" < $3`;
 
 const COLUMNAS_DE_EMPRESA = `d."distributor_id" AS id, d."name", d."slug", d."legal_name", d."tax_id",
-       d."email", d."status"::text AS status, d."owned_by_platform", d."plan",
-       d."createdAt" AS created_at, d."support_emergency_allowed", d."support_auto_approve", d."logo_key"`;
+       d."email", d."status"::text AS status, s."status"::text AS subscription_status, d."owned_by_platform", d."plan",
+       d."createdAt" AS created_at, d."support_emergency_allowed", d."support_auto_approve", d."logo_key",
+       h."new_status" AS last_change_status, h."reason" AS last_change_reason, h."created_at" AS last_change_at`;
+
+/**
+ * La empresa con su suscripción (el estado manda ahí) y el último cambio de
+ * estado del historial: un `LATERAL` por fila, sobre el índice
+ * `(distributor_id, created_at)`, dentro de la misma consulta (sin N+1).
+ */
+const ORIGEN_DE_EMPRESA = `"distributor" d
+         LEFT JOIN "distributor_subscription" s ON s."distributor_id" = d."distributor_id"
+         LEFT JOIN LATERAL (
+           SELECT hh."new_status", hh."reason", hh."created_at"
+             FROM "company_status_history" hh
+            WHERE hh."distributor_id" = d."distributor_id"
+            ORDER BY hh."created_at" DESC, hh."company_status_history_id" DESC
+            LIMIT 1
+         ) h ON true`;

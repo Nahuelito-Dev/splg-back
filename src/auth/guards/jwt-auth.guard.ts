@@ -356,7 +356,8 @@ export class AuthGuard implements CanActivate {
    *    Esto NO cambia con `ignorarHeader`: el staff nunca lee el header, así
    *    que no hay nada que "ignorar" de más.
    *  - customer: del header `X-Distributor` (slug o uuid), validado
-   *    contra una distribuidora activa. Sin header → null. Con
+   *    contra una distribuidora existente y no dada de baja (la suspendida
+   *    la corta después `EstadoDeLaEmpresaGuard`). Sin header → null. Con
    *    `ignorarHeader` (ruta `@SinDistribuidora()`), se comporta como si el
    *    header no hubiese llegado: no lo lee, no lo valida, no puede romper.
    *    Si la empresa lo tiene vetado: 403 `CUSTOMER_VETOED_IN_DISTRIBUTOR`.
@@ -406,8 +407,12 @@ export class AuthGuard implements CanActivate {
     }
     let distributorId: string;
     try {
+      // Por uuid o por slug, la misma regla: la empresa existe y no está dada
+      // de baja (si no, 401 `INVALID_DISTRIBUTOR`). El estado no se mira acá:
+      // la suspendida queda como tenant y la corta `EstadoDeLaEmpresaGuard`
+      // con 403 `COMPANY_SUSPENDED` (salvo lo que una suspendida sigue usando).
       const distributor = UUID_RE.test(header)
-        ? await this.distributorService.assertActive(header)
+        ? await this.distributorService.findOne(header)
         : await this.distributorService.findBySlug(header);
       distributorId = distributor.distributorId;
     } catch (error) {

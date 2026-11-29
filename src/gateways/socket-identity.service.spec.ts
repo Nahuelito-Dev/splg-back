@@ -6,6 +6,7 @@ import { AuthService } from '../auth/auth.service';
 import { UnauthorizedException } from '@nestjs/common';
 import { IdentidadDeSesionService } from '../auth/identidad/identidad-de-sesion.service';
 import { UsersService } from '../users/users.service';
+import type { AccesoDeLaEmpresa } from '../platform/access/acceso-de-la-empresa.service';
 
 /**
  * La identidad de un socket sale del token y de la base, nunca de lo que el
@@ -15,6 +16,7 @@ describe('SocketIdentityService', () => {
   let service: SocketIdentityService;
   let users: { findOneWithRoleByEmail: jest.Mock };
   let auth: { decodeToken: jest.Mock };
+  let acceso: { vigente: jest.Mock };
 
   const socket = (
     auth: Record<string, unknown> = {},
@@ -29,11 +31,13 @@ describe('SocketIdentityService', () => {
   beforeEach(() => {
     users = { findOneWithRoleByEmail: jest.fn() };
     auth = { decodeToken: jest.fn() };
+    acceso = { vigente: jest.fn().mockResolvedValue({ nivel: 'full' }) };
     service = new SocketIdentityService(
       auth as unknown as AuthService,
       identidadPorCorreo((email) =>
         (users.findOneWithRoleByEmail as (e: string) => Promise<User>)(email),
       ),
+      acceso as unknown as AccesoDeLaEmpresa,
     );
   });
 
@@ -53,6 +57,52 @@ describe('SocketIdentityService', () => {
     await expect(
       service.identificar(socket({ token: 't' })),
     ).resolves.toBeNull();
+  });
+
+  describe('empresa suspendida (COMPANY_SUSPENDED)', () => {
+    const personal = (role: string) => ({
+      userId: 'u1',
+      blocked: false,
+      role: { type: role },
+      admins: [{ distributorId: 'dist-1' }],
+      delivery: { distributorId: 'dist-1' },
+    });
+
+    it.each([['admin'], ['delivery']])(
+      'el %s de una empresa bloqueada no entra: avisa el código y no guarda identidad',
+      async (role) => {
+        auth.decodeToken.mockResolvedValue({ email: 'ana@splg.com' });
+        users.findOneWithRoleByEmail.mockResolvedValue(personal(role));
+        acceso.vigente.mockResolvedValue({ nivel: 'blocked' });
+        const s = socket({ token: 't' });
+        await expect(service.identificar(s)).resolves.toBeNull();
+        expect(acceso.vigente).toHaveBeenCalledWith('dist-1');
+        const [evento, cuerpo] = (s.emit as unknown as jest.Mock).mock
+          .calls[0] as [string, { code: string }];
+        expect(evento).toBe('server:auth-rejected');
+        expect(cuerpo.code).toBe('COMPANY_SUSPENDED');
+        expect(s.data.identidad).toBeUndefined();
+      },
+    );
+
+    it('el personal de una empresa que opera entra igual que siempre', async () => {
+      auth.decodeToken.mockResolvedValue({ email: 'ana@splg.com' });
+      users.findOneWithRoleByEmail.mockResolvedValue(personal('admin'));
+      await expect(
+        service.identificar(socket({ token: 't' })),
+      ).resolves.toMatchObject({ distributorId: 'dist-1' });
+    });
+
+    it('cliente y super admin (sin empresa en el socket) ni consultan el acceso', async () => {
+      auth.decodeToken.mockResolvedValue({ email: 'ana@splg.com' });
+      for (const role of ['customer', 'super_admin']) {
+        users.findOneWithRoleByEmail.mockResolvedValue(personal(role));
+        await expect(
+          service.identificar(socket({ token: 't' })),
+        ).resolves.toMatchObject({ distributorId: null });
+      }
+      expect(acceso.vigente).not.toHaveBeenCalled();
+    });
   });
 
   it('guarda cuándo vence el token, en milisegundos', async () => {
@@ -253,6 +303,7 @@ describe('SocketIdentityService', () => {
       service = new SocketIdentityService(
         auth as unknown as AuthService,
         new IdentidadDeSesionService(reales as unknown as UsersService),
+        acceso as unknown as AccesoDeLaEmpresa,
       );
     });
 

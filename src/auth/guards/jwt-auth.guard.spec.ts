@@ -1235,6 +1235,7 @@ describe('AuthGuard — veto de un cliente por una distribuidora', () => {
   let usersService: { findOneByEmail: jest.Mock };
   let distributorService: {
     findBySlug: jest.Mock;
+    findOne: jest.Mock;
     assertActive: jest.Mock;
     empresaPropiaVigente: jest.Mock;
   };
@@ -1263,9 +1264,8 @@ describe('AuthGuard — veto de un cliente por una distribuidora', () => {
     };
     distributorService = {
       findBySlug: jest.fn(),
-      assertActive: jest.fn((id: string) =>
-        Promise.resolve({ distributorId: id }),
-      ),
+      findOne: jest.fn((id: string) => Promise.resolve({ distributorId: id })),
+      assertActive: jest.fn(),
       empresaPropiaVigente: jest.fn().mockResolvedValue(null),
     };
     // Vetado sólo en VETADA: el doble real recibe (usuario, empresa).
