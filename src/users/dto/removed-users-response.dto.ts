@@ -2,45 +2,49 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { RoleType } from '../../common/constants/role-type.enum';
 
 export class RemovedByUserDto {
-  @ApiProperty({ format: 'uuid' })
+  @ApiProperty({ type: String, format: 'uuid' })
   id!: string;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ type: String, nullable: true })
   fullName!: string | null;
 }
 
 export class RemovedUserItemDto {
-  @ApiProperty({ format: 'uuid' })
+  @ApiProperty({ type: String, format: 'uuid' })
   id!: string;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ type: String, nullable: true })
   fullName!: string | null;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ type: String, nullable: true })
   email!: string | null;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ type: String, nullable: true })
   phoneNumber!: string | null;
 
   @ApiProperty({ enum: [RoleType.DELIVERY, RoleType.ADMIN] })
   role!: RoleType.DELIVERY | RoleType.ADMIN;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiPropertyOptional({ type: String, nullable: true })
   photoUrl?: string | null;
 
-  @ApiProperty({ format: 'date-time' })
+  @ApiProperty({ type: Date, format: 'date-time' })
   removedAt!: Date;
 
   @ApiProperty({ type: RemovedByUserDto, nullable: true })
   removedBy!: RemovedByUserDto | null;
 
-  @ApiProperty({ format: 'uuid', nullable: true })
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
   employeeId!: string | null;
 
-  @ApiProperty()
+  @ApiProperty({ type: Boolean })
   canRestore!: boolean;
 
-  @ApiProperty({ nullable: true, example: 'PLAN_LIMIT_REACHED' })
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'PLAN_LIMIT_REACHED',
+  })
   restoreBlockedReason!: string | null;
 }
 

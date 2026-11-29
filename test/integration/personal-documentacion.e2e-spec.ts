@@ -194,7 +194,7 @@ describe('Personal: documentación, asistencia, licencias y habilitación (e2e)'
       .set(headers)
       .send({
         email,
-        password: 'Test1234',
+        password: 'Fixture-Pass-2026x',
         full_name: `Carlos Chofer${sufijo}`,
         phone_number: telefonoDePrueba(),
         rol: 'delivery',

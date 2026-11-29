@@ -944,7 +944,7 @@ describe('Fotos de entidades en S3 (e2e)', () => {
         .set(admin1.headers)
         .send({
           email: `nuevo.${randomUUID().slice(0, 8)}@splg.local`,
-          password: 'Test1234',
+          password: 'Fixture-Pass-2026x',
           phoneNumber: telefonoDePrueba(),
         })
         .expect(200);

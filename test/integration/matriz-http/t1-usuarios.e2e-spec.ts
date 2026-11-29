@@ -808,7 +808,7 @@ describe('Matriz HTTP T1: Users, alta del panel y People (e2e)', () => {
     (extra: Record<string, unknown> = {}) =>
     () => ({
       email: `alta.${(n += 1)}.${Date.now()}@splg.local`,
-      password: 'Test1234',
+      password: 'Fixture-Pass-2026x',
       full_name: 'Alta Prueba',
       phone_number: telefonoDePrueba(),
       rol: 'customer',

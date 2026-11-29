@@ -72,6 +72,7 @@ import {
   sentenciasDeLaEncuesta,
   sentenciasDeLaEncuestaAnulable,
 } from '../../../src/migrations/sql/encuesta-del-chat';
+import { sentenciasDeLaPosicionDelTablero } from './posicion-del-tablero';
 import { sentenciasDelPedidoPorChofer } from '../../../src/migrations/sql/conversacion-del-chofer-por-pedido';
 
 /** La app NestJS tipada con su servidor HTTP real, para que `getHttpServer()`
@@ -257,11 +258,18 @@ export async function createTestApp(
     await redisContainer.stop();
     await pgContainer.stop();
   };
-  // El token de prueba es el correo del usuario: sin llamar a Firebase.
+  // El token de prueba es el correo del usuario: sin llamar a Firebase. El uid
+  // es `uid-<correo>` (el que siembra la matriz) y el correo viene verificado,
+  // así un usuario sin uid entra por el respaldo por correo.
   jest
     .spyOn(app.get(FirebaseAuthPort), 'verifyIdToken')
     .mockImplementation((token) =>
-      Promise.resolve({ email: token, uid: token, sub: token } as never),
+      Promise.resolve({
+        email: token,
+        email_verified: true,
+        uid: `uid-${token}`,
+        sub: `uid-${token}`,
+      } as never),
     );
   try {
     asegurarBaseDescartable(app.get(DataSource), pgContainer);
@@ -346,6 +354,7 @@ async function instalarTriggersDeLaBase(dataSource: DataSource) {
     // mensajes inmutables, canales y transiciones del ticket.
     ...sentenciasDeMensajeria(),
     ...sentenciasDeLaBandeja(),
+    ...sentenciasDeLaPosicionDelTablero(),
     ...sentenciasDeMensajesRetirados(),
     ...sentenciasDelPedidoPorChofer(),
     ...sentenciasDeNotasInternas(),

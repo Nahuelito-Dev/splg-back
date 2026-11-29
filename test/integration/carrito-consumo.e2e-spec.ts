@@ -1026,7 +1026,7 @@ describe('Carrito y consumo declarado (HTTP e2e)', () => {
         .post('/auth/registro')
         .send({
           email: `nuevo${seq}.${randomUUID().slice(0, 6)}@splg.local`,
-          password: 'Test1234',
+          password: 'Fixture-Pass-2026x',
           full_name: 'Cliente Nuevo',
           phone_number: telefonoDePrueba(),
           ...extra,
