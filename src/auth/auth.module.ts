@@ -12,6 +12,7 @@ import { SesionesService } from './sesion/sesiones.service';
 import { IngresosFallidosService } from './sesion/ingresos-fallidos.service';
 import { SesionesVencidasCron } from './sesion/sesiones-vencidas.cron';
 import { IdentidadDeSesionService } from './identidad/identidad-de-sesion.service';
+import { ControlDeSesionService } from './sesion/control-de-sesion.service';
 
 @Module({
   imports: [
@@ -28,7 +29,15 @@ import { IdentidadDeSesionService } from './identidad/identidad-de-sesion.servic
     SesionesService,
     IngresosFallidosService,
     SesionesVencidasCron,
+    ControlDeSesionService,
   ],
-  exports: [AuthService, IdentidadDeSesionService, IngresosFallidosService],
+  // `ControlDeSesionService` lo usan el `AuthGuard` global (AppModule) y el
+  // handshake de los sockets (GatewaysModule).
+  exports: [
+    AuthService,
+    IdentidadDeSesionService,
+    IngresosFallidosService,
+    ControlDeSesionService,
+  ],
 })
 export class AuthModule {}

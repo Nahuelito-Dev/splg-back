@@ -20,6 +20,7 @@ import { StaffPermissionsService } from '../../admin/staff-permissions.service';
 import { AuthService } from '../../auth/auth.service';
 import { AuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { IdentidadDeSesionService } from '../../auth/identidad/identidad-de-sesion.service';
+import { CONTROL_DE_SESION_INERTE } from '../../auth/testing/control-de-sesion-inerte';
 import { IngresosFallidosService } from '../../auth/sesion/ingresos-fallidos.service';
 import { RoleType } from '../../common/constants/role-type.enum';
 import { Auth } from '../../common/decorators/auth.decorator';
@@ -332,6 +333,7 @@ beforeAll(async () => {
       },
       { provide: UsersService, useValue: users },
       IdentidadDeSesionService,
+      CONTROL_DE_SESION_INERTE,
       { provide: DistributorService, useValue: distribuidoras },
       { provide: SupportSessionResolver, useValue: soporte },
       {

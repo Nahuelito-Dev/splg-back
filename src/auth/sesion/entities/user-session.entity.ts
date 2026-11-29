@@ -26,6 +26,8 @@ export enum MotivoDeCierreDeSesion {
   PASSWORD_CHANGED = 'password_changed',
   /** Dieron de baja la distribuidora del admin o del chofer. */
   COMPANY_REMOVED = 'company_removed',
+  /** La cuenta ingresó en otro navegador o dispositivo (sesión única). */
+  REPLACED = 'replaced',
 }
 
 /**
@@ -56,7 +58,7 @@ export enum MotivoDeCierreDeSesion {
 )
 @Check(
   'CHK_user_session_motivo',
-  `"close_reason" IS NULL OR "close_reason" IN ('logout', 'logout_all', 'expired', 'blocked', 'removed', 'password_changed', 'company_removed')`,
+  `"close_reason" IS NULL OR "close_reason" IN ('logout', 'logout_all', 'expired', 'blocked', 'removed', 'password_changed', 'company_removed', 'replaced')`,
 )
 @Check('CHK_user_session_vigencia', `"expires_at" > "last_seen_at"`)
 @Entity('user_session')

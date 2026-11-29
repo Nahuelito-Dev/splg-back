@@ -43,3 +43,17 @@ describe('RedisService · incrWithExpire atómico', () => {
     expect(await service.incrWithExpire('clave', 60)).toBe(7);
   });
 });
+
+describe('RedisService · setexSiNoExiste', () => {
+  it('guarda con valor, TTL y NX en un solo SET y dice si lo guardó', async () => {
+    const client = { set: jest.fn().mockResolvedValueOnce('OK') };
+    const service = Object.assign(Object.create(RedisService.prototype), {
+      client,
+    }) as RedisService;
+
+    expect(await service.setexSiNoExiste('k', 60, 'v')).toBe(true);
+    client.set.mockResolvedValueOnce(null);
+    expect(await service.setexSiNoExiste('k', 60, 'otro')).toBe(false);
+    expect(client.set).toHaveBeenNthCalledWith(1, 'k', 'v', 'EX', 60, 'NX');
+  });
+});

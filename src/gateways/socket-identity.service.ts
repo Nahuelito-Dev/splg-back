@@ -9,7 +9,16 @@ import { CODIGOS_DE_ERROR } from '../common/errors/con-codigo';
 import { User } from '../users/entities/user.entity';
 import { RoleType } from '../common/constants/role-type.enum';
 import { errorMessage } from '../common/errors/error-message';
-import { avisarRechazo, SocketDeSplg, tokenDelHandshake } from './socket-data';
+import {
+  avisarRechazo,
+  salaDeSesion,
+  sesionDelHandshake,
+  SocketDeSplg,
+  tokenDelHandshake,
+} from './socket-data';
+import { ControlDeSesionService } from '../auth/sesion/control-de-sesion.service';
+import { MENSAJES_DE_SESION } from '../auth/sesion/codigos-de-sesion';
+import { RequestSource } from '../auth/enum/request-source.enum';
 import { AccesoDeLaEmpresa } from '../platform/access/acceso-de-la-empresa.service';
 import { MENSAJE_EMPRESA_SUSPENDIDA } from '../platform/access/errores';
 
@@ -31,7 +40,21 @@ export interface IdentidadDeSocket {
    * la identidad se vuelve a resolver contra la base al menos una vez por hora.
    */
   expiraEn: number | null;
+  /**
+   * La sesión (`user_session`) del handshake, ya validada, o `null` si el
+   * cliente no la mandó (y su aplicación no la exige). El socket queda en su
+   * sala (`salaDeSesion`) para cortarlo si otro ingreso la reemplaza.
+   */
+  sessionId: string | null;
 }
+
+/** La aplicación de cada rol, para la sesión única (el socket no manda `X-Client-Source`). */
+const APLICACION_DEL_ROL: Partial<Record<RoleType, RequestSource>> = {
+  [RoleType.ADMIN]: RequestSource.ADMIN_PANEL,
+  [RoleType.SUPER_ADMIN]: RequestSource.ADMIN_PANEL,
+  [RoleType.CUSTOMER]: RequestSource.CUSTOMER_APP,
+  [RoleType.DELIVERY]: RequestSource.DELIVERY_APP,
+};
 
 /**
  * Resuelve la identidad REAL de una conexión de socket a partir de su token, y
@@ -53,6 +76,7 @@ export class SocketIdentityService {
     private readonly authService: AuthService,
     private readonly identidad: IdentidadDeSesionService,
     private readonly acceso: AccesoDeLaEmpresa,
+    private readonly sesiones: ControlDeSesionService,
   ) {}
 
   /**
@@ -119,6 +143,30 @@ export class SocketIdentityService {
     }
 
     const role = user.role?.type as RoleType;
+
+    // Sesión única, la misma regla que el `AuthGuard`: la sesión del handshake
+    // tiene que estar abierta y ser de esta cuenta y de la aplicación de su rol
+    // (en el panel, obligatoria con `SESION_UNICA_PANEL`). Un usuario sin rol
+    // lo rechaza después el gateway.
+    const aplicacion = APLICACION_DEL_ROL[role];
+    const sesion = sesionDelHandshake(client);
+    if (aplicacion) {
+      const rechazo = await this.sesiones.evaluar(
+        sesion,
+        user.userId,
+        aplicacion,
+      );
+      if (rechazo) {
+        this.logger.warn(
+          `Socket con la sesión rechazada (${rechazo}): ${email}`,
+        );
+        avisarRechazo(client, rechazo, MENSAJES_DE_SESION[rechazo]);
+        return null;
+      }
+    }
+    const sessionId =
+      aplicacion && typeof sesion === 'string' ? sesion.toLowerCase() : null;
+
     const identidad: IdentidadDeSocket = {
       userId: user.userId,
       email: user.email ?? email,
@@ -126,6 +174,7 @@ export class SocketIdentityService {
       role,
       distributorId: this.resolverDistribuidora(user, role),
       expiraEn: exp ? exp * 1000 : null,
+      sessionId,
     };
 
     // El personal de una empresa suspendida no entra (misma regla que el 403
@@ -145,6 +194,7 @@ export class SocketIdentityService {
       return null;
     }
 
+    if (sessionId) await client.join(salaDeSesion(sessionId));
     client.data.identidad = identidad;
     return identidad;
   }

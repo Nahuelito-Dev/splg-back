@@ -4,6 +4,13 @@ import { FirebaseAuthPort } from '../../firebase/ports/firebase-auth.port';
 import { UsersService } from '../../users/users.service';
 import { RequestSource } from '../enum/request-source.enum';
 import { BaseDeSesionesFalsa } from '../testing/base-de-sesiones-falsa';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { ControlDeSesionService } from './control-de-sesion.service';
+import {
+  MotivoDeCierreDeSesion,
+  UserSession,
+} from './entities/user-session.entity';
+import { EVENTO_SESIONES_REEMPLAZADAS } from './sesion-reemplazada.event';
 import {
   CuentaDeLaSesion,
   LATIDO_DE_SESION_MS,
@@ -17,6 +24,12 @@ describe('SesionesService', () => {
   let users: { marcarEmailVerificado: jest.Mock; findById: jest.Mock };
   let auditoria: { registrarIngreso: jest.Mock; registrarSalida: jest.Mock };
   let firebase: { revokeRefreshTokens: jest.Mock };
+  let control: {
+    exigida: jest.Mock;
+    marcarCerradas: jest.Mock;
+    marcarPendientes: jest.Mock;
+  };
+  let events: { emit: jest.Mock };
   let service: SesionesService;
 
   const T0 = new Date('2026-11-26T12:00:00Z');
@@ -47,13 +60,45 @@ describe('SesionesService', () => {
     };
     auditoria = { registrarIngreso: jest.fn(), registrarSalida: jest.fn() };
     firebase = { revokeRefreshTokens: jest.fn().mockResolvedValue(undefined) };
+    control = {
+      exigida: jest.fn().mockReturnValue(false),
+      marcarCerradas: jest.fn().mockResolvedValue(undefined),
+      marcarPendientes: jest.fn().mockResolvedValue(undefined),
+    };
+    events = { emit: jest.fn() };
     service = new SesionesService(
       base.dataSource,
       users as unknown as UsersService,
       auditoria as unknown as SesionAuditService,
       firebase as unknown as FirebaseAuthPort,
+      control as unknown as ControlDeSesionService,
+      events as unknown as EventEmitter2,
     );
   });
+
+  /**
+   * Una sesión abierta cargada directo en la base: el estado que dejaron los
+   * ingresos de antes de la sesión única (varias abiertas por cuenta).
+   */
+  const sembrar = (datos: Partial<UserSession>): UserSession => {
+    const fila = {
+      sessionId: `sembrada-${base.sesiones.length + 1}`,
+      userId: 'u-ana',
+      clientSource: RequestSource.ADMIN_PANEL,
+      deviceId: 'dispositivo-sembrado',
+      createdAt: T0,
+      lastSeenAt: T0,
+      expiresAt: despues(VIGENCIA_DE_SESION_MS),
+      authTime: new Date(INICIO * 1000),
+      closedAt: null,
+      closeReason: null,
+      ip: null,
+      userAgent: null,
+      ...datos,
+    } as UserSession;
+    base.sesiones.push(fila);
+    return fila;
+  };
 
   describe('abrir', () => {
     it('la primera vez crea la sesión del dispositivo y asienta el Ingreso', async () => {
@@ -164,22 +209,412 @@ describe('SesionesService', () => {
       expect(vieja.sesion.authTime).toEqual(new Date(INICIO * 1000));
     });
 
-    it('otro dispositivo, otra aplicación u otro usuario: sesiones distintas', async () => {
+    it('otro usuario con el mismo dispositivo: sesiones distintas, no se reemplazan', async () => {
       await service.abrir(ana, panel('dispositivo-1'), T0);
-      await service.abrir(ana, panel('dispositivo-2'), T0);
-      await service.abrir(
-        ana,
-        { ...panel('dispositivo-1'), clientSource: RequestSource.CUSTOMER_APP },
-        T0,
-      );
-      await service.abrir(
+      const beto = await service.abrir(
         { ...ana, userId: 'u-beto', email: 'beto@splg.com' },
         panel('dispositivo-1'),
         T0,
       );
 
-      expect(base.abiertas()).toHaveLength(4);
-      expect(auditoria.registrarIngreso).toHaveBeenCalledTimes(4);
+      expect(base.abiertas()).toHaveLength(2);
+      expect(beto.reemplazadas).toEqual([]);
+      expect(auditoria.registrarIngreso).toHaveBeenCalledTimes(2);
+      expect(auditoria.registrarSalida).not.toHaveBeenCalled();
+    });
+
+    describe('sesión única', () => {
+      it('otro dispositivo de la misma cuenta cierra la anterior con replaced, en la misma transacción', async () => {
+        const vieja = await service.abrir(ana, panel('dispositivo-1'), T0);
+        const nueva = await service.abrir(
+          ana,
+          panel('dispositivo-2'),
+          despues(MINUTO),
+        );
+
+        expect(base.abiertas().map((s) => s.sessionId)).toEqual([
+          nueva.sesion.sessionId,
+        ]);
+        expect(vieja.sesion).toMatchObject({
+          closedAt: despues(MINUTO),
+          closeReason: 'replaced',
+        });
+        expect(nueva.reemplazadas).toEqual([
+          {
+            sessionId: vieja.sesion.sessionId,
+            userId: 'u-ana',
+            clientSource: 'panel-app',
+          },
+        ]);
+        expect(base.locksPedidos).toEqual([
+          JSON.stringify(['u-ana']),
+          JSON.stringify(['u-ana']),
+        ]);
+      });
+
+      it('la reemplazada queda marcada en la caché, avisa a los sockets y asienta la Salida con motivo', async () => {
+        const vieja = await service.abrir(ana, panel('dispositivo-1'), T0);
+        await service.abrir(ana, panel('dispositivo-2'), despues(MINUTO));
+
+        expect(control.marcarCerradas).toHaveBeenCalledWith(
+          [
+            {
+              sessionId: vieja.sesion.sessionId,
+              userId: 'u-ana',
+              clientSource: 'panel-app',
+            },
+          ],
+          MotivoDeCierreDeSesion.REPLACED,
+        );
+        expect(events.emit).toHaveBeenCalledWith(EVENTO_SESIONES_REEMPLAZADAS, {
+          userId: 'u-ana',
+          sessionIds: [vieja.sesion.sessionId],
+        });
+        expect(auditoria.registrarSalida).toHaveBeenCalledTimes(1);
+        expect(auditoria.registrarSalida).toHaveBeenCalledWith({
+          userId: 'u-ana',
+          email: 'ana@splg.com',
+          canal: 'panel',
+          origen: 'panel-app',
+          ip: '10.0.0.1',
+          todosLosDispositivos: false,
+          motivo: 'replaced',
+        });
+      });
+
+      it('cierra todas las otras abiertas de la cuenta, de cualquier aplicación, y no las de otra cuenta', async () => {
+        const a = sembrar({ deviceId: 'viejo-1' });
+        const b = sembrar({
+          deviceId: 'viejo-2',
+          clientSource: RequestSource.CUSTOMER_APP,
+        });
+        const ajena = sembrar({ userId: 'u-beto', deviceId: 'viejo-1' });
+
+        const r = await service.abrir(ana, panel('dispositivo-1'), T0);
+
+        expect(r.reemplazadas.map((x) => x.sessionId)).toEqual([
+          a.sessionId,
+          b.sessionId,
+        ]);
+        expect(a.closeReason).toBe('replaced');
+        expect(b.closeReason).toBe('replaced');
+        expect(ajena.closedAt).toBeNull();
+        expect(auditoria.registrarSalida).toHaveBeenCalledWith(
+          expect.objectContaining({ canal: 'app', origen: 'customer-app' }),
+        );
+        expect(base.abiertas()).toHaveLength(2);
+      });
+
+      it('el mismo dispositivo reusa su sesión: no se reemplaza a sí mismo ni avisa nada', async () => {
+        const a = await service.abrir(ana, panel('dispositivo-1'), T0);
+        const b = await service.abrir(
+          ana,
+          panel('dispositivo-1'),
+          despues(MINUTO),
+        );
+
+        expect(b.sesion.sessionId).toBe(a.sesion.sessionId);
+        expect(b.reemplazadas).toEqual([]);
+        expect(control.marcarCerradas).not.toHaveBeenCalled();
+        expect(events.emit).not.toHaveBeenCalled();
+        expect(auditoria.registrarSalida).not.toHaveBeenCalled();
+      });
+
+      it('dos ingresos simultáneos de dispositivos distintos dejan exactamente una abierta', async () => {
+        const [uno, dos] = await Promise.all([
+          service.abrir(ana, panel('dispositivo-1'), T0),
+          service.abrir(ana, panel('dispositivo-2'), T0),
+        ]);
+
+        const abiertas = base.abiertas();
+        expect(abiertas).toHaveLength(1);
+        // El que tomó el lock segundo cerró al primero.
+        const reemplazos = [uno, dos].map((r) => r.reemplazadas.length).sort();
+        expect(reemplazos).toEqual([0, 1]);
+      });
+
+      it('diez ingresos a la vez de dispositivos distintos: una sola abierta', async () => {
+        await Promise.all(
+          Array.from({ length: 10 }, (_, i) =>
+            service.abrir(ana, panel(`dispositivo-${i}`), T0),
+          ),
+        );
+
+        expect(base.abiertas()).toHaveLength(1);
+        expect(
+          base.sesiones.filter(
+            (s) => s.closeReason === MotivoDeCierreDeSesion.REPLACED,
+          ),
+        ).toHaveLength(9);
+      });
+
+      it('marca pendientes en la caché las que va a cerrar ANTES de escribir', async () => {
+        const vieja = await service.abrir(ana, panel('dispositivo-1'), T0);
+        control.marcarPendientes.mockImplementation(() => {
+          // En este momento la base todavía la tiene abierta.
+          expect(vieja.sesion.closedAt).toBeNull();
+          return Promise.resolve();
+        });
+
+        await service.abrir(ana, panel('dispositivo-2'), despues(MINUTO));
+
+        expect(control.marcarPendientes).toHaveBeenCalledWith([
+          {
+            sessionId: vieja.sesion.sessionId,
+            userId: 'u-ana',
+            clientSource: 'panel-app',
+          },
+        ]);
+      });
+
+      it('si la caché no se puede asegurar: 503 y no se aplica (la vieja sigue abierta, la nueva no se crea, nada se avisa)', async () => {
+        const vieja = await service.abrir(ana, panel('dispositivo-1'), T0);
+        control.marcarPendientes.mockRejectedValue(
+          Object.assign(new Error('503'), { status: 503 }),
+        );
+
+        await expect(
+          service.abrir(ana, panel('dispositivo-2'), despues(MINUTO)),
+        ).rejects.toMatchObject({ status: 503 });
+
+        expect(base.abiertas().map((s) => s.sessionId)).toEqual([
+          vieja.sesion.sessionId,
+        ]);
+        expect(events.emit).not.toHaveBeenCalled();
+        expect(auditoria.registrarSalida).not.toHaveBeenCalled();
+      });
+
+      it('la salida también marca pendiente antes de cerrar y, sin caché, no cierra', async () => {
+        await service.abrir(ana, panel('dispositivo-1'), T0);
+        control.marcarPendientes.mockRejectedValue(new Error('redis caído'));
+
+        await expect(
+          service.cerrar(ana, panel('dispositivo-1'), {}, despues(MINUTO)),
+        ).rejects.toThrow('redis caído');
+        expect(base.abiertas()).toHaveLength(1);
+      });
+
+      it('la salida toma el mismo lock por usuario que el ingreso', async () => {
+        await service.cerrar(ana, panel('dispositivo-1'));
+        expect(base.locksPedidos).toEqual([JSON.stringify(['u-ana'])]);
+      });
+
+      describe('con la sesión única exigida', () => {
+        beforeEach(() => control.exigida.mockReturnValue(true));
+
+        it('el reemplazado tampoco vuelve inventando otro deviceId: la barrera es de la cuenta y la aplicación', async () => {
+          await service.abrir(ana, panel('dispositivo-1'), T0);
+          const ultimo = await service.abrir(
+            { ...ana, authTime: INICIO + 60 },
+            panel('dispositivo-2'),
+            despues(MINUTO),
+          );
+
+          for (const otro of ['dispositivo-nuevo', undefined]) {
+            await expect(
+              service.abrir(ana, panel(otro), despues(2 * MINUTO)),
+            ).rejects.toMatchObject({
+              status: 401,
+              response: { code: 'SESSION_REPLACED' },
+            });
+          }
+          expect(base.abiertas().map((s) => s.sessionId)).toEqual([
+            ultimo.sesion.sessionId,
+          ]);
+        });
+
+        it('el mismo auth_time que la reemplazada más nueva no alcanza: tiene que ser estrictamente posterior', async () => {
+          await service.abrir(ana, panel('dispositivo-1'), T0);
+          await service.abrir(ana, panel('dispositivo-2'), despues(MINUTO));
+
+          await expect(
+            service.abrir(ana, panel('dispositivo-3'), despues(2 * MINUTO)),
+          ).rejects.toMatchObject({ response: { code: 'SESSION_REPLACED' } });
+          const r = await service.abrir(
+            { ...ana, authTime: INICIO + 1 },
+            panel('dispositivo-3'),
+            despues(2 * MINUTO),
+          );
+          expect(r.creada).toBe(true);
+        });
+
+        it('un token sin auth_time no abre después de un reemplazo', async () => {
+          await service.abrir(ana, panel('dispositivo-1'), T0);
+          await service.abrir(
+            { ...ana, authTime: INICIO + 60 },
+            panel('dispositivo-2'),
+            despues(MINUTO),
+          );
+          await expect(
+            service.abrir(
+              { ...ana, authTime: undefined },
+              panel('dispositivo-3'),
+              despues(2 * MINUTO),
+            ),
+          ).rejects.toMatchObject({ response: { code: 'SESSION_REPLACED' } });
+        });
+
+        it('el reemplazo de otra aplicación no frena a esta', async () => {
+          sembrar({
+            clientSource: RequestSource.CUSTOMER_APP,
+            closedAt: T0,
+            closeReason: MotivoDeCierreDeSesion.REPLACED,
+            authTime: new Date((INICIO + 999) * 1000),
+          });
+          const r = await service.abrir(ana, panel('dispositivo-1'), T0);
+          expect(r.creada).toBe(true);
+        });
+
+        it('«salir de todos» gana: un token de antes del corte no abre ninguna sesión (401 SESSION_CLOSED)', async () => {
+          await service.abrir(ana, panel('dispositivo-1'), T0);
+          await service.cerrar(
+            ana,
+            panel('dispositivo-1'),
+            { revokeAll: true },
+            despues(MINUTO),
+          );
+
+          for (const dispositivo of ['dispositivo-1', 'dispositivo-2']) {
+            await expect(
+              service.abrir(ana, panel(dispositivo), despues(2 * MINUTO)),
+            ).rejects.toMatchObject({
+              status: 401,
+              response: { code: 'SESSION_CLOSED' },
+            });
+          }
+          const nuevo = Math.floor(despues(MINUTO).getTime() / 1000) + 1;
+          const r = await service.abrir(
+            { ...ana, authTime: nuevo },
+            panel('dispositivo-2'),
+            despues(2 * MINUTO),
+          );
+          expect(r.creada).toBe(true);
+        });
+
+        it('«salir de todos» sin sesiones abiertas igual deja su corte', async () => {
+          const r = await service.cerrar(
+            ana,
+            panel('dispositivo-1'),
+            { revokeAll: true },
+            T0,
+          );
+
+          expect(r.closedSessions).toBe(0);
+          expect(base.sesiones).toEqual([
+            expect.objectContaining({
+              userId: 'u-ana',
+              closedAt: T0,
+              closeReason: 'logout_all',
+            }),
+          ]);
+          await expect(
+            service.abrir(ana, panel('dispositivo-1'), despues(MINUTO)),
+          ).rejects.toMatchObject({ response: { code: 'SESSION_CLOSED' } });
+        });
+
+        it('un ingreso y un «salir de todos» a la vez: con el token de antes no queda ninguna abierta, en ningún orden', async () => {
+          for (const primero of ['abrir', 'cerrar'] as const) {
+            base = new BaseDeSesionesFalsa();
+            service = new SesionesService(
+              base.dataSource,
+              users as unknown as UsersService,
+              auditoria as unknown as SesionAuditService,
+              firebase as unknown as FirebaseAuthPort,
+              control as unknown as ControlDeSesionService,
+              events as unknown as EventEmitter2,
+            );
+            const abrir = () =>
+              service.abrir(ana, panel('dispositivo-2'), T0).then(
+                () => 'abrió',
+                () => 'rechazado',
+              );
+            const cerrar = () =>
+              service
+                .cerrar(ana, panel('dispositivo-1'), { revokeAll: true }, T0)
+                .then(() => 'cerró');
+            const resultados = await Promise.all(
+              primero === 'abrir' ? [abrir(), cerrar()] : [cerrar(), abrir()],
+            );
+
+            expect([primero, base.abiertas().length]).toEqual([primero, 0]);
+            expect(resultados).toContain('cerró');
+          }
+        });
+
+        it('el dispositivo reemplazado no vuelve con el mismo inicio de sesión: 401 SESSION_REPLACED y no echa al último', async () => {
+          await service.abrir(ana, panel('dispositivo-1'), T0);
+          const ultimo = await service.abrir(
+            { ...ana, authTime: INICIO + 60 },
+            panel('dispositivo-2'),
+            despues(MINUTO),
+          );
+
+          await expect(
+            service.abrir(ana, panel('dispositivo-1'), despues(2 * MINUTO)),
+          ).rejects.toMatchObject({
+            status: 401,
+            response: { code: 'SESSION_REPLACED' },
+          });
+          expect(base.abiertas().map((s) => s.sessionId)).toEqual([
+            ultimo.sesion.sessionId,
+          ]);
+          expect(control.exigida).toHaveBeenCalledWith('panel-app');
+        });
+
+        it('con un inicio de sesión posterior sí vuelve, y el reemplazado es el otro', async () => {
+          await service.abrir(ana, panel('dispositivo-1'), T0);
+          const otro = await service.abrir(
+            { ...ana, authTime: INICIO + 60 },
+            panel('dispositivo-2'),
+            despues(MINUTO),
+          );
+
+          const vuelta = await service.abrir(
+            { ...ana, authTime: INICIO + 120 },
+            panel('dispositivo-1'),
+            despues(2 * MINUTO),
+          );
+
+          expect(vuelta.creada).toBe(true);
+          expect(vuelta.reemplazadas.map((r) => r.sessionId)).toEqual([
+            otro.sesion.sessionId,
+          ]);
+        });
+
+        it('si la última del dispositivo se cerró por salida (no reemplazo), vuelve con el mismo inicio', async () => {
+          await service.abrir(ana, panel('dispositivo-1'), T0);
+          await service.cerrar(
+            ana,
+            panel('dispositivo-1'),
+            {},
+            despues(MINUTO),
+          );
+
+          const vuelta = await service.abrir(
+            ana,
+            panel('dispositivo-1'),
+            despues(2 * MINUTO),
+          );
+          expect(vuelta.creada).toBe(true);
+        });
+      });
+
+      it('sin la exigencia, el reemplazado vuelve con el mismo token (clientes que no conocen SESSION_REPLACED)', async () => {
+        await service.abrir(ana, panel('dispositivo-1'), T0);
+        await service.abrir(
+          { ...ana, authTime: INICIO + 60 },
+          panel('dispositivo-2'),
+          despues(MINUTO),
+        );
+
+        const vuelta = await service.abrir(
+          ana,
+          panel('dispositivo-1'),
+          despues(2 * MINUTO),
+        );
+        expect(vuelta.creada).toBe(true);
+        expect(base.abiertas()).toHaveLength(1);
+      });
     });
 
     it('sin deviceId: una sola sesión por usuario y aplicación', async () => {
@@ -306,9 +741,9 @@ describe('SesionesService', () => {
   });
 
   describe('cerrar', () => {
-    it('cierra la sesión del dispositivo y asienta la Salida', async () => {
+    it('cierra la sesión del dispositivo, la marca en la caché y asienta la Salida', async () => {
       const { sesion } = await service.abrir(ana, panel('dispositivo-1'), T0);
-      await service.abrir(ana, panel('dispositivo-2'), T0);
+      sembrar({ deviceId: 'dispositivo-2' });
 
       const r = await service.cerrar(
         ana,
@@ -328,6 +763,16 @@ describe('SesionesService', () => {
       });
       // La del otro dispositivo sigue abierta.
       expect(base.abiertas().map((s) => s.deviceId)).toEqual(['dispositivo-2']);
+      expect(control.marcarCerradas).toHaveBeenLastCalledWith(
+        [
+          {
+            sessionId: sesion.sessionId,
+            userId: 'u-ana',
+            clientSource: 'panel-app',
+          },
+        ],
+        MotivoDeCierreDeSesion.LOGOUT,
+      );
       expect(auditoria.registrarSalida).toHaveBeenCalledWith({
         userId: 'u-ana',
         email: 'ana@splg.com',
@@ -369,11 +814,10 @@ describe('SesionesService', () => {
 
     it('revokeAll: cierra todas las sesiones de la cuenta (no las de otros) y revoca los tokens', async () => {
       await service.abrir(ana, panel('dispositivo-1'), T0);
-      await service.abrir(
-        ana,
-        { ...panel('celular'), clientSource: RequestSource.CUSTOMER_APP },
-        T0,
-      );
+      sembrar({
+        deviceId: 'celular',
+        clientSource: RequestSource.CUSTOMER_APP,
+      });
       await service.abrir(
         { ...ana, userId: 'u-beto', email: 'beto@splg.com' },
         panel('dispositivo-1'),
@@ -395,6 +839,12 @@ describe('SesionesService', () => {
           .filter((s) => s.userId === 'u-ana')
           .map((s) => s.closeReason),
       ).toEqual(['logout_all', 'logout_all']);
+      expect(control.marcarCerradas).toHaveBeenLastCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({ clientSource: 'customer-app' }),
+        ]),
+        MotivoDeCierreDeSesion.LOGOUT_ALL,
+      );
       expect(firebase.revokeRefreshTokens).toHaveBeenCalledWith('uid-ana');
       expect(auditoria.registrarSalida).toHaveBeenCalledWith(
         expect.objectContaining({ todosLosDispositivos: true }),

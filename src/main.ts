@@ -99,6 +99,8 @@ async function bootstrap() {
       // Modo soporte: el super admin manda su sesión de soporte en cada
       // consulta a una empresa.
       'X-Support-Session',
+      // Sesión única: el panel manda su `sessionId` en cada pedido.
+      'X-Session-Id',
       // Observabilidad: si el front propaga un request-id propio (ej. para
       // correlacionar con Sentry/logs propios), el preflight debe permitirlo.
       'X-Request-Id',

@@ -10,6 +10,7 @@ import { StaffPermissionsService } from '../admin/staff-permissions.service';
 import { AuthService } from '../auth/auth.service';
 import { AuthGuard } from '../auth/guards/jwt-auth.guard';
 import { IdentidadDeSesionService } from '../auth/identidad/identidad-de-sesion.service';
+import { CONTROL_DE_SESION_INERTE } from '../auth/testing/control-de-sesion-inerte';
 import { identidadPorCorreo } from '../auth/testing/identidad-por-correo';
 import { RoleType } from '../common/constants/role-type.enum';
 import { soporteTerminado } from '../common/errors/soporte';
@@ -128,6 +129,7 @@ beforeAll(async () => {
           }),
         },
       },
+      CONTROL_DE_SESION_INERTE,
       {
         provide: IdentidadDeSesionService,
         useValue: identidadPorCorreo((email) => {

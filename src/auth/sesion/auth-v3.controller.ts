@@ -12,6 +12,7 @@ import {
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiHeader,
   ApiOkResponse,
   ApiOperation,
   ApiServiceUnavailableResponse,
@@ -45,6 +46,7 @@ import {
 } from './dto/sesion-response.dto';
 import { IngresosFallidosService } from './ingresos-fallidos.service';
 import { OrigenDeLaSesion, SesionesService } from './sesiones.service';
+import { SinControlDeSesion } from './sin-control-de-sesion.decorator';
 
 /** Los 401 del `AuthGuard`, con el `code` que el cliente mapea a un mensaje. */
 const RECHAZOS_DEL_GUARD =
@@ -53,6 +55,21 @@ const RECHAZOS_DEL_GUARD =
   '(`USER_NOT_FOUND`), la cuenta no tiene rol (`USER_WITHOUT_ROLE`), el rol no es de esta aplicación ' +
   '(`INVALID_CLIENT_SOURCE_ROLE`: por ejemplo un cliente en el panel), la cuenta está bloqueada ' +
   '(`ACCOUNT_BLOCKED`) o el personal no tiene distribuidora (`ADMIN_WITHOUT_DISTRIBUTOR`, `DRIVER_WITHOUT_DISTRIBUTOR`)';
+
+/** Los 401 de la sesión única, en toda ruta autenticada que mira `X-Session-Id`. */
+const RECHAZOS_DE_LA_SESION =
+  'Sesión única: falta `X-Session-Id` y la aplicación lo exige (`SESSION_REQUIRED`), la sesión la reemplazó un ' +
+  'ingreso en otro navegador o dispositivo (`SESSION_REPLACED`), se cerró por otro motivo (`SESSION_CLOSED`) o no ' +
+  'existe, no es de esta cuenta o no es de esta aplicación (`SESSION_INVALID`)';
+
+/** El encabezado de la sesión única, tal como lo documenta cada ruta que lo mira. */
+const ENCABEZADO_X_SESSION_ID = {
+  name: 'X-Session-Id',
+  required: false,
+  description:
+    'El `sessionId` de `POST /v3/auth/session`. Si viene, se valida; el panel lo tiene que mandar siempre cuando ' +
+    '`SESION_UNICA_PANEL` está prendida, y las apps cuando lo está `SESION_UNICA_APPS`.',
+};
 
 const CUPO = { default: { limit: 20, ttl: 60_000 } };
 
@@ -85,8 +102,11 @@ export class AuthV3Controller {
       '`GET /users/email/:email` para la cuenta propia. El usuario sale del token (por su `firebase_uid`), nunca ' +
       'de un parámetro: no hay forma de pedir el de otro.',
   })
+  @ApiHeader(ENCABEZADO_X_SESSION_ID)
   @ApiOkResponse({ type: UserResponseDto })
-  @ApiUnauthorizedResponse({ description: RECHAZOS_DEL_GUARD })
+  @ApiUnauthorizedResponse({
+    description: `${RECHAZOS_DEL_GUARD}. ${RECHAZOS_DE_LA_SESION}`,
+  })
   @ApiTooManyRequestsResponse({ description: 'Demasiados pedidos' })
   me(@CurrentUser() user: AuthenticatedUser): Promise<UserResponseDto> {
     return this.usuario(user.user_id);
@@ -108,14 +128,29 @@ export class AuthV3Controller {
       'aplicación, usuario inexistente…) queda asentado como «Ingreso fallido» en la auditoría (con tope: uno cada 10 ' +
       'minutos por cuenta y motivo). Si el token es de Google, la app es la de clientes y la cuenta todavía ' +
       'no existe, responde 200 con `status: ONBOARDING_REQUIRED` (sin usuario ni sesión, con los datos del token en ' +
-      '`profile`): la app completa el alta con `POST /v3/auth/registro/google` y vuelve a llamar acá. Cupo: 20 por minuto.',
+      '`profile`): la app completa el alta con `POST /v3/auth/registro/google` y vuelve a llamar acá. ' +
+      'Sesión única: abrir la sesión de un dispositivo cierra las otras sesiones abiertas de la cuenta (motivo ' +
+      '`replaced`, una `Salida` por cada una en la auditoría, y sus sockets reciben `session:replaced`); el mismo ' +
+      'dispositivo reusa la suya. Devuelve el `sessionId` que el cliente manda después en `X-Session-Id`. No mira ' +
+      '`X-Session-Id`. Cupo: 20 por minuto.',
   })
   @ApiOkResponse({ type: SesionAbiertaDto })
   @ApiBadRequestResponse({
     description: '`deviceId` inválido o un campo que no existe',
   })
-  @ApiUnauthorizedResponse({ description: RECHAZOS_DEL_GUARD })
+  @ApiUnauthorizedResponse({
+    description:
+      `${RECHAZOS_DEL_GUARD}. Con la sesión única exigida para la aplicación, abrir una sesión nueva (en ` +
+      'cualquier dispositivo) pide un inicio de sesión de Firebase (`auth_time`) estrictamente posterior a la ' +
+      'sesión reemplazada más nueva de la cuenta en esa aplicación (si no, `SESSION_REPLACED`) y al último «salir ' +
+      'de todos» (si no, `SESSION_CLOSED`)',
+  })
   @ApiTooManyRequestsResponse({ description: 'Demasiados pedidos' })
+  @ApiServiceUnavailableResponse({
+    description:
+      '`SESSION_CACHE_UNAVAILABLE`: había otras sesiones que cerrar y la caché de sesiones no respondió; no se ' +
+      'cerró ni se abrió nada. Se puede reintentar',
+  })
   async session(
     @Body() dto: AbrirSesionDto,
     @Req() req: Request,
@@ -145,6 +180,7 @@ export class AuthV3Controller {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
+  @SinControlDeSesion()
   @Throttle(CUPO)
   @ApiOperation({
     summary: 'Cerrar la sesión',
@@ -153,7 +189,9 @@ export class AuthV3Controller {
       'auditoría y, si `notificationToken` es el token de push que la cuenta tiene guardado, lo desvincula. Con ' +
       '`revokeAll` cierra todas las sesiones de la cuenta y revoca sus refresh tokens (los otros dispositivos ' +
       'tienen que volver a ingresar cuando venza su token, como mucho en una hora). Es idempotente: repetirla ' +
-      'responde 200 con `closedSessions: 0`. Cupo: 20 por minuto.',
+      'responde 200 con `closedSessions: 0`. No mira `X-Session-Id`: se puede salir con una sesión ya ' +
+      'reemplazada o cerrada. Con la sesión única exigida, después de `revokeAll` sólo abre sesión un inicio de ' +
+      'sesión de Firebase posterior al corte. Cupo: 20 por minuto.',
   })
   @ApiOkResponse({ type: SesionCerradaDto })
   @ApiBadRequestResponse({
@@ -164,7 +202,8 @@ export class AuthV3Controller {
   @ApiTooManyRequestsResponse({ description: 'Demasiados pedidos' })
   @ApiServiceUnavailableResponse({
     description:
-      'Con `revokeAll`: las sesiones se cerraron pero el proveedor de acceso no respondió para revocar los tokens. Se puede reintentar',
+      'Con `revokeAll`: las sesiones se cerraron pero el proveedor de acceso no respondió para revocar los tokens. ' +
+      '`SESSION_CACHE_UNAVAILABLE`: la caché de sesiones no respondió y no se cerró nada. Las dos se pueden reintentar',
   })
   logout(
     @Body() dto: CerrarSesionDto,

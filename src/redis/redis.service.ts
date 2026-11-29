@@ -180,6 +180,20 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
     return res === 'OK';
   }
 
+  /**
+   * SET NX con valor y TTL en segundos: guarda `value` sólo si `key` no
+   * existía. Devuelve true si lo guardó. Sirve para que una lectura vieja no
+   * pise una marca más nueva (p. ej. una sesión ya cerrada).
+   */
+  async setexSiNoExiste(
+    key: string,
+    ttlSec: number,
+    value: string,
+  ): Promise<boolean> {
+    const res = await this.client.set(key, value, 'EX', ttlSec, 'NX');
+    return res === 'OK';
+  }
+
   /** Incrementa un contador sin vencimiento y devuelve el valor nuevo. */
   async incr(key: string): Promise<number> {
     return this.client.incr(key);

@@ -34,10 +34,13 @@ import { UsersService } from '../../users/users.service';
 import { AuthService } from '../auth.service';
 import { AuthGuard } from '../guards/jwt-auth.guard';
 import { IdentidadDeSesionService } from '../identidad/identidad-de-sesion.service';
+import { CONTROL_DE_SESION_INERTE } from '../testing/control-de-sesion-inerte';
 import { BaseDeSesionesFalsa } from '../testing/base-de-sesiones-falsa';
 import { AuthV3Controller } from './auth-v3.controller';
 import { IngresosFallidosService } from './ingresos-fallidos.service';
 import { SesionesService } from './sesiones.service';
+import { ControlDeSesionService } from './control-de-sesion.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 
 /**
  * Matriz HTTP de `GET /v3/auth/me`, `POST /v3/auth/session` y
@@ -199,6 +202,12 @@ beforeAll(async () => {
             users as unknown as UsersService,
             auditoria as unknown as SesionAuditService,
             firebase as unknown as FirebaseAuthPort,
+            {
+              exigida: () => false,
+              marcarCerradas: () => Promise.resolve(),
+              marcarPendientes: () => Promise.resolve(),
+            } as unknown as ControlDeSesionService,
+            new EventEmitter2(),
           ),
       },
       {
@@ -214,6 +223,7 @@ beforeAll(async () => {
       { provide: UsersService, useValue: users },
       { provide: IngresosFallidosService, useValue: ingresos },
       IdentidadDeSesionService,
+      CONTROL_DE_SESION_INERTE,
       { provide: UserPhotoService, useValue: { firmar: jest.fn() } },
       { provide: DistributorService, useValue: distribuidoras },
       { provide: SupportSessionResolver, useValue: soporte },
@@ -663,16 +673,24 @@ describe('POST /api/v3/auth/session', () => {
     expect(auditoria.registrarIngreso).toHaveBeenCalledTimes(2);
   });
 
-  it('200: otro dispositivo es otra sesión', async () => {
-    await pedir('post', 'session', {
+  it('200: otro dispositivo es otra sesión y reemplaza a la anterior (sesión única)', async () => {
+    const primera = await pedir('post', 'session', {
       como: 'admin',
       body: { deviceId: 'navegador-0001' },
     });
-    await pedir('post', 'session', {
+    const segunda = await pedir('post', 'session', {
       como: 'admin',
       body: { deviceId: 'navegador-0002' },
     });
-    expect(base.abiertas()).toHaveLength(2);
+    expect(cuerpo(segunda).session?.sessionId).not.toBe(
+      cuerpo(primera).session?.sessionId,
+    );
+    expect(base.abiertas().map((s) => s.deviceId)).toEqual(['navegador-0002']);
+    expect(
+      base.sesiones.find(
+        (s) => s.sessionId === cuerpo(primera).session?.sessionId,
+      )?.closeReason,
+    ).toBe('replaced');
   });
 
   it('200: sin cuerpo ni deviceId, una sesión por usuario y aplicación', async () => {
@@ -767,12 +785,20 @@ describe('POST /api/v3/auth/session', () => {
 describe('POST /api/v3/auth/logout', () => {
   const body = { deviceId: 'navegador-0001' };
 
+  /** Otra sesión abierta de la misma cuenta, como las de antes de la sesión única. */
+  const sembrarOtra = (userId: string, deviceId: string) => {
+    const [modelo] = base.abiertas();
+    base.sesiones.push({
+      ...modelo,
+      userId,
+      deviceId,
+      sessionId: `otra-${deviceId}`,
+    });
+  };
+
   it('200: cierra la sesión del dispositivo y asienta la Salida', async () => {
     await pedir('post', 'session', { como: 'admin', body });
-    await pedir('post', 'session', {
-      como: 'admin',
-      body: { deviceId: 'navegador-0002' },
-    });
+    sembrarOtra('admin', 'navegador-0002');
 
     const res = await pedir('post', 'logout', { como: 'admin', body });
 
@@ -849,10 +875,7 @@ describe('POST /api/v3/auth/logout', () => {
 
   it('200: revokeAll cierra todas las sesiones de la cuenta y revoca sus refresh tokens', async () => {
     await pedir('post', 'session', { como: 'admin', body });
-    await pedir('post', 'session', {
-      como: 'admin',
-      body: { deviceId: 'navegador-0002' },
-    });
+    sembrarOtra('admin', 'navegador-0002');
     await pedir('post', 'session', { como: 'super', body });
 
     const res = await pedir('post', 'logout', {

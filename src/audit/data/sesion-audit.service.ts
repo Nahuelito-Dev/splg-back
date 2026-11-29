@@ -28,6 +28,11 @@ export interface SalidaAuditada {
   ip: string | null;
   /** Salió de todos sus dispositivos (`revokeAll`). */
   todosLosDispositivos: boolean;
+  /**
+   * Por qué terminó, si no fue el usuario: `replaced` cuando un ingreso en otro
+   * navegador o dispositivo cerró esta sesión (sesión única).
+   */
+  motivo?: string;
 }
 
 interface CuentaDelIngreso {
@@ -133,6 +138,7 @@ export class SesionAuditService {
             ? 'todos los dispositivos'
             : 'este dispositivo',
         },
+        { field: 'motivo', value: salida.motivo?.slice(0, 60) ?? null },
       ].filter((d) => d.value !== null);
       await this.dataSource.query(
         `WITH cabecera AS (

@@ -7,6 +7,8 @@ import { UnauthorizedException } from '@nestjs/common';
 import { IdentidadDeSesionService } from '../auth/identidad/identidad-de-sesion.service';
 import { UsersService } from '../users/users.service';
 import type { AccesoDeLaEmpresa } from '../platform/access/acceso-de-la-empresa.service';
+import type { ControlDeSesionService } from '../auth/sesion/control-de-sesion.service';
+import { salaDeSesion, sesionDelHandshake } from './socket-data';
 
 /**
  * La identidad de un socket sale del token y de la base, nunca de lo que el
@@ -17,28 +19,133 @@ describe('SocketIdentityService', () => {
   let users: { findOneWithRoleByEmail: jest.Mock };
   let auth: { decodeToken: jest.Mock };
   let acceso: { vigente: jest.Mock };
+  let sesiones: { evaluar: jest.Mock };
 
   const socket = (
     auth: Record<string, unknown> = {},
     authorization?: string,
+    headers: Record<string, string> = {},
   ): SocketDeSplg =>
     ({
-      handshake: { auth, headers: authorization ? { authorization } : {} },
+      handshake: {
+        auth,
+        headers: { ...(authorization ? { authorization } : {}), ...headers },
+      },
       data: {},
       emit: jest.fn(),
+      join: jest.fn(),
     }) as unknown as SocketDeSplg;
 
   beforeEach(() => {
     users = { findOneWithRoleByEmail: jest.fn() };
     auth = { decodeToken: jest.fn() };
     acceso = { vigente: jest.fn().mockResolvedValue({ nivel: 'full' }) };
+    sesiones = { evaluar: jest.fn().mockResolvedValue(null) };
     service = new SocketIdentityService(
       auth as unknown as AuthService,
       identidadPorCorreo((email) =>
         (users.findOneWithRoleByEmail as (e: string) => Promise<User>)(email),
       ),
       acceso as unknown as AccesoDeLaEmpresa,
+      sesiones as unknown as ControlDeSesionService,
     );
+  });
+
+  describe('sesión única', () => {
+    /** El `join` del socket de prueba (un mock). */
+    const unido = (s: SocketDeSplg) =>
+      (s as unknown as { join: jest.Mock }).join;
+    const ID = '6f1c5a52-6a3e-4d6c-9a0e-2f7b6a1d9c11';
+    const admin = {
+      userId: 'u1',
+      blocked: false,
+      role: { type: 'admin' },
+      admins: [{ distributorId: 'dist-1' }],
+    };
+
+    beforeEach(() => {
+      auth.decodeToken.mockResolvedValue({ email: 'ana@splg.com' });
+      users.findOneWithRoleByEmail.mockResolvedValue(admin);
+    });
+
+    it('toma la sesión de auth.sessionId o del encabezado X-Session-Id', () => {
+      expect(sesionDelHandshake(socket({ sessionId: ID }))).toBe(ID);
+      expect(
+        sesionDelHandshake(socket({}, undefined, { 'x-session-id': ID })),
+      ).toBe(ID);
+      expect(sesionDelHandshake(socket({ sessionId: '' }))).toBeUndefined();
+      expect(sesionDelHandshake(socket())).toBeUndefined();
+    });
+
+    it.each([
+      ['admin', 'panel-app'],
+      ['super_admin', 'panel-app'],
+      ['customer', 'customer-app'],
+      ['delivery', 'delivery-app'],
+    ])(
+      'el %s se valida con la aplicación de su rol (%s)',
+      async (rol, aplicacion) => {
+        users.findOneWithRoleByEmail.mockResolvedValue({
+          ...admin,
+          role: { type: rol },
+          delivery: { distributorId: 'dist-1' },
+        });
+        await service.identificar(socket({ token: 't', sessionId: ID }));
+        expect(sesiones.evaluar).toHaveBeenCalledWith(ID, 'u1', aplicacion);
+      },
+    );
+
+    it('con la sesión válida queda en su sala y en la identidad', async () => {
+      const s = socket({ token: 't', sessionId: ID.toUpperCase() });
+      const identidad = await service.identificar(s);
+      expect(identidad?.sessionId).toBe(ID);
+      expect(unido(s)).toHaveBeenCalledWith(salaDeSesion(ID));
+    });
+
+    it('sin sesión (y sin exigencia) entra como siempre, sin sala de sesión', async () => {
+      const s = socket({ token: 't' });
+      const identidad = await service.identificar(s);
+      expect(identidad?.sessionId).toBeNull();
+      expect(sesiones.evaluar).toHaveBeenCalledWith(
+        undefined,
+        'u1',
+        'panel-app',
+      );
+      expect(unido(s)).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['SESSION_REPLACED'],
+      ['SESSION_CLOSED'],
+      ['SESSION_INVALID'],
+      ['SESSION_REQUIRED'],
+    ])(
+      'rechazada (%s): avisa el código, no guarda identidad ni entra a la sala',
+      async (code) => {
+        sesiones.evaluar.mockResolvedValue(code);
+        const s = socket({ token: 't', sessionId: ID });
+        await expect(service.identificar(s)).resolves.toBeNull();
+        expect((s as unknown as { emit: jest.Mock }).emit).toHaveBeenCalledWith(
+          'server:auth-rejected',
+          {
+            code,
+            message: expect.any(String) as string,
+          },
+        );
+        expect(s.data.identidad).toBeUndefined();
+        expect(unido(s)).not.toHaveBeenCalled();
+        expect(acceso.vigente).not.toHaveBeenCalled();
+      },
+    );
+
+    it('un usuario sin rol no se valida acá (lo rechaza el gateway por rol)', async () => {
+      users.findOneWithRoleByEmail.mockResolvedValue({
+        ...admin,
+        role: undefined,
+      });
+      await service.identificar(socket({ token: 't', sessionId: ID }));
+      expect(sesiones.evaluar).not.toHaveBeenCalled();
+    });
   });
 
   it('toma el token de auth.token o de la cabecera Authorization', () => {
@@ -147,6 +254,7 @@ describe('SocketIdentityService', () => {
       role: 'customer',
       distributorId: null,
       expiraEn: null,
+      sessionId: null,
     });
     expect(s.data.identidad).toEqual(identidad);
   });
@@ -200,6 +308,7 @@ describe('SocketIdentityService', () => {
       role: 'customer' as never,
       distributorId: null,
       expiraEn: null,
+      sessionId: null,
     };
     await service.obtener(s);
     expect(auth.decodeToken).not.toHaveBeenCalled();
@@ -304,6 +413,7 @@ describe('SocketIdentityService', () => {
         auth as unknown as AuthService,
         new IdentidadDeSesionService(reales as unknown as UsersService),
         acceso as unknown as AccesoDeLaEmpresa,
+        sesiones as unknown as ControlDeSesionService,
       );
     });
 

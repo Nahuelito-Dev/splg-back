@@ -127,6 +127,20 @@ describe('SesionAuditService', () => {
       expect(params).toEqual(['u-1']);
     });
 
+    it('el reemplazo por otro ingreso queda con su motivo en el detalle', async () => {
+      conCuenta(CUENTA);
+      await service.registrarSalida({ ...SALIDA, motivo: 'replaced' });
+      const [, params] = insercion();
+      expect(params.slice(1, 2)).toEqual([8]);
+      expect(detalles()).toEqual([
+        { field: 'email', value: 'a@b.com' },
+        { field: 'canal', value: 'panel' },
+        { field: 'origen', value: 'panel-app' },
+        { field: 'alcance', value: 'este dispositivo' },
+        { field: 'motivo', value: 'replaced' },
+      ]);
+    });
+
     it('salir de todos los dispositivos queda en el detalle', async () => {
       conCuenta(null);
       await service.registrarSalida({

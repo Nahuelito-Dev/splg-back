@@ -29,6 +29,9 @@ import { resolverAlcance } from '../../common/alcance/resolver-alcance';
 import { SupportSessionResolver } from '../../support/application/support-session.resolver';
 import type { Request } from 'express';
 import { requestDelContexto } from '../../common/contexto/request-del-contexto';
+import { ControlDeSesionService } from '../sesion/control-de-sesion.service';
+import { ENCABEZADO_DE_SESION } from '../sesion/codigos-de-sesion';
+import { SIN_CONTROL_DE_SESION_KEY } from '../sesion/sin-control-de-sesion.decorator';
 
 /** Encabezado con el que el super admin hace una consulta de soporte. */
 export const ENCABEZADO_DE_SOPORTE = 'x-support-session';
@@ -52,6 +55,7 @@ export class AuthGuard implements CanActivate {
     private readonly identidad: IdentidadDeSesionService,
     private readonly vetos: VetoDeClientesService,
     private readonly ingresosFallidos: IngresosFallidosService,
+    private readonly controlDeSesion: ControlDeSesionService,
   ) {}
 
   public async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -165,7 +169,7 @@ export class AuthGuard implements CanActivate {
     const requestSource = this.extractRequestSourceFromHeader(request);
     if (!token || !requestSource) return;
     try {
-      await this.identificar(request, token, requestSource, context);
+      await this.identificar(request, token, requestSource, context, false);
     } catch (error) {
       // Sólo un rechazo de autenticación (token vencido, usuario inexistente o
       // bloqueado) deja la request anónima. Una falla de infraestructura (la
@@ -177,12 +181,17 @@ export class AuthGuard implements CanActivate {
     }
   }
 
-  /** Valida el token, carga el usuario y deja usuario y tenant en la request. */
+  /**
+   * Valida el token, carga el usuario y deja usuario y tenant en la request.
+   * Con `controlarSesion` (todo menos las rutas públicas) valida además la
+   * sesión única (`X-Session-Id`).
+   */
   private async identificar(
     request: Request,
     token: string,
     requestSource: RequestSource,
     context: ExecutionContext,
+    controlarSesion = true,
   ): Promise<void> {
     const token_user = await this.authService.decodeToken(token);
 
@@ -194,7 +203,13 @@ export class AuthGuard implements CanActivate {
     }
 
     try {
-      await this.identificarCuenta(request, token_user, requestSource, context);
+      await this.identificarCuenta(
+        request,
+        token_user,
+        requestSource,
+        context,
+        controlarSesion,
+      );
     } catch (error) {
       // Un rechazo de la ruta de ingreso con un token verificado queda como
       // «Ingreso fallido»; el rechazo sale igual que siempre.
@@ -219,22 +234,28 @@ export class AuthGuard implements CanActivate {
     }
   }
 
-  /** La cuenta del token ya verificado: identidad, rol, bloqueo y tenant. */
+  /**
+   * La cuenta del token ya verificado: identidad, rol, bloqueo, sesión única y
+   * tenant. La sesión va después del bloqueo y antes del tenant: es un 401 de
+   * autenticación, así que gana sobre los 403 de empresa, veto o soporte (y
+   * sobre `EstadoDeLaEmpresaGuard`, que corre después).
+   */
   private async identificarCuenta(
     request: Request,
     token_user: TokenDecodificado,
     requestSource: RequestSource,
     context: ExecutionContext,
+    controlarSesion: boolean,
   ): Promise<void> {
     // `@SoloIdentidadFirebase()`: sin cuenta en la base la request sigue con el
     // token verificado y sin usuario; con cuenta, todo igual que siempre.
     let resuelto: User | undefined;
-    if (
+    const soloIdentidad =
       this.reflector.get<boolean | undefined>(
         SOLO_IDENTIDAD_FIREBASE_KEY,
         context.getHandler(),
-      ) === true
-    ) {
+      ) === true;
+    if (soloIdentidad) {
       const encontrado = await this.identidad.resolver(token_user, 'completo');
       if (!encontrado) {
         request.user = undefined;
@@ -246,6 +267,20 @@ export class AuthGuard implements CanActivate {
     }
 
     const local_user = await this.getUser(token_user, requestSource, resuelto);
+
+    // Las rutas que abren la sesión (`@SoloIdentidadFirebase()`) y las que la
+    // cierran (`@SinControlDeSesion()`) no la miran: con una sesión reemplazada
+    // se tiene que poder volver a entrar y salir.
+    if (
+      controlarSesion &&
+      !soloIdentidad &&
+      this.reflector.getAllAndOverride<boolean | undefined>(
+        SIN_CONTROL_DE_SESION_KEY,
+        [context.getHandler(), context.getClass()],
+      ) !== true
+    ) {
+      await this.controlarSesion(request, local_user, requestSource);
+    }
 
     // Rutas marcadas @SinDistribuidora() ignoran el HEADER, no el tenant:
     // el admin/chofer sigue acotado a la distribuidora de su perfil (y
@@ -432,6 +467,23 @@ export class AuthGuard implements CanActivate {
       throw clienteVetado();
     }
     return distributorId;
+  }
+
+  /**
+   * Sesión única: la de `X-Session-Id` tiene que estar abierta y ser de esta
+   * cuenta y de esta aplicación (`ControlDeSesionService`). Sin el encabezado
+   * pasa, salvo que la aplicación lo exija (`SESSION_REQUIRED`).
+   */
+  private async controlarSesion(
+    request: Request,
+    user: User,
+    requestSource: RequestSource,
+  ): Promise<void> {
+    await this.controlDeSesion.verificar(
+      request.headers[ENCABEZADO_DE_SESION],
+      user.userId,
+      requestSource,
+    );
   }
 
   private extractTokenFromHeader(request: Request): string | null {

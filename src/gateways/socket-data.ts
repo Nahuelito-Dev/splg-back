@@ -47,6 +47,37 @@ export function salaDeEmpresa(distributorId: string): string {
   return `empresa:${distributorId}`;
 }
 
+/**
+ * Sala de una sesión (`user_session`), en los tres namespaces: por acá se cortan
+ * las conexiones de una sesión que reemplazó otro ingreso (también las de otra
+ * instancia, por el adapter de Redis).
+ */
+export function salaDeSesion(sessionId: string): string {
+  return `sesion:${sessionId.toLowerCase()}`;
+}
+
+/**
+ * El `sessionId` del handshake: en `auth.sessionId` o en el encabezado
+ * `X-Session-Id` (lo mismo que manda el cliente en HTTP). `undefined` si no
+ * viene; cualquier otro valor se devuelve tal cual para que lo valide
+ * `ControlDeSesionService`.
+ */
+export function sesionDelHandshake(client: SocketDeSplg): unknown {
+  const auth: unknown = client.handshake.auth;
+  if (
+    typeof auth === 'object' &&
+    auth !== null &&
+    'sessionId' in auth &&
+    auth.sessionId !== undefined &&
+    auth.sessionId !== null &&
+    auth.sessionId !== ''
+  ) {
+    return auth.sessionId;
+  }
+  const encabezado = client.handshake.headers['x-session-id'];
+  return encabezado === '' ? undefined : encabezado;
+}
+
 /** El token del handshake: en `auth.token` o en la cabecera Authorization. */
 export function tokenDelHandshake(client: SocketDeSplg): string | null {
   const auth: unknown = client.handshake.auth;

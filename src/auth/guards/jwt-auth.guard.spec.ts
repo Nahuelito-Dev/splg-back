@@ -23,6 +23,10 @@ import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.serv
 import { identidadPorCorreo } from '../testing/identidad-por-correo';
 import { IdentidadDeSesionService } from '../identidad/identidad-de-sesion.service';
 import { IngresosFallidosService } from '../sesion/ingresos-fallidos.service';
+import { SinControlDeSesion } from '../sesion/sin-control-de-sesion.decorator';
+import { AuthModule } from '../auth.module';
+import { ControlDeSesionService } from '../sesion/control-de-sesion.service';
+import { controlDeSesionInerte } from '../testing/control-de-sesion-inerte';
 
 /** El veto de clientes: por omisión nadie está vetado. */
 function vetosDe(vetados: string[] = []): VetoDeClientesService {
@@ -149,6 +153,7 @@ describe('AuthGuard — @SinDistribuidora() ignora el header, no el tenant', () 
       ),
       vetosDe(),
       ingresosFallidosNoUsado(),
+      controlDeSesionInerte(),
     );
   });
 
@@ -271,6 +276,7 @@ describe('AuthGuard — @PublicIdentificable()', () => {
       ),
       vetosDe(),
       ingresosFallidosNoUsado(),
+      controlDeSesionInerte(),
     );
   });
 
@@ -378,6 +384,7 @@ describe('AuthGuard — mensajes del 401', () => {
       ),
       vetosDe(),
       ingresosFallidosNoUsado(),
+      controlDeSesionInerte(),
     );
   });
 
@@ -489,6 +496,7 @@ describe('AuthGuard — modo soporte del super admin', () => {
       ),
       vetosDe(),
       ingresosFallidosNoUsado(),
+      controlDeSesionInerte(),
     );
   });
 
@@ -641,6 +649,7 @@ describe('AuthGuard — empresa propia de la plataforma', () => {
       ),
       vetosDe(),
       ingresosFallidosNoUsado(),
+      controlDeSesionInerte(),
     );
   });
 
@@ -824,6 +833,7 @@ describe('AuthGuard — cada 401 trae su código', () => {
       ),
       vetosDe(),
       ingresosFallidosNoUsado(),
+      controlDeSesionInerte(),
     );
   });
 
@@ -1109,6 +1119,7 @@ describe('AuthGuard — identidad por firebase_uid', () => {
       new IdentidadDeSesionService(usersService as unknown as UsersService),
       vetosDe(),
       ingresosFallidosNoUsado(),
+      controlDeSesionInerte(),
     );
   });
 
@@ -1283,6 +1294,7 @@ describe('AuthGuard — veto de un cliente por una distribuidora', () => {
       ),
       { estaVetado } as unknown as VetoDeClientesService,
       ingresosFallidosNoUsado(),
+      controlDeSesionInerte(),
     );
   });
 
@@ -1409,6 +1421,7 @@ describe('AuthGuard — @SoloIdentidadFirebase() verifica el token sin exigir la
       new IdentidadDeSesionService(usersService as unknown as UsersService),
       vetosDe(),
       ingresosFallidosNoUsado(),
+      controlDeSesionInerte(),
     );
   });
 
@@ -1530,6 +1543,7 @@ describe('AuthGuard — ingreso fallido de la ruta de sesión', () => {
       identidadPorCorreo(() => cuenta),
       vetosDe(),
       { registrar } as unknown as IngresosFallidosService,
+      controlDeSesionInerte(),
     );
   });
 
@@ -1697,8 +1711,105 @@ describe('AuthGuard — ingreso fallido de la ruta de sesión', () => {
       } as unknown as IdentidadDeSesionService,
       vetosDe(),
       { registrar } as unknown as IngresosFallidosService,
+      controlDeSesionInerte(),
     );
     await expect(rechazar(pedido())).rejects.toBe(caida);
     expect(registrar).not.toHaveBeenCalled();
+  });
+});
+
+class ControladorSinControlDeSesion {
+  @SinControlDeSesion()
+  metodo(): void {}
+}
+
+/**
+ * Sesión única en el guard: dónde se controla y qué pasa si el servicio no
+ * está (sólo en los módulos de prueba que arman el guard sin él).
+ */
+describe('AuthGuard — sesión única (X-Session-Id)', () => {
+  const reflector = new Reflector();
+  const ID = '6f1c5a52-6a3e-4d6c-9a0e-2f7b6a1d9c11';
+  const admin = {
+    userId: 'u-admin',
+    email: 'admin@splg.com',
+    blocked: false,
+    role: { type: RoleType.ADMIN },
+    admins: [{ distributorId: 'dist-1' }],
+  } as unknown as User;
+  let control: { verificar: jest.Mock };
+
+  const armar = () =>
+    new AuthGuard(
+      reflector,
+      {
+        decodeToken: jest
+          .fn()
+          .mockResolvedValue({ email: admin.email, sub: 'u1' }),
+      } as unknown as AuthService,
+      {} as UsersService,
+      {} as DistributorService,
+      soporteNoUsado(),
+      identidadPorCorreo(() => Promise.resolve(admin)),
+      vetosDe(),
+      ingresosFallidosNoUsado(),
+      control as unknown as ControlDeSesionService,
+    );
+
+  const pedido = (sesion?: string) =>
+    requestCon({
+      authorization: 'Bearer t',
+      'x-client-source': 'panel-app',
+      ...(sesion === undefined ? {} : { 'x-session-id': sesion }),
+    });
+
+  beforeEach(() => {
+    control = { verificar: jest.fn().mockResolvedValue(undefined) };
+  });
+
+  it('verifica el encabezado con la cuenta y la aplicación de la request', async () => {
+    await armar().canActivate(contextoCon(pedido(ID)));
+    expect(control.verificar).toHaveBeenCalledWith(ID, 'u-admin', 'panel-app');
+  });
+
+  it('sin el encabezado igual le pregunta al control (que decide si se exige)', async () => {
+    await armar().canActivate(contextoCon(pedido()));
+    expect(control.verificar).toHaveBeenCalledWith(
+      undefined,
+      'u-admin',
+      'panel-app',
+    );
+  });
+
+  it('el rechazo del control corta la request', async () => {
+    control.verificar.mockRejectedValue(new UnauthorizedException('no'));
+    await expect(
+      armar().canActivate(contextoCon(pedido(ID))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('@SinControlDeSesion() y @SoloIdentidadFirebase() no lo miran', async () => {
+    const guard = armar();
+    await guard.canActivate(
+      contextoCon(pedido(ID), ControladorSinControlDeSesion),
+    );
+    await guard.canActivate(contextoCon(pedido(ID), ControladorSoloIdentidad));
+    expect(control.verificar).not.toHaveBeenCalled();
+  });
+
+  it('las públicas identificables no lo miran', async () => {
+    const request = pedido(ID);
+    await armar().canActivate(
+      contextoCon(request, ControladorPublicoIdentificable),
+    );
+    expect(control.verificar).not.toHaveBeenCalled();
+    expect(request.user?.user_id).toBe('u-admin');
+  });
+
+  it('AuthModule registra y exporta el control (lo inyectan el guard global y los sockets)', () => {
+    const providers = Reflect.getMetadata('providers', AuthModule) as unknown[];
+    const exports = Reflect.getMetadata('exports', AuthModule) as unknown[];
+    expect(providers).toContain(ControlDeSesionService);
+    expect(exports).toContain(ControlDeSesionService);
   });
 });
