@@ -20,6 +20,14 @@ const LOCK_RETRY_JITTER_MS = 50;
 /** Vigencia de la hora de la última ubicación del chofer. */
 const LOCATION_AT_TTL_SEC = 24 * 60 * 60;
 
+/** `INCR` y, la primera vez (o si la clave no tiene TTL), `EXPIRE`: atómico. */
+export const INCR_CON_VENCIMIENTO = `
+local cuenta = redis.call('INCR', KEYS[1])
+if cuenta == 1 or redis.call('TTL', KEYS[1]) < 0 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return cuenta`;
+
 @Injectable()
 export class RedisService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger('RedisService');
@@ -172,6 +180,20 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
     return res === 'OK';
   }
 
+  /**
+   * SET NX con valor y TTL en segundos: guarda `value` sólo si `key` no
+   * existía. Devuelve true si lo guardó. Sirve para que una lectura vieja no
+   * pise una marca más nueva (p. ej. una sesión ya cerrada).
+   */
+  async setexSiNoExiste(
+    key: string,
+    ttlSec: number,
+    value: string,
+  ): Promise<boolean> {
+    const res = await this.client.set(key, value, 'EX', ttlSec, 'NX');
+    return res === 'OK';
+  }
+
   /** Incrementa un contador sin vencimiento y devuelve el valor nuevo. */
   async incr(key: string): Promise<number> {
     return this.client.incr(key);
@@ -196,11 +218,16 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
    * el umbral (ej. `if (count > MAX) throw ...`).
    */
   async incrWithExpire(key: string, windowSec: number): Promise<number> {
-    const count = await this.client.incr(key);
-    if (count === 1) {
-      await this.client.expire(key, windowSec);
-    }
-    return count;
+    // Un solo paso en el servidor: si el proceso cae entre el INCR y el EXPIRE
+    // la clave no queda inmortal. Además repone el TTL de una clave que quedó
+    // sin vencimiento (`TTL` < 0) por un incremento anterior.
+    const count = await this.client.eval(
+      INCR_CON_VENCIMIENTO,
+      1,
+      key,
+      String(windowSec),
+    );
+    return Number(count);
   }
 
   /**

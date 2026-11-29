@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UserResponseDto } from '../../users/dto/user-response.dto';
+import { VetoDeClienteDto } from '../veto/veto.dto';
 
 /**
  * El perfil de cliente. No incluye `notification_token`: es el token del
@@ -56,6 +57,21 @@ export class CustomerResponseDto {
     description: 'Fecha estimada de su próxima recompra',
   })
   nextRepurchaseEstimateAt!: Date | null;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    description:
+      'Si la distribuidora en contexto lo tiene vetado (`CUSTOMER_VETOED_IN_DISTRIBUTOR`). Sólo viene para un administrador con su distribuidora en contexto; sin ella, el campo no se envía.',
+  })
+  vetoed?: boolean;
+
+  @ApiPropertyOptional({
+    type: () => VetoDeClienteDto,
+    nullable: true,
+    description:
+      'El veto vigente de la distribuidora (motivo, quién y cuándo); null si no está vetado. Misma condición que `vetoed`.',
+  })
+  veto?: VetoDeClienteDto | null;
 
   // Diferido: UserResponseDto también referencia a CustomerResponseDto.
   @ApiPropertyOptional({ type: () => UserResponseDto })

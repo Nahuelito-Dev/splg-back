@@ -6,6 +6,8 @@ import { EVENTO_NOTIFICAR_ADMIN } from '../common/events/notificar-admin.event';
 import { DistributorService } from './distributor.service';
 import { Distributor, DistributorStatus } from './entities/distributor.entity';
 import { EVENTO_DISTRIBUIDORA_CREADA } from './events/distribuidora-creada.event';
+import { crearValidationPipe } from '../common/validation/validation-pipe';
+import { UpdateDistributorDto } from './dto/update-distributor.dto';
 
 /**
  * La distribuidora es el tenant: el slug no se repite, una suspendida no
@@ -19,6 +21,7 @@ describe('DistributorService', () => {
     query: jest.Mock;
     create: jest.Mock;
     save: jest.Mock;
+    manager: { transaction: jest.Mock };
   };
   let eventos: { emit: jest.Mock };
 
@@ -35,6 +38,7 @@ describe('DistributorService', () => {
       ]),
       create: jest.fn((d: Partial<Distributor>) => d),
       save: jest.fn((d: Distributor) => Promise.resolve(d)),
+      manager: { transaction: jest.fn() },
     };
     eventos = { emit: jest.fn() };
     service = new DistributorService(
@@ -58,6 +62,70 @@ describe('DistributorService', () => {
     await expect(
       service.create({ name: 'Otra', slug: 'demo' }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  describe('el estado no se cambia por el ABM (USE_COMPANY_STATUS_ENDPOINT)', () => {
+    const codigo = async (p: Promise<unknown>) =>
+      p.then(
+        () => null,
+        (e: { getStatus(): number; getResponse(): { code?: string } }) => [
+          e.getStatus(),
+          e.getResponse().code,
+        ],
+      );
+
+    it.each([['suspended'], ['active'], ['trial'], [null]])(
+      'update con status %p: 400 sin tocar la base',
+      async (status) => {
+        expect(
+          await codigo(service.update('d1', { name: 'X', status })),
+        ).toEqual([400, 'USE_COMPANY_STATUS_ENDPOINT']);
+        expect(repo.findOne).not.toHaveBeenCalled();
+        expect(repo.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('la validación deja llegar `status` al servicio (para el 400 con código) y sigue rechazando lo desconocido', async () => {
+      const pipe = crearValidationPipe();
+      const meta = { type: 'body' as const, metatype: UpdateDistributorDto };
+      await expect(
+        pipe.transform({ name: 'Gas Sur', status: 'suspended' }, meta),
+      ).resolves.toMatchObject({ status: 'suspended' });
+      await expect(
+        pipe.transform({ name: 'Gas Sur', cualquiera: 1 }, meta),
+      ).rejects.toMatchObject({ status: 400 });
+    });
+
+    it('update sin status: guarda lo demás y no escribe el estado', async () => {
+      repo.findOne.mockResolvedValue({
+        distributorId: 'd1',
+        status: DistributorStatus.ACTIVE,
+      });
+      await service.update('d1', { name: 'Nuevo' });
+      const guardada = (repo.save.mock.calls as Array<[Distributor]>)[0][0];
+      expect(guardada).toMatchObject({ name: 'Nuevo', status: 'active' });
+    });
+
+    it('create suspendida: 400; create activa o sin estado, pasa', async () => {
+      repo.findOne.mockResolvedValue(null);
+      expect(
+        await codigo(
+          service.create({
+            name: 'Nueva',
+            slug: 'nueva',
+            status: DistributorStatus.SUSPENDED,
+          }),
+        ),
+      ).toEqual([400, 'USE_COMPANY_STATUS_ENDPOINT']);
+      expect(repo.save).not.toHaveBeenCalled();
+      await expect(
+        service.create({
+          name: 'Nueva',
+          slug: 'nueva',
+          status: DistributorStatus.ACTIVE,
+        }),
+      ).resolves.toMatchObject({ slug: 'nueva' });
+    });
   });
 
   it('una distribuidora suspendida no está disponible', async () => {
@@ -275,6 +343,49 @@ describe('DistributorService', () => {
         EVENTO_NOTIFICAR_ADMIN,
         expect.objectContaining({ distributorId: ID }),
       );
+    });
+  });
+
+  describe('remove (baja de la empresa)', () => {
+    const tx = () => ({
+      softRemove: jest.fn().mockResolvedValue(undefined),
+      query: jest.fn().mockResolvedValue([]),
+    });
+
+    it('cierra en la misma transacción las sesiones del personal (admins y choferes) con company_removed', async () => {
+      const m = tx();
+      repo.findOne.mockResolvedValue({ distributorId: 'd1' });
+      repo.manager.transaction.mockImplementation(
+        (fn: (x: unknown) => Promise<unknown>) => fn(m),
+      );
+      await service.remove('d1');
+      expect(m.softRemove).toHaveBeenCalledWith({ distributorId: 'd1' });
+      const [sql, params] = m.query.mock.calls[0] as [string, unknown[]];
+      expect(sql).toContain('FROM "admin"');
+      expect(sql).toContain('FROM "delivery"');
+      expect(sql).not.toContain('customer');
+      expect(params).toEqual([expect.any(Date), 'company_removed', 'd1']);
+      expect(m.softRemove.mock.invocationCallOrder[0]).toBeLessThan(
+        m.query.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('si el cierre falla la transacción se propaga el error (la baja se revierte)', async () => {
+      const m = tx();
+      m.query.mockRejectedValue(new Error('base caída'));
+      repo.findOne.mockResolvedValue({ distributorId: 'd1' });
+      repo.manager.transaction.mockImplementation(
+        (fn: (x: unknown) => Promise<unknown>) => fn(m),
+      );
+      await expect(service.remove('d1')).rejects.toThrow('base caída');
+    });
+
+    it('una empresa que no existe es 404 y no abre transacción', async () => {
+      repo.findOne.mockResolvedValue(null);
+      await expect(service.remove('x')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(repo.manager.transaction).not.toHaveBeenCalled();
     });
   });
 });

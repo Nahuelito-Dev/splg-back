@@ -4,6 +4,7 @@ import { CarController } from './car.controller';
 import { CarService } from './car.service';
 import { VehicleAssignmentService } from './vehicle-assignment.service';
 import { VehicleReleaseOnBajaListener } from './vehicle-release-on-baja.listener';
+import { VehicleReturnOnRestoreListener } from './vehicle-return-on-restore.listener';
 import { Car } from './entities/car.entity';
 import { VehicleAssignment } from './entities/vehicle-assignment.entity';
 import { CarPhotoService } from './car-photo.service';
@@ -24,6 +25,7 @@ import { S3Module } from '../s3/s3.module';
     CarPhotoService,
     VehicleAssignmentService,
     VehicleReleaseOnBajaListener,
+    VehicleReturnOnRestoreListener,
   ],
   // VehicleAssignmentService: lo usa `fleet` (gate de despacho por vehículo
   // en uso, y las fachadas HTTP de `/delivery/:id/vehicle*` y

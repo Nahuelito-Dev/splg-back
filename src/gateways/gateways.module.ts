@@ -10,6 +10,7 @@ import { UsersModule } from '../users/users.module';
 import { AdminModule } from '../admin/admin.module';
 import { PermisosDePlataformaService } from '../common/permisos/catalogo-de-plataforma';
 import { ParticipacionEnConversaciones } from './participacion-en-conversaciones.service';
+import { RegistroDeEstimadores } from './estimacion-del-pedido-suelto';
 
 @Module({
   imports: [RedisModule, AuthModule, UsersModule, AdminModule],
@@ -17,11 +18,17 @@ import { ParticipacionEnConversaciones } from './participacion-en-conversaciones
     SocketIdentityService,
     PermisosDePlataformaService,
     ParticipacionEnConversaciones,
+    RegistroDeEstimadores,
     DriversGateway,
     CustomersGateway,
     AdminGateway,
     SocketSesionesService,
   ],
-  exports: [DriversGateway, CustomersGateway, AdminGateway],
+  exports: [
+    DriversGateway,
+    CustomersGateway,
+    AdminGateway,
+    RegistroDeEstimadores,
+  ],
 })
 export class GatewaysModule {}

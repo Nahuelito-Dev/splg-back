@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import { DistributorStatus } from '../../distributor/entities/distributor.entity';
+import { SubscriptionStatus } from '../modules/entities/distributor-subscription.entity';
 import type {
   FilaDeActividad,
   FilaDeAdmin,
@@ -11,6 +12,7 @@ import {
   ActivityItemDto,
   CompanyAdminDto,
   CompanyMetricsDto,
+  CompanyLastStatusChangeDto,
   CompanyProfileDto,
   CompanySupportSessionDto,
 } from './dto/platform-response.dto';
@@ -68,6 +70,16 @@ export class PlatformMapper {
     return dto;
   }
 
+  /** El último cambio de estado (columnas `last_change_*` del LATERAL), o null. */
+  static ultimoCambio(f: FilaDeEmpresa): CompanyLastStatusChangeDto | null {
+    if (!f.last_change_status || !f.last_change_at) return null;
+    const dto = new CompanyLastStatusChangeDto();
+    dto.status = f.last_change_status as SubscriptionStatus;
+    dto.reason = f.last_change_reason ?? '';
+    dto.at = new Date(f.last_change_at);
+    return dto;
+  }
+
   /** La empresa como cliente: sin teléfono, datos bancarios ni credenciales. */
   static empresa(f: FilaDeEmpresa): CompanyProfileDto {
     const dto = new CompanyProfileDto();
@@ -78,6 +90,8 @@ export class PlatformMapper {
     dto.taxId = f.tax_id;
     dto.contactEmail = f.email;
     dto.status = f.status as DistributorStatus;
+    dto.subscriptionStatus = f.subscription_status as SubscriptionStatus | null;
+    dto.lastStatusChange = PlatformMapper.ultimoCambio(f);
     dto.ownedByPlatform = f.owned_by_platform;
     dto.plan = f.plan;
     dto.createdAt = new Date(f.created_at);

@@ -195,6 +195,92 @@ describe('AuthService', () => {
     });
   });
 
+  it.each([
+    ['auth/id-token-expired', 'TOKEN_EXPIRED'],
+    ['auth/argument-error', 'TOKEN_INVALID'],
+    ['auth/id-token-revoked', 'TOKEN_INVALID'],
+    [undefined, 'TOKEN_INVALID'],
+  ])(
+    'el 401 de un token (%s) suma el código fijo en authCode: %s',
+    async (codigoDeFirebase, authCode) => {
+      firebase.verifyIdToken.mockRejectedValue({
+        code: codigoDeFirebase,
+        message: 'x',
+      });
+      const error = await service.decodeToken('t').catch((e: unknown) => e);
+      expect((error as UnauthorizedException).getResponse()).toMatchObject({
+        statusCode: 401,
+        code: codigoDeFirebase,
+        authCode,
+      });
+    },
+  );
+
+  it('del token de Google toma el proveedor, el nombre y la foto', async () => {
+    firebase.verifyIdToken.mockResolvedValue({
+      uid: 'uid-1',
+      sub: 'uid-1',
+      email: 'ana@gmail.com',
+      email_verified: true,
+      name: ' Ana Pérez ',
+      picture: 'https://fotos.test/ana.jpg',
+      firebase: { sign_in_provider: 'google.com', identities: {} },
+    });
+    await expect(service.decodeToken('t')).resolves.toMatchObject({
+      proveedor: 'google.com',
+      nombre: 'Ana Pérez',
+      foto: 'https://fotos.test/ana.jpg',
+    });
+  });
+
+  it('un token de correo y clave no trae nombre ni foto', async () => {
+    firebase.verifyIdToken.mockResolvedValue({
+      uid: 'uid-1',
+      sub: 'uid-1',
+      email: 'ana@splg.com',
+      firebase: { sign_in_provider: 'password', identities: {} },
+    });
+    const token = await service.decodeToken('t');
+    expect(token.proveedor).toBe('password');
+    expect(token.nombre).toBeUndefined();
+    expect(token.foto).toBeUndefined();
+  });
+
+  it('del token verificado toma el uid, el correo verificado y el inicio de sesión', async () => {
+    firebase.verifyIdToken.mockResolvedValue({
+      uid: 'uid-1',
+      sub: 'uid-1',
+      email: 'ana@splg.com',
+      email_verified: true,
+      auth_time: 1_800_000_000,
+      exp: 1_800_003_600,
+    });
+    await expect(service.decodeToken('t')).resolves.toEqual({
+      email: 'ana@splg.com',
+      user: 'uid-1',
+      sub: 'uid-1',
+      uid: 'uid-1',
+      emailVerified: true,
+      authTime: 1_800_000_000,
+      exp: 1_800_003_600,
+    });
+  });
+
+  it.each([[false], [undefined], ['true']])(
+    'email_verified %p en el token no cuenta como verificado',
+    async (valor) => {
+      firebase.verifyIdToken.mockResolvedValue({
+        uid: 'uid-1',
+        sub: 'uid-1',
+        email: 'ana@splg.com',
+        email_verified: valor,
+      });
+      await expect(service.decodeToken('t')).resolves.toMatchObject({
+        emailVerified: false,
+      });
+    },
+  );
+
   it('el panel rechaza a quien no es administrador', async () => {
     firebase.verifyIdToken.mockResolvedValue({
       email: 'cliente@splg.com',

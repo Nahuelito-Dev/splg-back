@@ -1,3 +1,4 @@
+import { AdmiteClienteVetado } from '../common/decorators/admite-cliente-vetado.decorator';
 import {
   BadRequestException,
   Body,
@@ -118,6 +119,8 @@ export class OrderPaymentV2Controller {
   }
 
   @Get(':id/payment')
+  // Lectura de un pedido que ya tiene: el veto no la corta.
+  @AdmiteClienteVetado()
   @Permiso('pedidos.ver')
   @Auth(RoleType.CUSTOMER, RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @ApiOperation({

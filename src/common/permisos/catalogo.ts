@@ -4,8 +4,10 @@
  * y el back valida contra esta lista. Cada permiso es `modulo.accion`; la
  * etiqueta completa la frase «No tenés permiso para <etiqueta>».
  *
- * `gestionar` implica `ver` del mismo prefijo, cuando ese `ver` existe
- * (`pedidos.gestionar` ⇒ `pedidos.ver`; `despacho.gestionar` no implica nada).
+ * Todo permiso de acción implica `ver` de su grupo, cuando ese permiso existe
+ * (`caja.anular` ⇒ `finanzas.ver`). Además se conserva la implicación histórica
+ * de `gestionar` al `ver` de su propio prefijo (`soporte.gestionar` ⇒
+ * `soporte.ver`).
  */
 export const CATALOGO_DE_PERMISOS = [
   {
@@ -303,6 +305,12 @@ const ETIQUETAS = new Map<string, string>(
   ),
 );
 
+const GRUPO_DEL_PERMISO = new Map<string, string>(
+  CATALOGO_DE_PERMISOS.flatMap((grupo) =>
+    grupo.permisos.map((permiso) => [permiso.clave, grupo.clave] as const),
+  ),
+);
+
 /** El permiso que gobierna los roles: siempre tiene que quedar alguien con él. */
 export const PERMISO_ROLES: Permiso = 'roles.gestionar';
 
@@ -320,17 +328,22 @@ export function etiquetaDelPermiso(permiso: Permiso): string {
   return ETIQUETAS.get(permiso) ?? permiso;
 }
 
-/** El `ver` que implica un `gestionar` del mismo prefijo, si existe. */
+/** El `ver` que implica un permiso de acción, si existe. */
 export function permisoImplicado(permiso: Permiso): Permiso | null {
   const [modulo, accion] = permiso.split('.');
-  if (accion !== 'gestionar') return null;
-  const ver = `${modulo}.ver`;
-  return esPermiso(ver) ? ver : null;
+  if (accion === 'ver') return null;
+
+  const verDelPermiso = `${modulo}.ver`;
+  if (esPermiso(verDelPermiso)) return verDelPermiso;
+
+  const grupo = GRUPO_DEL_PERMISO.get(permiso);
+  const verDelGrupo = grupo ? `${grupo}.ver` : null;
+  return verDelGrupo && esPermiso(verDelGrupo) ? verDelGrupo : null;
 }
 
 /**
  * Los permisos efectivos de una lista guardada: descarta lo que ya no está en
- * el catálogo y suma el `ver` de cada `gestionar`.
+ * el catálogo y suma el `ver` de cada permiso de acción.
  */
 export function permisosEfectivos(guardados: readonly string[]): Set<Permiso> {
   const efectivos = new Set<Permiso>();

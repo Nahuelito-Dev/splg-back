@@ -1,3 +1,4 @@
+import { AdmiteClienteVetado } from '../common/decorators/admite-cliente-vetado.decorator';
 import {
   Body,
   Controller,
@@ -46,6 +47,8 @@ export class DeliveryCodeV3Controller {
   ) {}
 
   @Get(':id/delivery-code')
+  // Lectura de un pedido que ya tiene: el veto no la corta.
+  @AdmiteClienteVetado()
   @Auth(RoleType.CUSTOMER, RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @Permiso('pedidos.ver')
   @ApiOperation({

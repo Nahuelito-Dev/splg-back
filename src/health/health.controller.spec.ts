@@ -62,7 +62,10 @@ describe('GET /health: JSON para máquinas, HTML para navegadores', () => {
       ],
     }).compile();
     app = moduleRef.createNestApplication();
-    await app.init();
+    // Escucha en loopback con puerto propio: si no, supertest hace un
+    // `listen(0)` por request y a veces le toca un puerto que otro proceso
+    // ya usa en 127.0.0.1 («socket hang up»).
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 

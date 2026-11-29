@@ -64,6 +64,10 @@ export interface ResultadoDeLiberacion {
  * (`assertVehiculoLibre`), y si este service a su vez dependiera de
  * `CarService` sería un ciclo entre los dos (mismo módulo, mismo problema).
  */
+/** La nota con la que la baja de un chofer cierra su asignación de vehículo. */
+export const NOTA_LIBERADO_POR_BAJA =
+  'Liberado automáticamente: el chofer fue dado de baja.';
+
 @Injectable()
 export class VehicleAssignmentService {
   private readonly logger = new Logger(VehicleAssignmentService.name);
@@ -334,14 +338,69 @@ export class VehicleAssignmentService {
     );
 
     abierta.releasedAt = new Date();
-    const nota =
-      opciones.motivo ??
-      'Liberado automáticamente: el chofer fue dado de baja.';
+    const nota = opciones.motivo ?? NOTA_LIBERADO_POR_BAJA;
     abierta.note = abierta.note ? `${abierta.note}\n\n${nota}` : nota;
     if (opciones.actorUserId) abierta.releasedByUserId = opciones.actorUserId;
     await repo.save(abierta);
     this.logger.log(
       `Vehículo ${abierta.carId} liberado por baja del chofer ${deliveryId}`,
+    );
+  }
+
+  /**
+   * Restaurar a un chofer le devuelve el vehículo que su baja liberó (la
+   * última asignación que la baja cerró con su nota automática, desde la fecha
+   * de la baja). Sólo si el vehículo sigue disponible: sin otra asignación
+   * abierta, no inmovilizado ni dado de baja, y el chofer sin otro en uso. Si
+   * no se puede, no hace nada y lo deja en el log: el vehículo se reasigna a
+   * mano. Corre en la transacción de la restauración.
+   */
+  async reabrirLaLiberadaPorBaja(
+    deliveryId: string,
+    bajaAt: Date,
+    manager: EntityManager,
+  ): Promise<void> {
+    const repo = manager.getRepository(VehicleAssignment);
+    const liberada = await repo
+      .createQueryBuilder('a')
+      .where('a.deliveryId = :deliveryId', { deliveryId })
+      .andWhere('a.releasedAt IS NOT NULL AND a.releasedAt >= :desde', {
+        // La baja y el cierre de la asignación son de la misma transacción: la
+        // fecha del cierre nunca es anterior a la de la baja.
+        desde: new Date(bajaAt.getTime() - 1000),
+      })
+      .andWhere('a.note LIKE :nota', { nota: `%${NOTA_LIBERADO_POR_BAJA}%` })
+      .orderBy('a.releasedAt', 'DESC')
+      .getOne();
+    if (!liberada) return;
+    const [auto, delChofer] = await Promise.all([
+      manager.getRepository(Car).findOne({ where: { carId: liberada.carId } }),
+      repo.exists({ where: { deliveryId, releasedAt: IsNull() } }),
+    ]);
+    const ocupado = await repo.exists({
+      where: { carId: liberada.carId, releasedAt: IsNull() },
+    });
+    if (
+      !auto ||
+      auto.fleetStatus === FleetStatus.GROUNDED ||
+      ocupado ||
+      delChofer
+    ) {
+      this.logger.warn(
+        `Chofer ${deliveryId} restaurado: el vehículo ${liberada.carId} ya no está disponible, no se le devuelve`,
+      );
+      return;
+    }
+    liberada.releasedAt = null;
+    liberada.releasedByUserId = null;
+    liberada.note =
+      (liberada.note ?? '')
+        .replace(NOTA_LIBERADO_POR_BAJA, '')
+        .trim()
+        .replace(/\n{3,}/g, '\n\n') || null;
+    await repo.save(liberada);
+    this.logger.log(
+      `Vehículo ${liberada.carId} devuelto al chofer ${deliveryId} al restaurarlo`,
     );
   }
 

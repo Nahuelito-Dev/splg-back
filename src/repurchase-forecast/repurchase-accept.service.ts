@@ -1,3 +1,4 @@
+import { VetoDeClientesService } from '../customer/veto/veto-de-clientes.service';
 import {
   BadRequestException,
   ConflictException,
@@ -61,6 +62,7 @@ export class RepurchaseAcceptService {
     private readonly distribuidoras: DistributorService,
     private readonly franjas: TimeSlotService,
     private readonly direcciones: UserAddressService,
+    private readonly vetos: VetoDeClientesService,
   ) {}
 
   async aceptar(
@@ -127,6 +129,8 @@ export class RepurchaseAcceptService {
     }
     this.invitaciones.exigirAbierta(invitacion);
     await this.exigirDistribuidoraActiva(invitacion);
+    // La invitación puede ser anterior al veto: aceptarla sería comprarle.
+    await this.vetos.assertNoVetado(userId, invitacion.distributorId);
     if (invitacion.expiresAt.getTime() <= ahora.getTime()) {
       const vencidas = await this.invitaciones.vencerVencidas(
         ahora,

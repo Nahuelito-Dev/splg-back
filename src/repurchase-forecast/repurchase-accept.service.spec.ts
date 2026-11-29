@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { Order, PaymentMethod } from '../order/entities/order.entity';
@@ -18,6 +19,11 @@ import {
 import { RepurchaseAcceptService } from './repurchase-accept.service';
 import { RepurchaseInvitationService } from './repurchase-invitation.service';
 import { RepurchaseNotifier } from './repurchase-notifier';
+import { VetoDeClientesService } from '../customer/veto/veto-de-clientes.service';
+const vetos = {
+  assertNoVetado: jest.fn(() => Promise.resolve()),
+  vigentesDe: jest.fn(() => Promise.resolve(new Map<string, unknown>())),
+};
 
 const AHORA = new Date('2026-10-31T12:00:00Z');
 
@@ -111,6 +117,7 @@ describe('RepurchaseAcceptService', () => {
       distribuidoras as unknown as DistributorService,
       franjas as unknown as TimeSlotService,
       direcciones as unknown as UserAddressService,
+      vetos as unknown as VetoDeClientesService,
     );
   });
 
@@ -140,6 +147,18 @@ describe('RepurchaseAcceptService', () => {
       expect.any(Function),
       expect.any(Number),
     );
+  });
+
+  it('aceptar la invitación de una empresa que vetó al cliente: 403 y no crea el pedido ni la cierra', async () => {
+    vetos.assertNoVetado.mockRejectedValueOnce(
+      new ForbiddenException('vetado'),
+    );
+    await expect(service.aceptar('i1', 'u1', {}, AHORA)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(vetos.assertNoVetado).toHaveBeenCalledWith('u1', 'd1');
+    expect(orders.create).not.toHaveBeenCalled();
+    expect(invitaciones.aceptada).not.toHaveBeenCalled();
   });
 
   it('una invitación vieja que sugería transferencia se acepta en efectivo', async () => {

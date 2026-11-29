@@ -46,4 +46,13 @@ export class FirebaseAuthAdapter extends FirebaseAuthPort {
       .auth()
       .generatePasswordResetLink(email, actionCodeSettings);
   }
+
+  generateEmailVerificationLink(
+    email: string,
+    actionCodeSettings?: auth.ActionCodeSettings,
+  ): Promise<string> {
+    return this.adminApp
+      .auth()
+      .generateEmailVerificationLink(email, actionCodeSettings);
+  }
 }

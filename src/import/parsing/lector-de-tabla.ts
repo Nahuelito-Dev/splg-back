@@ -2,8 +2,9 @@ import {
   BadRequestException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
-import { Workbook, CellValue } from 'exceljs';
+import type { CellValue } from 'exceljs';
 import { Readable } from 'stream';
+import { crearCargadorDiferido } from '../../carga-diferida';
 import { ImportFormat } from '../domain/import.enums';
 import { decodificarCsv, parsearCsv } from './csv-parser';
 
@@ -14,6 +15,8 @@ export interface FilaDeArchivo {
 }
 
 const FIRMA_ZIP = [0x50, 0x4b, 0x03, 0x04];
+
+const cargarExcel = crearCargadorDiferido<typeof import('exceljs')>('exceljs');
 
 /**
  * El formato sale de la extensión y se confirma con el contenido: un `.xlsx`
@@ -59,6 +62,7 @@ export function textoDeCelda(valor: CellValue | undefined): string {
 }
 
 async function leerXlsx(contenido: Buffer): Promise<FilaDeArchivo[]> {
+  const { Workbook } = await cargarExcel();
   const libro = new Workbook();
   try {
     await libro.xlsx.read(Readable.from([contenido]));

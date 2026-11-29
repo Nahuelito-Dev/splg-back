@@ -591,7 +591,7 @@ describe('Matriz HTTP: empresa propia de la plataforma (e2e)', () => {
         antes: propiaMarcada,
         body: (c) => ({
           email: `otro.${randomUUID().slice(0, 6)}@splg.local`,
-          password: 'Test1234',
+          password: 'Fixture-Pass-2026x',
           full_name: 'Admin Ajeno',
           phone_number: '+5493764990177',
           rol: 'admin',
@@ -607,7 +607,7 @@ describe('Matriz HTTP: empresa propia de la plataforma (e2e)', () => {
         antes: propiaMarcada,
         body: () => ({
           email: `super.${randomUUID().slice(0, 6)}@splg.local`,
-          password: 'Test1234',
+          password: 'Fixture-Pass-2026x',
           full_name: 'Otro Super',
           phone_number: '+5493764990178',
           rol: 'super_admin',

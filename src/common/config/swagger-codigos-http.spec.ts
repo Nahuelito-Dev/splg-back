@@ -133,7 +133,7 @@ describe('Swagger: códigos HTTP documentados', () => {
     expect(r['403']?.description).toMatch(/SUPPORT_EMERGENCY_DISABLED/);
     expect(r['409']?.description).toMatch(/SUPPORT_SESSION_ALREADY_ACTIVE/);
     expect(r['409']?.description).toMatch(/SUPPORT_REQUEST_ALREADY_PENDING/);
-    expect(r['409']?.description).toMatch(/SUPPORT_COMPANY_SUSPENDED/);
+    expect(r['409']?.description).not.toMatch(/SUPPORT_COMPANY_SUSPENDED/);
   });
 
   it('modo soporte: DELETE /support-sessions/{id} declara 204, 400, 404 y 409', () => {

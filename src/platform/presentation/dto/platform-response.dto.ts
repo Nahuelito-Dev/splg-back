@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { DistributorStatus } from '../../../distributor/entities/distributor.entity';
+import { SubscriptionStatus } from '../../modules/entities/distributor-subscription.entity';
 import {
   ProcessHealth,
   ProcessName,
@@ -56,6 +57,18 @@ export class CompanyMetricsDto {
   customers!: number;
 }
 
+/** El último cambio de estado de una empresa (resumen del historial). */
+export class CompanyLastStatusChangeDto {
+  @ApiProperty({ enum: SubscriptionStatus, description: 'Estado al que pasó' })
+  status!: SubscriptionStatus;
+
+  @ApiProperty()
+  reason!: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  at!: Date;
+}
+
 export class CompanyListItemDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -76,6 +89,24 @@ export class CompanyListItemDto {
 
   @ApiProperty({ enum: DistributorStatus })
   status!: DistributorStatus;
+
+  @ApiProperty({
+    enum: SubscriptionStatus,
+    nullable: true,
+    required: false,
+    description:
+      'Estado de la suscripción: el punto de verdad (`trial` = en prueba). `status` queda como reflejo (`suspended` o `active`)',
+  })
+  subscriptionStatus?: SubscriptionStatus | null;
+
+  @ApiProperty({
+    type: () => CompanyLastStatusChangeDto,
+    nullable: true,
+    required: false,
+    description:
+      'Último cambio de estado del historial (`GET /v3/platform/companies/:id/status-history`), o null si nunca cambió',
+  })
+  lastStatusChange?: CompanyLastStatusChangeDto | null;
 
   @ApiProperty({
     description:
@@ -250,6 +281,24 @@ export class CompanyProfileDto {
 
   @ApiProperty({ enum: DistributorStatus })
   status!: DistributorStatus;
+
+  @ApiProperty({
+    enum: SubscriptionStatus,
+    nullable: true,
+    required: false,
+    description:
+      'Estado de la suscripción: el punto de verdad (`trial` = en prueba). `status` queda como reflejo (`suspended` o `active`)',
+  })
+  subscriptionStatus?: SubscriptionStatus | null;
+
+  @ApiProperty({
+    type: () => CompanyLastStatusChangeDto,
+    nullable: true,
+    required: false,
+    description:
+      'Último cambio de estado del historial (`GET /v3/platform/companies/:id/status-history`), o null si nunca cambió',
+  })
+  lastStatusChange?: CompanyLastStatusChangeDto | null;
 
   @ApiProperty({
     description:

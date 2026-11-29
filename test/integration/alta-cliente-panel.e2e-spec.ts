@@ -94,7 +94,7 @@ describe('Alta de cliente desde el panel (e2e)', () => {
       .set(headers)
       .send({
         email: `cliente.${randomUUID().slice(0, 8)}@splg.local`,
-        password: 'Test1234',
+        password: 'Fixture-Pass-2026x',
         full_name: 'Cliente Nuevo',
         phone_number: telefonoDePrueba(),
         rol: 'customer',

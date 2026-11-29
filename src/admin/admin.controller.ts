@@ -74,7 +74,8 @@ export class AdminController {
     description: 'El usuario o la distribuidora (distributor_id) no existe',
   })
   @ApiConflictResponse({
-    description: 'El usuario ya tiene perfil de administrador',
+    description:
+      'El usuario ya tiene perfil de administrador · la empresa ya tiene el máximo de administradores de su plan (`PLAN_LIMIT_REACHED`)',
   })
   async create(
     @Body() createAdminDto: CreateAdminDto,

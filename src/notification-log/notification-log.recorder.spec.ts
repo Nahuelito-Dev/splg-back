@@ -113,6 +113,25 @@ describe('NotificationLogRecorder', () => {
     );
   });
 
+  it('el aviso de verificación de correo no guarda el mensaje del proveedor, que podría traer el link', async () => {
+    const { recorder, repo } = armar();
+    const link = 'https://x.test/__/auth/action?oobCode=SECRETO';
+    await expect(
+      recorder.conRegistro(
+        { ...aviso, contexto: { type: 'EMAIL_VERIFICATION' } },
+        () => Promise.reject(new Error(`rechazado ${link}`)),
+      ),
+    ).rejects.toThrow('rechazado');
+    await vaciar();
+    expect(repo.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'failed',
+        error: 'No se pudo enviar el correo',
+      }),
+    );
+    expect(JSON.stringify(repo.insert.mock.calls)).not.toContain('SECRETO');
+  });
+
   it('si el envío no tuvo efecto queda con el estado y el motivo que informa', async () => {
     const { recorder, repo } = armar();
     await recorder.conRegistro(

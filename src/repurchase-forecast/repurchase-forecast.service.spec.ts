@@ -14,6 +14,11 @@ import { RepurchaseForecastService } from './repurchase-forecast.service';
 import { RepurchaseInvitationService } from './repurchase-invitation.service';
 import { RepurchaseNotifier } from './repurchase-notifier';
 import { RepurchaseSuggestionService } from './repurchase-suggestion.service';
+import { VetoDeClientesService } from '../customer/veto/veto-de-clientes.service';
+const vetos = {
+  assertNoVetado: jest.fn(() => Promise.resolve()),
+  vigentesDe: jest.fn(() => Promise.resolve(new Map<string, unknown>())),
+};
 
 const DIA = 86_400_000;
 const AHORA = new Date('2026-10-31T12:00:00Z');
@@ -135,6 +140,7 @@ describe('RepurchaseForecastService', () => {
       sugerencias as unknown as RepurchaseSuggestionService,
       pedidos as unknown as OrderLookupService,
       notifier as unknown as RepurchaseNotifier,
+      vetos as unknown as VetoDeClientesService,
     );
   });
 
@@ -162,6 +168,21 @@ describe('RepurchaseForecastService', () => {
         notifyAt: AHORA,
       });
       expect(notifier.invitar).toHaveBeenCalledTimes(1);
+    });
+
+    it('a un cliente vetado por la empresa no se lo invita (ni se lo evalúa)', async () => {
+      estimator.estimar.mockResolvedValue([cliente('u1', 2), cliente('u2', 2)]);
+      vetos.vigentesDe.mockResolvedValueOnce(new Map([['u1', {}]]));
+
+      const r = await service.ejecutar('d1', AHORA);
+
+      expect(vetos.vigentesDe).toHaveBeenCalledWith(['u1', 'u2'], 'd1');
+      expect(r.evaluated).toBe(1);
+      expect(r.invited).toBe(1);
+      expect(invitaciones.abrir).toHaveBeenCalledTimes(1);
+      expect(invitaciones.abrir).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'u2' }),
+      );
     });
 
     it('consulta los pedidos recientes y las últimas invitaciones con los parámetros de la distribuidora', async () => {

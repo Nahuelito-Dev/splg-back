@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import Decimal from 'decimal.js';
@@ -27,6 +28,11 @@ import {
 import { OrderAddressChange } from '../entities/order-address-change.entity';
 import { OrderStatusHistory } from '../entities/order-status-history.entity';
 import { RedisService } from '../../redis/redis.service';
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
+const vetos = {
+  assertNoVetado: jest.fn(() => Promise.resolve()),
+  vigentesDe: jest.fn(() => Promise.resolve(new Map<string, unknown>())),
+};
 
 /**
  * CU-127: el cliente dueño cambia la dirección de un pedido pendiente o
@@ -146,6 +152,7 @@ describe('ChangeOrderAddressUseCase', () => {
           }),
         ),
       } as unknown as RedisService,
+      vetos as unknown as VetoDeClientesService,
     );
   });
 
@@ -201,6 +208,15 @@ describe('ChangeOrderAddressUseCase', () => {
       );
       expect(locked?.paymentSurchargePercentage).toBe(7.5);
     });
+  });
+
+  it('un cliente vetado por la empresa no cambia la dirección de su pedido: 403 y no escribe', async () => {
+    vetos.assertNoVetado.mockRejectedValueOnce(
+      new ForbiddenException('vetado'),
+    );
+    await expect(cambiar()).rejects.toBeInstanceOf(ForbiddenException);
+    expect(vetos.assertNoVetado).toHaveBeenCalledWith('c1', 'd1');
+    expect(manager.save).not.toHaveBeenCalled();
   });
 
   it('pendiente: guarda la dirección y el punto, asienta el cambio y vuelve a ofrecer', async () => {
@@ -392,6 +408,7 @@ describe('ChangeOrderAddressUseCase', () => {
       {
         withLock: jest.fn().mockResolvedValue({ obtenido: false }),
       } as unknown as RedisService,
+      vetos as unknown as VetoDeClientesService,
     );
     await expect(
       sinLock.execute('o1', { addressId: 'a2' }, 'c1', 'd1'),

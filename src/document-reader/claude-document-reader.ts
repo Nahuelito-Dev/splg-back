@@ -1,7 +1,10 @@
-import Anthropic from '@anthropic-ai/sdk';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import type Anthropic from '@anthropic-ai/sdk';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
+import {
+  crearCargadorDiferido,
+  crearCargadorPerezoso,
+} from '../carga-diferida';
 import { PRECIO_HAIKU_5_5_USD_POR_MILLON } from '../assistant-ai/precio-del-modelo';
 
 import {
@@ -22,7 +25,10 @@ import {
 
 /** Cliente de Anthropic inyectable: los tests lo reemplazan y no gastan crédito. */
 export const CLIENTE_ANTHROPIC = 'CLIENTE_ANTHROPIC';
-export type ClienteAnthropic = Pick<Anthropic, 'beta'>;
+export interface ClienteAnthropic {
+  messages: Pick<Anthropic['messages'], 'create'>;
+  beta: { messages: Pick<Anthropic['beta']['messages'], 'create'> };
+}
 
 /** Modelo y esfuerzo del lector; se cambian por entorno sin tocar el código. */
 export interface ConfiguracionDelLector {
@@ -38,6 +44,14 @@ const TIPOS_DE_IMAGEN = ['image/jpeg', 'image/png', 'image/webp'] as const;
 type TipoDeImagen = (typeof TIPOS_DE_IMAGEN)[number];
 const esImagen = (mimeType: string): mimeType is TipoDeImagen =>
   (TIPOS_DE_IMAGEN as readonly string[]).includes(mimeType);
+
+const cargarAnthropic =
+  crearCargadorPerezoso<typeof import('@anthropic-ai/sdk')>(
+    '@anthropic-ai/sdk',
+  );
+const cargarFormatoDeSalida = crearCargadorDiferido<
+  typeof import('@anthropic-ai/sdk/helpers/beta/zod')
+>('@anthropic-ai/sdk/helpers/beta/zod');
 
 /**
  * Precios de lista en dólares por millón de tokens, para estimar el costo. La
@@ -252,6 +266,7 @@ export class ClaudeDocumentReader extends DocumentReaderPort {
     const bloque = this.bloqueDelArchivo(archivo);
     if (!bloque) return null;
     try {
+      const { betaZodOutputFormat } = await cargarFormatoDeSalida();
       // `parse` arroja antes de entregarnos usage si el JSON no valida. Con
       // `create` la respuesta (y su consumo) siempre llega hasta acá.
       const respuesta = await this.cliente.beta.messages.create({
@@ -315,6 +330,7 @@ export class ClaudeDocumentReader extends DocumentReaderPort {
       }
       return this.armar(resultado.data, respuesta.model, respuesta.usage);
     } catch (error) {
+      const Anthropic = cargarAnthropic().default;
       if (error instanceof Anthropic.APIError) {
         this.logger.warn(
           `El servicio de lectura respondió ${error.status}: ${error.message}`,

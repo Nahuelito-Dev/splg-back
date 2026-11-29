@@ -1,7 +1,12 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConsentimientoService } from './consentimiento/consentimiento.service';
+import { UserConsent } from './entities/user-consent.entity';
 import { RegistroController } from './registro.controller';
 import { EmployeeAccountController } from './employee-account.controller';
 import { GrantEmployeeAccountUseCase } from './grant-employee-account.use-case';
+import { RegistroV3Controller } from './registro-v3.controller';
 import { RegistroService } from './registro.service';
 import { UsersModule } from '../users/users.module';
 import { RoleModule } from '../role/role.module';
@@ -18,6 +23,8 @@ import { DistributorModule } from '../distributor/distributor.module';
  */
 @Module({
   imports: [
+    ConfigModule,
+    TypeOrmModule.forFeature([UserConsent]),
     UsersModule,
     RoleModule,
     CustomersModule,
@@ -27,8 +34,16 @@ import { DistributorModule } from '../distributor/distributor.module';
     EmployeeModule,
     RepurchaseModule, // CU-143: consumo declarado al registrarse
   ],
-  controllers: [RegistroController, EmployeeAccountController],
-  providers: [RegistroService, GrantEmployeeAccountUseCase],
+  controllers: [
+    RegistroController,
+    RegistroV3Controller,
+    EmployeeAccountController,
+  ],
+  providers: [
+    RegistroService,
+    GrantEmployeeAccountUseCase,
+    ConsentimientoService,
+  ],
   exports: [RegistroService],
 })
 export class RegistroModule {}

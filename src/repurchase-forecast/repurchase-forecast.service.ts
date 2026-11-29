@@ -1,3 +1,4 @@
+import { VetoDeClientesService } from '../customer/veto/veto-de-clientes.service';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { OrderLookupService } from '../order/lookup/order-lookup.service';
 import { momentoDelAviso } from './domain/ajuste-por-cliente';
@@ -71,6 +72,7 @@ export class RepurchaseForecastService {
     private readonly sugerencias: RepurchaseSuggestionService,
     private readonly pedidos: OrderLookupService,
     private readonly notifier: RepurchaseNotifier,
+    private readonly vetos: VetoDeClientesService,
   ) {}
 
   /**
@@ -153,11 +155,13 @@ export class RepurchaseForecastService {
       );
     }
     const expired = dryRun ? 0 : await this.vencer(ahora, distributorId);
-    const estimadas = await this.estimator.estimar(
+    // A un cliente vetado por la empresa no se lo invita: ni se evalúa.
+    const todas = await this.estimator.estimar(distributorId, ahora, params);
+    const vetados = await this.vetos.vigentesDe(
+      todas.map((c) => c.userId),
       distributorId,
-      ahora,
-      params,
     );
+    const estimadas = todas.filter((c) => !vetados.has(c.userId));
     const [recientes, ultimas] = await Promise.all([
       this.pedidos.clientesConPedidoVigente(
         distributorId,

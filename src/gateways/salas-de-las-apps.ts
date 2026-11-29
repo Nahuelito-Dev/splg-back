@@ -113,14 +113,22 @@ export async function salirDeLaConversacion(
   return { ok: true };
 }
 
-/** «Escribiendo…» de una app: uno cada 3 s por conexión y sólo desde una sala en la que entró. */
-export function pedirEscribiendo(
+/**
+ * «Escribiendo…» de una app: uno cada 3 s por conexión y sólo desde una sala en
+ * la que entró. La sala se ganó al entrar, pero la empresa pudo suspenderse
+ * (o apagar el chat) con la conexión abierta: antes de reenviar se revalida
+ * contra `AccesoDeLaEmpresa` (vía `chatHabilitado`, con su caché) y, si ya no
+ * corresponde, se la saca de la sala y no se reenvía nada. Falla cerrado.
+ */
+export async function pedirEscribiendo(
   client: SocketDeSplg,
   cuerpo: unknown,
   userId: string,
   punta: PuntaDeLaApp,
   events: EventEmitter2 | undefined,
-): void {
+  participacion: ParticipacionEnConversaciones | undefined,
+  logger: Logger,
+): Promise<void> {
   const conversationId = idDeConversacion(cuerpo);
   if (!conversationId || !events) return;
   const ahora = Date.now();
@@ -130,10 +138,31 @@ export function pedirEscribiendo(
   ) {
     return;
   }
-  if (!client.rooms.has(salaDeConversacionDeLaApp(conversationId, punta))) {
+  const sala = salaDeConversacionDeLaApp(conversationId, punta);
+  if (!client.rooms.has(sala)) return;
+  client.data.ultimoEscribiendo = ahora;
+  if (!(await chatSigueHabilitado(participacion, conversationId, logger))) {
+    await client.leave(sala);
     return;
   }
-  client.data.ultimoEscribiendo = ahora;
   const pedido: EscribiendoDeLaApp = { conversationId, userId, punta };
   events.emit(EVENTO_ESCRIBIENDO_DE_LA_APP, pedido);
+}
+
+/** La empresa de la conversación sigue operando con el chat (no suspendida, módulo prendido). */
+async function chatSigueHabilitado(
+  participacion: ParticipacionEnConversaciones | undefined,
+  conversationId: string,
+  logger: Logger,
+): Promise<boolean> {
+  if (!participacion) return false;
+  try {
+    const c = await participacion.deConversacion(conversationId);
+    return c !== null && (await participacion.chatHabilitado(c.distributorId));
+  } catch (error) {
+    logger.warn(
+      `No se pudo revalidar la sala de ${conversationId}: ${errorMessage(error)}`,
+    );
+    return false;
+  }
 }

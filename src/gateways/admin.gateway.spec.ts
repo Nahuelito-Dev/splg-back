@@ -102,6 +102,22 @@ describe('AdminGateway', () => {
       expect(c.disconnect).toHaveBeenCalled();
     });
 
+    it('al rechazar por rol le avisa el motivo con el código de la API', async () => {
+      identidades.identificar.mockResolvedValue({
+        userId: 'u1',
+        email: 'cliente@splg.com',
+        role: RoleType.CUSTOMER,
+        distributorId: null,
+      });
+      const c = client();
+      await gateway.handleConnection(c as unknown as SocketDeSplg);
+      expect(c.emit).toHaveBeenCalledWith('server:auth-rejected', {
+        code: 'INVALID_CLIENT_SOURCE_ROLE',
+        message: 'Tu rol no tiene acceso a esta aplicación',
+      });
+      expect(c.disconnect).toHaveBeenCalled();
+    });
+
     it('un admin de empresa se une a la sala DE SU distribuidora', async () => {
       identidades.identificar.mockResolvedValue({
         userId: 'u1',

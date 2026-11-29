@@ -108,6 +108,9 @@ function asegurarNacimientoAnteriorAlIngreso(
   }
 }
 
+/** Lo que la baja de un usuario agrega a las notas de su legajo egresado. */
+export const NOTA_BAJA_DE_USUARIO = 'Baja del usuario';
+
 @Injectable()
 export class EmployeeService {
   private readonly logger = new Logger(EmployeeService.name);
@@ -497,6 +500,7 @@ export class EmployeeService {
   async egresarPorBajaDeUsuario(
     manager: EntityManager,
     userId: string,
+    opciones: { sinChequeos?: boolean } = {},
   ): Promise<void> {
     const repo = manager.getRepository(Employee);
     const empleado = await repo.findOne({
@@ -505,15 +509,25 @@ export class EmployeeService {
     });
     if (!empleado) return;
 
+    // Lo que había antes, para que restaurar la cuenta lo devuelva igual.
+    empleado.userRemoval = {
+      userId,
+      status: empleado.status,
+      terminationDate: empleado.terminationDate,
+      terminationReason: empleado.terminationReason,
+      notes: empleado.notes,
+    };
     if (empleado.status === EmployeeStatus.ACTIVE) {
-      const motivos = await this.rules.motivosQueImpidenElEgreso(
-        manager,
-        empleado,
-      );
-      if (motivos.length > 0) {
-        throw new ConflictException(
-          `No se puede dar de baja al usuario: ${motivos.join('; ')}`,
+      if (!opciones.sinChequeos) {
+        const motivos = await this.rules.motivosQueImpidenElEgreso(
+          manager,
+          empleado,
         );
+        if (motivos.length > 0) {
+          throw new ConflictException(
+            `No se puede dar de baja al usuario: ${motivos.join('; ')}`,
+          );
+        }
       }
       const hoy = diaArgentino();
       empleado.status = EmployeeStatus.TERMINATED;
@@ -521,10 +535,49 @@ export class EmployeeService {
         hoy < empleado.hireDate ? empleado.hireDate : hoy;
       empleado.terminationReason = EmployeeTerminationReason.OTHER;
       empleado.notes = empleado.notes
-        ? `${empleado.notes}\nBaja del usuario`
-        : 'Baja del usuario';
+        ? `${empleado.notes}\n${NOTA_BAJA_DE_USUARIO}`
+        : NOTA_BAJA_DE_USUARIO;
     }
     empleado.userId = null;
+    await repo.save(empleado);
+  }
+
+  /**
+   * Restaurar una cuenta devuelve su legajo como estaba antes de la baja:
+   * vuelve a quedar vinculado a la cuenta y, si la baja lo había egresado, vuelve
+   * a ser activo con las notas y fechas de antes. Si el legajo cambió después
+   * de la baja (se lo reingresó, se lo vinculó a otra cuenta) sólo se lo
+   * vuelve a vincular cuando sigue sin cuenta, y no se le toca el estado.
+   * Sin registro de la baja (anterior a este registro) no hay legajo que
+   * devolver y no hace nada.
+   */
+  async reponerPorRestauracionDeUsuario(
+    manager: EntityManager,
+    userId: string,
+  ): Promise<void> {
+    const repo = manager.getRepository(Employee);
+    const empleado = await repo
+      .createQueryBuilder('e')
+      .setLock('pessimistic_write')
+      .where(`e.user_removal ->> 'userId' = :userId`, { userId })
+      .getOne();
+    if (!empleado) return;
+    const previo = empleado.userRemoval;
+    empleado.userRemoval = null;
+    if (empleado.userId === null && previo) {
+      empleado.userId = userId;
+      const comoLoDejoLaBaja =
+        previo.status === EmployeeStatus.ACTIVE &&
+        empleado.status === EmployeeStatus.TERMINATED &&
+        empleado.terminationReason === EmployeeTerminationReason.OTHER &&
+        (empleado.notes ?? '').endsWith(NOTA_BAJA_DE_USUARIO);
+      if (comoLoDejoLaBaja) {
+        empleado.status = previo.status;
+        empleado.terminationDate = previo.terminationDate;
+        empleado.terminationReason = previo.terminationReason;
+        empleado.notes = previo.notes;
+      }
+    }
     await repo.save(empleado);
   }
 

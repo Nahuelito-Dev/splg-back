@@ -28,10 +28,12 @@ import {
   PERMISO_PARA_ESCRIBIR,
 } from './participacion-en-conversaciones.service';
 import {
+  avisarRechazo,
   salaDeUsuario,
   type DatosDeSocket,
   type SocketDeSplg,
 } from './socket-data';
+import { CODIGOS_DE_ERROR } from '../common/errors/con-codigo';
 
 /**
  * Canal de tiempo real del PANEL ADMIN. A diferencia de customers/drivers (salas
@@ -197,6 +199,11 @@ export class AdminGateway implements OnGatewayConnection, OnGatewayDisconnect {
     ) {
       this.logger.warn(
         `🚫 ${identidad.email} quiso entrar al panel con rol ${identidad.role}`,
+      );
+      avisarRechazo(
+        client,
+        CODIGOS_DE_ERROR.INVALID_CLIENT_SOURCE_ROLE,
+        'Tu rol no tiene acceso a esta aplicación',
       );
       client.disconnect();
       return;
@@ -739,7 +746,8 @@ export class AdminGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
-  private static salaDeDistribuidora(distributorId: string): string {
+  /** Sala del personal de una empresa en el panel (también la corta la suspensión). */
+  static salaDeDistribuidora(distributorId: string): string {
     return `admins:${distributorId}`;
   }
 

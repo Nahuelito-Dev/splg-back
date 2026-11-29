@@ -20,6 +20,8 @@ import { DistributorService } from '../distributor/distributor.service';
 import { RoleType } from '../common/constants/role-type.enum';
 import type { Solicitante } from './politica-de-registro';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { ConsentimientoService } from './consentimiento/consentimiento.service';
+import { TopesDelPlanService } from '../platform/access/topes-del-plan.service';
 import { EVENTO_USUARIO_REGISTRADO } from './events/usuario-registrado.event';
 
 /**
@@ -61,6 +63,8 @@ describe('RegistroService', () => {
   let employees: { crearParaUsuario: jest.Mock; vincularUsuario: jest.Mock };
   let eventos: { emit: jest.Mock };
   let consumption: { calcularDeclaracion: jest.Mock };
+  let consentimientos: { resolver: jest.Mock; registrar: jest.Mock };
+  let topes: { asegurarLugar: jest.Mock };
   let service: RegistroService;
 
   beforeEach(() => {
@@ -93,6 +97,11 @@ describe('RegistroService', () => {
     employees = { crearParaUsuario: jest.fn(), vincularUsuario: jest.fn() };
     eventos = { emit: jest.fn() };
     consumption = { calcularDeclaracion: jest.fn() };
+    consentimientos = {
+      resolver: jest.fn().mockReturnValue([]),
+      registrar: jest.fn().mockResolvedValue(undefined),
+    };
+    topes = { asegurarLugar: jest.fn().mockResolvedValue(undefined) };
     const dataSource = {
       transaction: (fn: (m: EntityManager) => Promise<unknown>) => fn(manager),
     };
@@ -109,6 +118,8 @@ describe('RegistroService', () => {
       employees as unknown as EmployeeService,
       eventos as unknown as EventEmitter2,
       consumption as unknown as ConsumptionService,
+      consentimientos as unknown as ConsentimientoService,
+      topes as unknown as TopesDelPlanService,
     );
   });
 
@@ -346,6 +357,81 @@ describe('RegistroService', () => {
     });
   });
 
+  describe('topes del plan (choferes y administradores)', () => {
+    const adminActor: Solicitante = {
+      tipo: 'usuario',
+      usuario: {
+        user_id: 'admin-1',
+        role: RoleType.ADMIN,
+        distributor_id: 'd1',
+      } as AuthenticatedUser,
+    };
+    const topeAlcanzado = (): ConflictException =>
+      Object.assign(new ConflictException('tope'), {
+        code: 'PLAN_LIMIT_REACHED',
+      });
+
+    it('un chofer toma el lugar de su empresa en la transacción, antes de crear el usuario', async () => {
+      await service.registrar(
+        alta({ rol: RoleType.DELIVERY, distributorId: 'd1' }),
+        { tipo: 'sistema' },
+      );
+      expect(topes.asegurarLugar).toHaveBeenCalledWith(
+        manager,
+        'd1',
+        RoleType.DELIVERY,
+      );
+      expect(topes.asegurarLugar.mock.invocationCallOrder[0]).toBeLessThan(
+        users.crearEnTransaccion.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('un admin también, y con la empresa del solicitante', async () => {
+      await service.registrar(
+        alta({ rol: RoleType.ADMIN, staffRoleId: 'r-2' }),
+        adminActor,
+      );
+      expect(topes.asegurarLugar).toHaveBeenCalledWith(
+        manager,
+        'd1',
+        RoleType.ADMIN,
+      );
+    });
+
+    it('la cuenta de un empleado (CU-182) es la misma alta: respeta el tope', async () => {
+      await service.registrar(
+        alta({ rol: RoleType.DELIVERY, distributorId: 'd1', employeeId: 'e1' }),
+        adminActor,
+      );
+      expect(topes.asegurarLugar).toHaveBeenCalledTimes(1);
+    });
+
+    it('con el tope alcanzado: 409 PLAN_LIMIT_REACHED, no se crea el usuario y se borra la cuenta de Firebase', async () => {
+      topes.asegurarLugar.mockRejectedValue(topeAlcanzado());
+      await expect(
+        service.registrar(
+          alta({ rol: RoleType.DELIVERY, distributorId: 'd1' }),
+          { tipo: 'sistema' },
+        ),
+      ).rejects.toMatchObject({ code: 'PLAN_LIMIT_REACHED' });
+      expect(users.crearEnTransaccion).not.toHaveBeenCalled();
+      expect(deliveries.crearPerfil).not.toHaveBeenCalled();
+      expect(firebase.deleteUserSafe).toHaveBeenCalledWith(
+        'uid-nuevo',
+        expect.anything(),
+      );
+      expect(eventos.emit).not.toHaveBeenCalled();
+    });
+
+    it('un cliente y un super admin no cuentan para ningún tope', async () => {
+      await service.registrar(alta(), { tipo: 'anonimo' });
+      await service.registrar(alta({ rol: RoleType.SUPER_ADMIN }), {
+        tipo: 'sistema',
+      });
+      expect(topes.asegurarLugar).not.toHaveBeenCalled();
+    });
+  });
+
   it('un super admin va al perfil de admin sin distribuidora', async () => {
     await service.registrar(alta({ rol: RoleType.SUPER_ADMIN }), {
       tipo: 'sistema',
@@ -389,6 +475,85 @@ describe('RegistroService', () => {
       expect.anything(),
     );
     expect(eventos.emit).not.toHaveBeenCalled();
+  });
+
+  describe('consentimiento (Ley 25.326)', () => {
+    const consentimiento = {
+      pedido: {
+        acceptedTerms: true,
+        termsVersion: '2026-11-17',
+        acceptedPrivacy: true,
+        privacyVersion: '2026-11-17',
+      },
+      exigido: true,
+      ip: '1.2.3.4',
+      userAgent: 'jest',
+    };
+    const aceptados = [
+      { tipo: 'TERMS', version: '2026-11-17' },
+      { tipo: 'PRIVACY', version: '2026-11-17' },
+    ];
+
+    it('lo guarda en la misma transacción del alta, con el usuario recién creado', async () => {
+      consentimientos.resolver.mockReturnValue(aceptados);
+
+      await service.registrar(
+        alta(),
+        { tipo: 'anonimo' },
+        null,
+        consentimiento,
+      );
+
+      expect(consentimientos.resolver).toHaveBeenCalledWith(
+        consentimiento.pedido,
+        true,
+      );
+      expect(consentimientos.registrar).toHaveBeenCalledWith(
+        manager,
+        'u1',
+        aceptados,
+        consentimiento,
+      );
+    });
+
+    it('un consentimiento inválido corta antes de la base y de Firebase', async () => {
+      consentimientos.resolver.mockImplementation(() => {
+        throw new BadRequestException('no aceptó');
+      });
+
+      await expect(
+        service.registrar(alta(), { tipo: 'anonimo' }, null, consentimiento),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(users.assertDisponible).not.toHaveBeenCalled();
+      expect(firebase.createUserSafe).not.toHaveBeenCalled();
+    });
+
+    it('si falla el guardado del consentimiento, se revierte el alta y se borra la cuenta de Firebase', async () => {
+      consentimientos.resolver.mockReturnValue(aceptados);
+      consentimientos.registrar.mockRejectedValue(new Error('se cayó la base'));
+
+      await expect(
+        service.registrar(alta(), { tipo: 'anonimo' }, null, consentimiento),
+      ).rejects.toThrow();
+
+      expect(firebase.deleteUserSafe).toHaveBeenCalledWith(
+        'uid-nuevo',
+        expect.anything(),
+      );
+      expect(eventos.emit).not.toHaveBeenCalled();
+    });
+
+    it('sin consentimiento (rutas anteriores) el alta sigue como siempre', async () => {
+      await service.registrar(alta(), { tipo: 'anonimo' });
+
+      expect(consentimientos.resolver).not.toHaveBeenCalled();
+      expect(consentimientos.registrar).not.toHaveBeenCalled();
+      expect(eventos.emit).toHaveBeenCalledWith(
+        EVENTO_USUARIO_REGISTRADO,
+        expect.anything(),
+      );
+    });
   });
 
   it('la política corre antes que todo: un anónimo no crea un admin', async () => {

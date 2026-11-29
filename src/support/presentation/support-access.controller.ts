@@ -23,6 +23,7 @@ import { Auth } from '../../common/decorators/auth.decorator';
 import { CurrentDistributor } from '../../common/decorators/current-distributor.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permiso } from '../../common/decorators/permiso.decorator';
+import { SinControlDeAcceso } from '../../common/decorators/sin-control-de-acceso.decorator';
 import { SupportAccessService } from '../application/support-access.service';
 import { SupportSessionsService } from '../application/support-sessions.service';
 import { ApproveSupportAccessDto } from './dto/approve-support-access.dto';
@@ -46,9 +47,14 @@ import { SupportSessionPresenter } from './support-session.presenter';
  * sólo `admin`; el tenant es el de su perfil). Una sesión de otra empresa es
  * 404. El administrador general no entra acá: ni siquiera en modo soporte, que
  * es de sólo lectura y no puede aprobarse a sí mismo.
+ *
+ * `@SinControlDeAcceso()`: una empresa suspendida sigue decidiendo quién mira
+ * sus datos (aprobar, rechazar o revocar un acceso y su política); la
+ * plataforma puede pedir soporte sobre una suspendida.
  */
 @ApiTags('Support access')
 @Auth(RoleType.ADMIN)
+@SinControlDeAcceso()
 @Controller({ path: 'support-access', version: '2' })
 export class SupportAccessController {
   constructor(

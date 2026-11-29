@@ -1,4 +1,5 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Post, Req } from '@nestjs/common';
+import type { Request } from 'express';
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
@@ -11,10 +12,9 @@ import {
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { RegistroService } from './registro.service';
-import {
-  RegistrarClienteDto,
-  RegistrarUsuarioDto,
-} from './dto/registrar-usuario.dto';
+import type { PedidoDeConsentimiento } from './consentimiento/consentimiento.service';
+import { RegistrarUsuarioDto } from './dto/registrar-usuario.dto';
+import { RegistrarClienteConConsentimientoDto } from './dto/consentimiento.dto';
 import { Public } from '../common/decorators/isPublic.decorator';
 import { Auth } from '../common/decorators/auth.decorator';
 import { CurrentDistributor } from '../common/decorators/current-distributor.decorator';
@@ -34,6 +34,31 @@ import { Permiso } from '../common/decorators/permiso.decorator';
  * Viven en este controlador y no en el de `users` porque el alta depende de
  * los módulos de cada perfil, que a su vez dependen de `users`.
  */
+/** Sólo los campos del consentimiento: el resto del cuerpo (la contraseña) no sale del controlador. */
+export function pedidoDeConsentimiento(
+  dto: PedidoDeConsentimiento,
+): PedidoDeConsentimiento {
+  return {
+    acceptedTerms: dto.acceptedTerms,
+    termsVersion: dto.termsVersion,
+    acceptedPrivacy: dto.acceptedPrivacy,
+    privacyVersion: dto.privacyVersion,
+  };
+}
+
+/** Desde dónde se registra: la IP y el agente de la request. */
+export function origenDelConsentimiento(req: Request): {
+  ip: string | null;
+  userAgent: string | null;
+} {
+  const ip: unknown = req.ip;
+  const agente = req.headers['user-agent'];
+  return {
+    ip: typeof ip === 'string' && ip ? ip : null,
+    userAgent: typeof agente === 'string' && agente ? agente : null,
+  };
+}
+
 @Controller()
 export class RegistroController {
   constructor(private readonly registro: RegistroService) {}
@@ -46,15 +71,28 @@ export class RegistroController {
   @ApiTags('Auth')
   @ApiOperation({ summary: 'Registrarse como cliente (CU-002)' })
   @ApiCreatedResponse({ type: UserResponseDto })
-  @ApiBadRequestResponse({ description: 'Datos inválidos' })
-  @ApiConflictResponse({ description: 'Email o teléfono ya en uso' })
+  @ApiBadRequestResponse({
+    description:
+      'Datos inválidos; `acceptedTerms` o `acceptedPrivacy` en `false` o una versión sin aceptar (`TERMS_NOT_ACCEPTED`, `PRIVACY_NOT_ACCEPTED`)',
+  })
+  @ApiConflictResponse({
+    description:
+      'Email o teléfono ya en uso; la versión aceptada no es la vigente (`TERMS_VERSION_OUTDATED`, `PRIVACY_VERSION_OUTDATED`)',
+  })
   @ApiTooManyRequestsResponse({ description: 'Demasiadas altas seguidas' })
   async registrarCliente(
-    @Body() dto: RegistrarClienteDto,
+    @Body() dto: RegistrarClienteConConsentimientoDto,
+    @Req() req: Request,
   ): Promise<UserResponseDto> {
     const user = await this.registro.registrar(
       { ...dto, rol: RoleType.CUSTOMER },
       { tipo: 'anonimo' },
+      null,
+      {
+        pedido: pedidoDeConsentimiento(dto),
+        exigido: false,
+        ...origenDelConsentimiento(req),
+      },
     );
     return UserMapper.toDto(user);
   }
@@ -73,14 +111,18 @@ export class RegistroController {
   @ApiCreatedResponse({ type: UserResponseDto })
   @ApiBadRequestResponse({
     description:
-      'Datos inválidos (p. ej.: Correo electrónico: tiene que ser un correo electrónico válido; Contraseña: tiene que tener al menos 6 caracteres)',
+      'Datos inválidos (p. ej.: Correo electrónico: tiene que ser un correo electrónico válido; Contraseña: tiene que tener al menos 6 caracteres); consentimiento rechazado (`TERMS_NOT_ACCEPTED`, `PRIVACY_NOT_ACCEPTED`)',
   })
-  @ApiConflictResponse({ description: 'Email o teléfono ya en uso' })
+  @ApiConflictResponse({
+    description:
+      'Email o teléfono ya en uso; la versión aceptada no es la vigente (`TERMS_VERSION_OUTDATED`, `PRIVACY_VERSION_OUTDATED`)',
+  })
   @ApiTooManyRequestsResponse({ description: 'Demasiadas altas seguidas' })
   registrarClienteRutaAnterior(
-    @Body() dto: RegistrarClienteDto,
+    @Body() dto: RegistrarClienteConConsentimientoDto,
+    @Req() req: Request,
   ): Promise<UserResponseDto> {
-    return this.registrarCliente(dto);
+    return this.registrarCliente(dto, req);
   }
 
   @Post('users')

@@ -128,7 +128,15 @@ export class CustomersGateway
   ): Promise<void> {
     const identidad = await this.identidades.obtener(client);
     if (!identidad) return;
-    pedirEscribiendo(client, cuerpo, identidad.userId, 'customer', this.events);
+    await pedirEscribiendo(
+      client,
+      cuerpo,
+      identidad.userId,
+      'customer',
+      this.events,
+      this.participacion,
+      this.logger,
+    );
   }
 
   /** Un evento del chat a la sala de una conversación del cliente. */

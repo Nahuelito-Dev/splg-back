@@ -11,7 +11,9 @@ import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthGuard } from './auth/guards/jwt-auth.guard';
 import {
   AppThrottlerGuard,
+  THROTTLER_ALTA_POR_IP,
   THROTTLER_CUENTA,
+  esAltaConGoogle,
   esRutaDeAcceso,
   esRutaDeSubida,
   THROTTLER_SUBIDAS,
@@ -28,6 +30,7 @@ import { ObservabilityModule } from './observability/observability.module';
 import { PlatformModule } from './platform/platform.module';
 import { PlatformAccessModule } from './platform/access/platform-access.module';
 import { ModuloGuard } from './platform/access/modulo.guard';
+import { EstadoDeLaEmpresaGuard } from './platform/access/estado-de-la-empresa.guard';
 import { UsersModule } from './users/users.module';
 import { AdminModule } from './admin/admin.module';
 import { AutoridadSobreCuentasModule } from './admin/autoridad-sobre-cuentas.module';
@@ -84,6 +87,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { enteroPositivoDeEnv } from './common/config/entero-positivo';
 import { EnvConfiguration } from './common/config/env.config';
 import { plataformaConfig } from './common/config/plataforma.config';
+import { consentimientoConfig } from './common/config/consentimiento.config';
 import { JoiValidationSchema } from './common/config/joi.validation';
 import { RedisModule } from './redis/redis.module';
 import { ImportModule } from './import/import.module';
@@ -111,7 +115,7 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
     // `SENTRY_DSN` el SDK no se inicializa y esto no manda nada.
     SentryModule.forRoot(),
     ConfigModule.forRoot({
-      load: [EnvConfiguration, plataformaConfig],
+      load: [EnvConfiguration, plataformaConfig, consentimientoConfig],
       validationSchema: JoiValidationSchema,
       isGlobal: true,
       // Los tests de integración reciben el entorno de sus contenedores: el
@@ -147,6 +151,14 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
           ttl: Number(process.env.THROTTLE_UPLOAD_TTL_MS ?? 60_000),
           limit: Number(process.env.THROTTLE_UPLOAD_LIMIT ?? 10),
           skipIf: (context) => !esRutaDeSubida(context),
+        },
+        // Cuarto cupo, SOLO en el alta con Google: va con token y el cupo
+        // general cuenta por sesión, así que se suma un techo por IP (10/min).
+        {
+          name: THROTTLER_ALTA_POR_IP,
+          ttl: 60_000,
+          limit: 10,
+          skipIf: (context) => !esAltaConGoogle(context),
         },
       ],
       // Storage en Redis: con más de una instancia, el rate-limit se cuenta de
@@ -333,6 +345,12 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
     {
       provide: APP_GUARD,
       useClass: AuthGuard,
+    },
+    {
+      // Empresa suspendida (justo después de AuthGuard, que resuelve el
+      // tenant): 403 `COMPANY_SUSPENDED` salvo las excepciones del guard.
+      provide: APP_GUARD,
+      useClass: EstadoDeLaEmpresaGuard,
     },
     {
       provide: APP_GUARD,

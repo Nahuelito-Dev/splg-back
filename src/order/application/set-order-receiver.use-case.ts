@@ -1,3 +1,4 @@
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
 import {
   ConflictException,
   Injectable,
@@ -24,7 +25,10 @@ export const MENSAJE_RECEPTOR_CANCELADO =
  */
 @Injectable()
 export class SetOrderReceiverUseCase {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly vetos: VetoDeClientesService,
+  ) {}
 
   async execute(
     orderId: string,
@@ -47,6 +51,7 @@ export class SetOrderReceiverUseCase {
       ) {
         throw new NotFoundException('Pedido no encontrado');
       }
+      await this.vetos.assertNoVetado(order.customerId, order.distributorId);
       if (order.status === OrderStatus.DELIVERED) {
         throw new ConflictException(MENSAJE_RECEPTOR_ENTREGADO);
       }

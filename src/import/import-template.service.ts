@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Workbook } from 'exceljs';
+import { crearCargadorDiferido } from '../carga-diferida';
 import { ImportFormat } from './domain/import.enums';
 import { ColumnaDeImportacion } from './domain/import.types';
 
@@ -12,6 +12,8 @@ export interface PlantillaGenerada {
 const TIPO_XLSX =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const TIPO_CSV = 'text/csv; charset=utf-8';
+
+const cargarExcel = crearCargadorDiferido<typeof import('exceljs')>('exceljs');
 
 function celdaCsv(valor: string): string {
   return /[";\r\n]/.test(valor) ? `"${valor.replace(/"/g, '""')}"` : valor;
@@ -45,6 +47,7 @@ export class ImportTemplateService {
   private async xlsx(
     columnas: ColumnaDeImportacion[],
   ): Promise<PlantillaGenerada> {
+    const { Workbook } = await cargarExcel();
     const libro = new Workbook();
     const hoja = libro.addWorksheet('Importación');
     hoja.columns = columnas.map((c) => ({

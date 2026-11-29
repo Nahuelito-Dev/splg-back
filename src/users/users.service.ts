@@ -10,9 +10,17 @@ import {
   NotFoundException,
   ConflictException,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, Brackets, EntityManager, In } from 'typeorm';
+import {
+  Repository,
+  DataSource,
+  Brackets,
+  EntityManager,
+  In,
+  IsNull,
+} from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { User } from './entities/user.entity';
 import {
@@ -20,28 +28,46 @@ import {
   EVENTO_CHOFER_DADO_DE_BAJA,
 } from '../delivery/events/chofer-dado-de-baja.event';
 import {
+  ChoferRestauradoEvent,
+  EVENTO_CHOFER_RESTAURADO,
+} from '../delivery/events/chofer-restaurado.event';
+import {
+  EVENTO_USUARIO_RESTAURADO,
+  UsuarioRestauradoEvent,
+} from './events/usuario-restaurado.event';
+import {
   EVENTO_USUARIO_DADO_DE_BAJA,
   UsuarioDadoDeBajaEvent,
 } from './events/usuario-dado-de-baja.event';
+import { cerrarSesionesDeLaCuenta } from '../auth/sesion/cerrar-sesiones-de-la-cuenta';
+import { MotivoDeCierreDeSesion } from '../auth/sesion/entities/user-session.entity';
 import { withTransactionRetry } from '../common/utils/with-transaction-retry';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { sinIndefinidos } from '../common/utils/sin-indefinidos.util';
 import { QueryUsersDto } from './dto/query-users.dto';
+import { QueryRemovedUsersDto } from './dto/query-removed-users.dto';
 import { ConfigService } from '@nestjs/config';
 import { bloquearCuentaParaBaja } from '../common/locks/cuenta-lock';
 import { FirebaseAuthPort } from '../firebase/ports/firebase-auth.port';
 
 import { traducirErrorDeBase } from '../common/errors/db-exceptions';
-import { errorMessage } from '../common/errors/error-message';
+import { errorCode, errorMessage } from '../common/errors/error-message';
+import { auditContext } from '../audit/data/audit-context';
 import { RoleType } from '../common/constants/role-type.enum';
 import { MessageResponseDto } from '../common/dtos/message-response.dto';
 import {
   BloqueoDeUsuarioDto,
   UsuarioExisteDto,
 } from './dto/usuarios-response.dto';
+import type { RemovedUserItemDto } from './dto/removed-users-response.dto';
 import { usuarioDeLaDistribuidora } from '../common/tenancy/pertenencia';
 import { emailIgualA, normalizarEmail } from '../common/utils/email.util';
 import { bloquearChoferes } from '../common/locks/chofer-lock';
+import { CODIGOS_DE_ERROR, conCodigo } from '../common/errors/con-codigo';
+import { TopesDelPlanService } from '../platform/access/topes-del-plan.service';
+import { Delivery } from '../delivery/entities/delivery.entity';
+import { Customer } from '../customer/entities/customer.entity';
+import { UserAddress } from '../user-address/entities/user-address.entity';
 import { OrderLookupService } from '../order/lookup/order-lookup.service';
 import { RedisService } from '../redis/redis.service';
 import {
@@ -54,6 +80,32 @@ import {
 const INTENTOS_DESHABILITAR_CUENTA = 3;
 const ESPERA_ENTRE_INTENTOS_MS = 200;
 
+/** Cuánto del usuario se carga al identificar una sesión. */
+export type PerfilDeSesion = 'completo' | 'liviano';
+
+const RELACIONES_DE_SESION: Record<PerfilDeSesion, readonly string[]> = {
+  completo: [
+    'role',
+    'customer',
+    'customer.declaredCylinderType',
+    'delivery',
+    'cars',
+    'addresses',
+    'admins',
+  ],
+  liviano: ['role', 'admins', 'delivery'],
+};
+
+/** SQLSTATE de una restricción única violada. */
+const UNICO_VIOLADO = '23505';
+
+function codigoDeLaBase(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const propio = errorCode(error);
+  if (propio) return propio;
+  return 'driverError' in error ? errorCode(error.driverError) : undefined;
+}
+
 /** Lo que el alta guarda en la fila del usuario. */
 export interface DatosDeUsuarioNuevo {
   email: string;
@@ -61,6 +113,37 @@ export interface DatosDeUsuarioNuevo {
   phoneNumber: string;
   firebaseUid: string;
   roleId: string;
+}
+
+interface FilaDeUsuarioDadoDeBaja {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  phone_number: string | null;
+  role: RoleType.DELIVERY | RoleType.ADMIN;
+  photo_key: string | null;
+  removed_at: Date;
+  removed_by_id: string | null;
+  removed_by_full_name: string | null;
+  employee_id: string | null;
+  plan_has_capacity: boolean;
+  restore_conflict: boolean;
+}
+
+/**
+ * La regla de conflicto al restaurar: otra cuenta activa con el mismo correo
+ * (sin distinguir mayúsculas) o el mismo teléfono. La usan `restore` y el
+ * listado de bajas (`canRestore`), para que no se contradigan.
+ */
+function cuentaActivaConElMismoContacto(
+  userId: string,
+  email: string,
+  phone: string,
+): string {
+  return `SELECT 1 FROM "user" otra
+        WHERE otra.user_id <> ${userId} AND otra."deletedAt" IS NULL
+          AND ((${email}::text IS NOT NULL AND lower(otra.email) = lower(${email}))
+            OR (${phone}::text IS NOT NULL AND otra.phone_number = ${phone}))`;
 }
 
 @Injectable()
@@ -77,6 +160,7 @@ export class UsersService {
     private readonly eventos: EventEmitter2,
     private readonly orderLookup: OrderLookupService,
     private readonly redisService: RedisService,
+    private readonly topes: TopesDelPlanService,
   ) {}
 
   /**
@@ -172,6 +256,115 @@ export class UsersService {
   }
 
   /**
+   * Bajas lógicas de choferes y administradores de una empresa. La consulta
+   * trae el actor de la baja desde la auditoría de datos, que es la fuente
+   * inmutable del hecho, y el legajo que la baja desligó mediante
+   * `employee.user_removal`.
+   */
+  async findRemoved(
+    query: QueryRemovedUsersDto,
+    distributorId: string,
+  ): Promise<{
+    items: Array<RemovedUserItemDto & { planHasCapacity: boolean }>;
+    total: number;
+    page: number;
+    limit: number;
+  }> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const offset = (page - 1) * limit;
+    const roles = query.role
+      ? [query.role]
+      : [RoleType.DELIVERY, RoleType.ADMIN];
+    const search = query.search?.trim();
+    const pattern = search ? `%${search.replace(/[\\%_]/g, '\\$&')}%` : null;
+    const filters = search
+      ? `AND (u.full_name ILIKE $3 ESCAPE E'\\\\' OR u.email ILIKE $3 ESCAPE E'\\\\' OR u.phone_number ILIKE $3 ESCAPE E'\\\\')`
+      : '';
+    const baseParams: unknown[] = [distributorId, roles];
+    if (pattern) baseParams.push(pattern);
+    const position = baseParams.length;
+    const where = `u."deletedAt" IS NOT NULL
+      AND r.type = ANY($2::text[])
+      AND COALESCE(d.distributor_id, ad.distributor_id) = $1
+      ${filters}`;
+    const [rows, count] = await Promise.all([
+      this.dataSource.query<FilaDeUsuarioDadoDeBaja[]>(
+        `SELECT u.user_id AS id, u.full_name, u.email, u.phone_number,
+                r.type::text AS role, u.photo_key, u."deletedAt" AS removed_at,
+                baja.user_id AS removed_by_id, autor.full_name AS removed_by_full_name,
+                e.employee_id,
+                CASE r.type::text
+                  WHEN 'delivery' THEN COALESCE(
+                    (s.plan_snapshot -> 'limits' ->> 'maxDrivers') IS NULL OR
+                    (SELECT count(*) FROM delivery activo
+                       JOIN "user" ua ON ua.user_id = activo.user_id AND ua."deletedAt" IS NULL
+                      WHERE activo.distributor_id = d.distributor_id AND activo."deletedAt" IS NULL)
+                    < (s.plan_snapshot -> 'limits' ->> 'maxDrivers')::int,
+                    true)
+                  WHEN 'admin' THEN COALESCE(
+                    (s.plan_snapshot -> 'limits' ->> 'maxAdmins') IS NULL OR
+                    (SELECT count(*) FROM admin activo
+                       JOIN "user" ua ON ua.user_id = activo.user_id AND ua."deletedAt" IS NULL
+                       JOIN role ra ON ra.role_id = ua.role_id AND ra.type = 'admin'
+                      WHERE activo.distributor_id = ad.distributor_id)
+                    < (s.plan_snapshot -> 'limits' ->> 'maxAdmins')::int,
+                    true)
+                END AS plan_has_capacity,
+                EXISTS (${cuentaActivaConElMismoContacto('u.user_id', 'u.email', 'u.phone_number')}) AS restore_conflict
+           FROM "user" u
+           JOIN role r ON r.role_id = u.role_id
+           LEFT JOIN delivery d ON d.user_id = u.user_id AND r.type = 'delivery'
+           LEFT JOIN admin ad ON ad.user_id = u.user_id AND r.type = 'admin'
+           LEFT JOIN employee e ON e.distributor_id = COALESCE(d.distributor_id, ad.distributor_id)
+             AND e.user_removal ->> 'userId' = u.user_id::text AND e."deletedAt" IS NULL
+           LEFT JOIN distributor_subscription s ON s.distributor_id = COALESCE(d.distributor_id, ad.distributor_id)
+           LEFT JOIN LATERAL (
+             SELECT a.user_id FROM audit a
+              WHERE a.entity = 'User' AND a.record_id = u.user_id::text
+                AND a.action_type_id = 3
+              ORDER BY a.created_at DESC, a.audit_id DESC LIMIT 1
+           ) baja ON true
+           LEFT JOIN "user" autor ON autor.user_id = baja.user_id
+          WHERE ${where}
+          ORDER BY u."deletedAt" DESC, u.user_id ASC
+          LIMIT $${position + 1} OFFSET $${position + 2}`,
+        [...baseParams, limit, offset],
+      ),
+      this.dataSource.query<Array<{ total: string }>>(
+        `SELECT count(*)::text AS total FROM "user" u
+           JOIN role r ON r.role_id = u.role_id
+           LEFT JOIN delivery d ON d.user_id = u.user_id AND r.type = 'delivery'
+           LEFT JOIN admin ad ON ad.user_id = u.user_id AND r.type = 'admin'
+          WHERE ${where}`,
+        baseParams,
+      ),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        fullName: row.full_name,
+        email: row.email,
+        phoneNumber: row.phone_number,
+        role: row.role,
+        removedAt: row.removed_at,
+        removedBy: row.removed_by_id
+          ? { id: row.removed_by_id, fullName: row.removed_by_full_name }
+          : null,
+        employeeId: row.employee_id,
+        canRestore: !row.restore_conflict,
+        restoreBlockedReason: row.restore_conflict
+          ? 'USER_RESTORE_CONFLICT'
+          : null,
+        planHasCapacity: row.plan_has_capacity,
+      })),
+      total: Number(count[0]?.total ?? 0),
+      page,
+      limit,
+    };
+  }
+
+  /**
    * Si el usuario es de la distribuidora: chofer o admin de ella, o cliente
    * que le compró. Un super admin no es de ninguna.
    */
@@ -245,6 +438,69 @@ export class UsersService {
     return user;
   }
 
+  /**
+   * El usuario activo de una sesión, por el `uid` de Firebase o por correo, o
+   * `null`. `completo` trae lo mismo que `findOneByEmail` (lo que el guard
+   * necesita para resolver el tenant y lo que devuelve `auth/me`); `liviano`,
+   * lo de `findOneWithRoleByEmail` (handshake de los sockets).
+   */
+  findParaSesion(
+    criterio: { firebaseUid: string } | { email: string },
+    perfil: PerfilDeSesion,
+  ): Promise<User | null> {
+    return this.userRepository.findOne({
+      where:
+        'firebaseUid' in criterio
+          ? { firebaseUid: criterio.firebaseUid }
+          : { email: emailIgualA(criterio.email) },
+      relations: [...RELACIONES_DE_SESION[perfil]],
+    });
+  }
+
+  /**
+   * Guarda el `uid` de Firebase de un usuario que todavía no tiene ninguno.
+   * Nunca pisa uno ya guardado: la condición `firebase_uid IS NULL` va en el
+   * mismo `UPDATE`, así que dos requests a la vez vinculan una sola vez. Si el
+   * `uid` ya es de otra fila (también de una dada de baja), la restricción
+   * única lo rechaza. Devuelve si quedó vinculado por esta llamada.
+   *
+   * Corre en una transacción a nombre del propio usuario: el guard todavía no
+   * abrió el contexto de auditoría, y el cambio es de su cuenta.
+   */
+  async vincularFirebaseUid(
+    userId: string,
+    firebaseUid: string,
+  ): Promise<boolean> {
+    try {
+      const resultado = await auditContext.run(
+        { userId, ip: null, distributorId: null },
+        () =>
+          this.dataSource.transaction((manager) =>
+            manager.update(
+              User,
+              { userId, firebaseUid: IsNull() },
+              { firebaseUid },
+            ),
+          ),
+      );
+      return resultado.affected === 1;
+    } catch (error) {
+      if (codigoDeLaBase(error) !== UNICO_VIOLADO) throw error;
+      this.logger.warn(
+        `El uid de Firebase ${firebaseUid} ya es de otra cuenta: no se vincula a ${userId}`,
+      );
+      return false;
+    }
+  }
+
+  /** Deja `email_verified` en `true` si todavía no lo estaba. */
+  async marcarEmailVerificado(userId: string): Promise<void> {
+    await this.userRepository.update(
+      { userId, emailVerified: false },
+      { emailVerified: true },
+    );
+  }
+
   findOneByPhone(phoneNumber: string): Promise<User | null> {
     return this.userRepository.findOne({
       where: { phoneNumber },
@@ -307,6 +563,7 @@ export class UsersService {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
+    let claveCambiadaEnFirebase = false;
 
     try {
       if (autorizar) await autorizar(queryRunner.manager);
@@ -324,18 +581,30 @@ export class UsersService {
         }
       }
       await queryRunner.manager.save(user);
+      // Bloquear o cambiar la clave de otro cierra sus sesiones abiertas, en la
+      // misma transacción que lo guarda.
+      if (updateUserDto.blocked === true || password) {
+        await cerrarSesionesDeLaCuenta(
+          queryRunner.manager,
+          user.userId,
+          updateUserDto.blocked === true
+            ? MotivoDeCierreDeSesion.BLOCKED
+            : MotivoDeCierreDeSesion.PASSWORD_CHANGED,
+        );
+      }
       // La contraseña se cambia al final, con los controles ya pasados y lo
       // demás guardado: si algo falla antes, no queda cambiada. Si falla
       // Firebase, se revierte la base.
       if (password && user.firebaseUid) {
         await this.cambiarContraseña(user.firebaseUid, password);
+        claveCambiadaEnFirebase = true;
       }
       await queryRunner.commitTransaction();
       await queryRunner.release();
       if (updateUserDto.blocked === true) {
         this.avisarAccesoRevocado(user.userId, 'bloqueo');
       }
-      // Bloquear o cambiar la clave de otro cierra sus sesiones abiertas.
+      // Con la base ya confirmada, los refresh tokens de Firebase.
       if (user.firebaseUid && (updateUserDto.blocked === true || password)) {
         await this.firebaseAuth.revokeRefreshTokensSafe(
           user.firebaseUid,
@@ -347,7 +616,28 @@ export class UsersService {
     } catch (error) {
       await queryRunner.rollbackTransaction();
       await queryRunner.release();
+      // Firebase no es transaccional: si la clave ya cambió allá y el commit
+      // falló, el cierre de sesiones se revirtió con la base. Se repite fuera
+      // de la transacción (idempotente); si también falla, queda en el log.
+      if (claveCambiadaEnFirebase)
+        await this.cerrarSesionesTrasClave(user.userId);
       return this.handleDBExceptions(error);
+    }
+  }
+
+  private async cerrarSesionesTrasClave(userId: string): Promise<void> {
+    try {
+      await this.dataSource.transaction((manager) =>
+        cerrarSesionesDeLaCuenta(
+          manager,
+          userId,
+          MotivoDeCierreDeSesion.PASSWORD_CHANGED,
+        ),
+      );
+    } catch (error) {
+      this.logger.error(
+        `La clave de ${userId} cambió en Firebase pero no se pudieron cerrar sus sesiones: ${errorMessage(error)}`,
+      );
     }
   }
 
@@ -479,6 +769,11 @@ export class UsersService {
           }
 
           await manager.softRemove(user);
+          await cerrarSesionesDeLaCuenta(
+            manager,
+            user.userId,
+            MotivoDeCierreDeSesion.REMOVED,
+          );
 
           if (user.delivery) {
             await this.eventos.emitAsync(
@@ -586,6 +881,256 @@ export class UsersService {
       assertQuedaQuienGestioneRoles(
         await contarGestoresDeRoles(manager, perfil.distributorId),
         await contarGestoresDeRoles(manager, perfil.distributorId, user.userId),
+      );
+    }
+  }
+
+  /**
+   * El rol y la distribuidora de una cuenta, también si está dada de baja
+   * (para decidir quién puede restaurarla). 404 si no existe.
+   */
+  async findAlcanceDeBaja(id: string): Promise<{
+    rol: string | undefined;
+    distributorId: string | null;
+    deletedAt: Date | null;
+  }> {
+    const user = await this.userRepository.findOne({
+      where: { userId: id },
+      withDeleted: true,
+      relations: ['role', 'delivery', 'admins'],
+    });
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+    return {
+      rol: user.role?.type,
+      distributorId:
+        user.delivery?.distributorId ?? user.admins?.[0]?.distributorId ?? null,
+      deletedAt: user.deletedAt ?? null,
+    };
+  }
+
+  /** `perteneceA`, pero también para una cuenta dada de baja. */
+  async perteneceADeBaja(
+    userId: string,
+    distributorId: string,
+  ): Promise<boolean> {
+    const cantidad = await this.userRepository
+      .createQueryBuilder('user')
+      .withDeleted()
+      .where('user.userId = :userId', { userId })
+      .andWhere(usuarioDeLaDistribuidora('user.userId'), { distributorId })
+      .getCount();
+    return cantidad > 0;
+  }
+
+  /**
+   * Deshace la baja de una cuenta y devuelve todo lo que la baja apagó: el
+   * usuario y los perfiles que dio de baja con él (cliente, chofer,
+   * direcciones: los de la misma fecha), el legajo (vuelve como estaba y
+   * vinculado a la cuenta, por `usuario.restaurado`) y el vehículo que liberó
+   * (por `chofer.restaurado`). El radar de despacho no se toca: el chofer
+   * vuelve a él cuando su app informa su posición.
+   *
+   * La base va en UNA transacción: si el chofer o el administrador pasa el tope
+   * del plan de su empresa (`PLAN_LIMIT_REACHED`, con el lock de la empresa), o
+   * su correo o teléfono ya los usa otra cuenta activa (`USER_RESTORE_CONFLICT`),
+   * nada cambia. La cuenta de Firebase, que la baja deshabilitó (no borró), se
+   * habilita DESPUÉS del commit, para no sostener los locks durante una llamada
+   * de red; si el proveedor falla, la restauración se deshace en otra
+   * transacción y la respuesta es 503 (`AUTH_PROVIDER_UNAVAILABLE`): se puede
+   * reintentar.
+   */
+  async restore(
+    id: string,
+    opciones: { autorizar?: AutorizarEnTransaccion } = {},
+  ): Promise<User> {
+    const user = await this.userRepository.findOne({
+      where: { userId: id },
+      withDeleted: true,
+      relations: ['role', 'delivery', 'admins'],
+    });
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+    if (!user.deletedAt) {
+      throw this.noEstaDadoDeBaja();
+    }
+    const bajaAt = user.deletedAt;
+
+    await withTransactionRetry(
+      () =>
+        this.dataSource.transaction(async (manager) => {
+          // El lock del plan va PRIMERO, como en el alta: la regla sobre la cuenta
+          // de un admin toma después el de roles de la empresa, y el orden tiene
+          // que ser el mismo en todos lados para no cerrar un ciclo.
+          const tipo = user.role?.type;
+          if (tipo === String(RoleType.DELIVERY) && user.delivery) {
+            await this.topes.asegurarLugar(
+              manager,
+              user.delivery.distributorId,
+              RoleType.DELIVERY,
+            );
+          }
+          const perfilAdmin = user.admins?.[0];
+          if (tipo === String(RoleType.ADMIN) && perfilAdmin?.distributorId) {
+            await this.topes.asegurarLugar(
+              manager,
+              perfilAdmin.distributorId,
+              RoleType.ADMIN,
+            );
+          }
+          if (opciones.autorizar) await opciones.autorizar(manager);
+          // El usuario se bloquea y se vuelve a mirar: dos restauraciones
+          // iguales a la vez, o una baja nueva, se ven entre sí.
+          const estado: { deleted: boolean }[] = await manager.query(
+            `SELECT "deletedAt" IS NOT NULL AS deleted FROM "user" WHERE user_id = $1 FOR UPDATE`,
+            [id],
+          );
+          if (!estado[0]?.deleted) throw this.noEstaDadoDeBaja();
+
+          await this.assertSinConflictoAlRestaurar(manager, user);
+
+          // Los perfiles que la baja dio de baja con él comparten su fecha
+          // (una sola transacción): los que se dieron de baja antes, por
+          // separado, no vuelven.
+          const conLaMismaBaja =
+            '"user_id" = :id AND "deletedAt" = (SELECT "deletedAt" FROM "user" WHERE "user_id" = :id)';
+          for (const perfil of [Delivery, Customer, UserAddress]) {
+            await manager
+              .createQueryBuilder()
+              .restore()
+              .from(perfil)
+              .where(conLaMismaBaja, { id })
+              .execute();
+          }
+          await manager.restore(User, id);
+
+          if (user.delivery) {
+            await this.eventos.emitAsync(
+              EVENTO_CHOFER_RESTAURADO,
+              new ChoferRestauradoEvent(
+                user.delivery.deliveryId,
+                bajaAt,
+                manager,
+              ),
+            );
+          }
+          await this.eventos.emitAsync(
+            EVENTO_USUARIO_RESTAURADO,
+            new UsuarioRestauradoEvent(id, manager),
+          );
+        }),
+      { context: 'restauración de usuario' },
+    );
+
+    if (user.firebaseUid) {
+      await this.habilitarCuentaOCompensar(id, user.firebaseUid);
+    }
+    return this.findOne(id);
+  }
+
+  /**
+   * Habilita la cuenta de Firebase ya con la restauración confirmada. Si falla,
+   * la deshace (en otra transacción) y responde 503: sin cuenta de acceso
+   * habilitada, restaurar no sirve y no puede quedar a medias.
+   */
+  private async habilitarCuentaOCompensar(
+    userId: string,
+    firebaseUid: string,
+  ): Promise<void> {
+    let faltaEnElProveedor = false;
+    try {
+      await this.firebaseAuth.updateUser(firebaseUid, { disabled: false });
+      return;
+    } catch (error) {
+      faltaEnElProveedor = errorCode(error) === 'auth/user-not-found';
+      this.logger.error(
+        `No se pudo habilitar la cuenta de Firebase ${firebaseUid} al restaurar el usuario ${userId}: ${errorMessage(error)}`,
+      );
+    }
+    try {
+      await this.deshacerRestauracion(userId);
+    } catch (error) {
+      this.logger.error(
+        `El usuario ${userId} quedó RESTAURADO en la base con su cuenta de Firebase ${firebaseUid} deshabilitada: darlo de baja de nuevo o habilitarla a mano. Causa: ${errorMessage(error)}`,
+      );
+    }
+    if (faltaEnElProveedor) {
+      throw conCodigo(
+        ConflictException,
+        409,
+        'La cuenta de acceso ya no existe en el proveedor de autenticación: no se puede restaurar. Reintentar no lo arregla; hay que dar de alta una cuenta nueva.',
+        CODIGOS_DE_ERROR.AUTH_ACCOUNT_MISSING,
+      );
+    }
+    throw conCodigo(
+      ServiceUnavailableException,
+      503,
+      'No se pudo habilitar la cuenta de acceso. La cuenta sigue dada de baja: reintentá en unos minutos.',
+      CODIGOS_DE_ERROR.AUTH_PROVIDER_UNAVAILABLE,
+    );
+  }
+
+  /**
+   * El deshacer de una restauración: la misma baja de siempre (usuario,
+   * perfiles, vehículo y legajo por sus eventos) pero sin las condiciones de una
+   * baja nueva (el último administrador, los pedidos en curso): se vuelve al
+   * estado de antes, que ya era una baja válida.
+   */
+  private async deshacerRestauracion(userId: string): Promise<void> {
+    await withTransactionRetry(
+      () =>
+        this.dataSource.transaction(async (manager) => {
+          const user = await manager.getRepository(User).findOne({
+            where: { userId },
+            relations: ['customer', 'delivery', 'addresses'],
+          });
+          if (!user) return;
+          await manager.query(
+            `SELECT 1 FROM "user" WHERE user_id = $1 FOR UPDATE`,
+            [userId],
+          );
+          if (user.delivery) {
+            await this.eventos.emitAsync(
+              EVENTO_CHOFER_DADO_DE_BAJA,
+              new ChoferDadoDeBajaEvent(user.delivery.deliveryId, manager),
+            );
+          }
+          await manager.softRemove(user);
+          await this.eventos.emitAsync(
+            EVENTO_USUARIO_DADO_DE_BAJA,
+            new UsuarioDadoDeBajaEvent(userId, manager, true),
+          );
+        }),
+      { context: 'deshacer la restauración de un usuario' },
+    );
+  }
+
+  private noEstaDadoDeBaja(): ConflictException {
+    return conCodigo(
+      ConflictException,
+      409,
+      'El usuario no está dado de baja',
+      CODIGOS_DE_ERROR.USER_NOT_DELETED,
+    );
+  }
+
+  /** El correo y el teléfono no pueden estar en uso por otra cuenta activa. */
+  private async assertSinConflictoAlRestaurar(
+    manager: EntityManager,
+    user: User,
+  ): Promise<void> {
+    const filas: unknown[] = await manager.query(
+      `${cuentaActivaConElMismoContacto('$1', '$2', '$3')} LIMIT 1`,
+      [user.userId, user.email ?? null, user.phoneNumber ?? null],
+    );
+    if (filas.length > 0) {
+      throw conCodigo(
+        ConflictException,
+        409,
+        'No se puede restaurar: el correo o el teléfono de la cuenta ya lo usa otra cuenta activa',
+        CODIGOS_DE_ERROR.USER_RESTORE_CONFLICT,
       );
     }
   }
@@ -753,6 +1298,11 @@ export class UsersService {
     if (!affected) {
       throw new NotFoundException('Usuario no encontrado');
     }
+    await cerrarSesionesDeLaCuenta(
+      manager,
+      userId,
+      MotivoDeCierreDeSesion.BLOCKED,
+    );
   }
 
   /**
@@ -810,6 +1360,13 @@ export class UsersService {
       });
       actual.blocked = shouldBlock;
       await manager.save(actual);
+      if (shouldBlock) {
+        await cerrarSesionesDeLaCuenta(
+          manager,
+          user.userId,
+          MotivoDeCierreDeSesion.BLOCKED,
+        );
+      }
     });
     user.blocked = shouldBlock;
     if (shouldBlock) {

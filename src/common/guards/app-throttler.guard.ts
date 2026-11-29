@@ -16,6 +16,9 @@ const RUTAS_DE_ACCESO = ['/auth/login', '/auth/login/dashboard'];
 /** Nombre del throttler que cuenta los intentos de acceso por cuenta. */
 export const THROTTLER_CUENTA = 'cuenta';
 
+/** Nombre del throttler que cuenta por IP el alta con Google (aunque lleve token). */
+export const THROTTLER_ALTA_POR_IP = 'alta-por-ip';
+
 /** Nombre del throttler que cuenta las subidas de archivos por usuario. */
 export const THROTTLER_SUBIDAS = 'subidas';
 
@@ -31,6 +34,19 @@ export function esRutaDeSubida(context: ExecutionContext): boolean {
     ['POST', 'PUT', 'PATCH'].includes(req.method) &&
     Boolean(req.headers?.['content-type']?.startsWith('multipart/form-data'))
   );
+}
+
+/**
+ * true si la petición es `POST /v3/auth/registro/google`. Lleva un token, así
+ * que el cupo general la cuenta por sesión: quien rota tokens no tendría techo.
+ */
+export function esAltaConGoogle(context: ExecutionContext): boolean {
+  if (context.getType() !== 'http') return false;
+  const req = context.switchToHttp().getRequest<Request>();
+  const rutaDeclarada = (req.route as { path?: unknown } | undefined)?.path;
+  const ruta =
+    typeof rutaDeclarada === 'string' ? rutaDeclarada : (req.path ?? req.url);
+  return req.method === 'POST' && ruta.endsWith('/registro/google');
 }
 
 /** true si la petición es un intento de acceso (no un registro). */
@@ -148,6 +164,11 @@ export class AppThrottlerGuard extends ThrottlerGuard {
       return createHash('sha256')
         .update(`${THROTTLER_SUBIDAS}-${suffix}`)
         .digest('hex');
+    }
+    if (name === THROTTLER_ALTA_POR_IP) {
+      const req = context.switchToHttp().getRequest<Request>();
+      const ip = req.ip ?? req.socket?.remoteAddress ?? 'desconocida';
+      return super.generateKey(context, `alta-ip:${ip}`, name);
     }
     if (name === THROTTLER_CUENTA) {
       const cuenta = this.cuentaDelAcceso(context);

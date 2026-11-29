@@ -13,6 +13,12 @@ export interface CuentaDestino {
   rol: string | undefined;
 }
 
+/** Si el actor puede, y si no, el `code` del rechazo (`null` si no hay uno). */
+export interface VeredictoSobreCuenta {
+  puede: boolean;
+  codigo: string | null;
+}
+
 export interface OpcionesSobreCuentas {
   /** El cambio incluye la contraseña de la cuenta. */
   cambiaContraseña?: boolean;
@@ -45,6 +51,26 @@ export type AutorizarEnTransaccion = (manager: EntityManager) => Promise<void>;
  * super admin.
  */
 export abstract class AutoridadSobreCuentas {
+  /**
+   * Si quien pide tiene el permiso para administrar cuentas de ese rol (sin mirar
+   * una cuenta en particular): sirve para listar, no para escribir.
+   */
+  abstract puedeAdministrarRol(
+    actor: ActorSobreCuentas,
+    rol: string,
+  ): Promise<boolean>;
+
+  /**
+   * `assertPuedeAdministrarA` para muchas cuentas de una empresa, con los
+   * permisos del actor resueltos una sola vez. Mismo resultado ítem por ítem;
+   * no toma cerrojos. Clave: `userId` de cada destino.
+   */
+  abstract autoridadEnLote(
+    actor: ActorSobreCuentas,
+    destinos: CuentaDestino[],
+    distributorId: string,
+  ): Promise<Map<string, VeredictoSobreCuenta>>;
+
   abstract assertPuedeAdministrarA(
     actor: ActorSobreCuentas,
     destino: CuentaDestino,

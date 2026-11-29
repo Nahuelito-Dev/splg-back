@@ -25,6 +25,7 @@ describe('AccesoDeLaEmpresa (§6.1)', () => {
     string,
     {
       status: string;
+      subscription_status?: string | null;
       deleted: boolean;
       plan_code: string | null;
       plan_snapshot: unknown;
@@ -104,8 +105,15 @@ describe('AccesoDeLaEmpresa (§6.1)', () => {
   });
 
   it.each([
-    ['suspendida', { status: 'suspended', deleted: false }],
+    [
+      'suspendida y sin fila de suscripción (rige el reflejo)',
+      { status: 'suspended', subscription_status: null, deleted: false },
+    ],
     ['dada de baja', { status: 'active', deleted: true }],
+    [
+      'con la suscripción suspendida (aunque distributor.status diga active)',
+      { status: 'active', subscription_status: 'suspended', deleted: false },
+    ],
   ])('una empresa %s queda bloqueada y sin módulos', async (_c, cambio) => {
     Object.assign(empresas.A, cambio);
     const v = await acceso.vigente('A');
@@ -117,6 +125,30 @@ describe('AccesoDeLaEmpresa (§6.1)', () => {
       planCode: 'basic',
     });
     expect(v.modulos.size).toBe(0);
+  });
+
+  it.each([['active'], ['trial']])(
+    'la suscripción decide: %s con distributor.status suspended opera (full)',
+    async (subscription_status) => {
+      Object.assign(empresas.A, { status: 'suspended', subscription_status });
+      expect(await acceso.vigente('A')).toMatchObject({ nivel: 'full' });
+    },
+  );
+
+  it.each([['active'], ['trial'], [null]])(
+    'suscripción %p con la empresa activa: opera (full)',
+    async (subscription_status) => {
+      Object.assign(empresas.A, { subscription_status });
+      const v = await acceso.vigente('A');
+      expect(v).toMatchObject({ nivel: 'full', aceptaPedidos: true });
+    },
+  );
+
+  it('la consulta lee el estado de la suscripción', async () => {
+    await acceso.calcular('A');
+    expect((query.mock.calls as string[][])[0][0]).toContain(
+      's."status"::text AS subscription_status',
+    );
   });
 
   it('una empresa inexistente queda bloqueada sin topes', async () => {
@@ -214,5 +246,44 @@ describe('AccesoDeLaEmpresa (§6.1)', () => {
   it('invalidar no falla sin Redis', async () => {
     jest.spyOn(redis, 'incr').mockRejectedValue(new Error('redis caído'));
     await expect(acceso.invalidar('A')).resolves.toBeUndefined();
+  });
+
+  describe('invalidación de un cambio de estado', () => {
+    const previo = AccesoDeLaEmpresa.RETROCESO_MS;
+    beforeEach(() => {
+      AccesoDeLaEmpresa.RETROCESO_MS = [0, 0, 0];
+    });
+    afterEach(() => {
+      AccesoDeLaEmpresa.RETROCESO_MS = previo;
+    });
+
+    it('antes del cambio: sube la versión; sin Redis, 503 COMPANY_STATUS_CACHE_UNAVAILABLE', async () => {
+      await acceso.invalidarAntesDelCambio('A');
+      expect(await redis.get(claveDeVersion('A'))).toBe('1');
+      jest.spyOn(redis, 'incr').mockRejectedValue(new Error('redis caído'));
+      await expect(acceso.invalidarAntesDelCambio('A')).rejects.toMatchObject({
+        response: {
+          statusCode: 503,
+          code: 'COMPANY_STATUS_CACHE_UNAVAILABLE',
+        },
+      });
+    });
+
+    it('después del cambio: reintenta hasta 3 veces más y avisa si no pudo', async () => {
+      const incr = jest
+        .spyOn(redis, 'incr')
+        .mockRejectedValueOnce(new Error('redis caído'))
+        .mockRejectedValueOnce(new Error('redis caído'));
+      await expect(acceso.invalidarConReintentos('A')).resolves.toBe(true);
+      expect(incr).toHaveBeenCalledTimes(3);
+
+      incr.mockReset().mockRejectedValue(new Error('redis caído'));
+      await expect(acceso.invalidarConReintentos('A')).resolves.toBe(false);
+      expect(incr).toHaveBeenCalledTimes(4);
+    });
+
+    it('el retroceso por omisión es corto y creciente', () => {
+      expect(previo).toEqual([50, 200, 800]);
+    });
   });
 });

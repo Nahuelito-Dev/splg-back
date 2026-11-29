@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
-import { DistributorStatus } from '../../distributor/entities/distributor.entity';
 import {
   soporteInexistente,
   soporteTerminado,
@@ -32,7 +31,6 @@ interface FilaDeSesion {
   scope: string[];
   expires_at: Date | null;
   vigente: boolean | null;
-  distributor_status: DistributorStatus;
   distributor_baja: boolean;
 }
 
@@ -42,8 +40,10 @@ interface FilaDeSesion {
  *
  *  - Inexistente, mal formada o de otro administrador → 404 `SUPPORT_SESSION_NOT_FOUND`.
  *  - Pendiente, vencida, finalizada o revocada → 403 `SUPPORT_SESSION_ENDED`.
- *  - Empresa suspendida o dada de baja durante la sesión → la cierra
+ *  - Empresa dada de baja durante la sesión → la cierra
  *    (`revoked_by_platform`) y 403 `SUPPORT_SESSION_ENDED`.
+ *  - Empresa suspendida: la sesión sigue (decisión del 28/11). La plataforma
+ *    la mira en sólo lectura, como a cualquier otra; la empresa no opera.
  *
  * El vencimiento se compara con el reloj de la base al cargarla; la caché
  * (`SupportSessionCache`) nunca dura más de lo que le falta a la sesión.
@@ -68,8 +68,8 @@ export class SupportSessionResolver {
     const enCache = await this.cache.leer(id);
     if (enCache && enCache.expiresAt.getTime() > ahora.getTime()) {
       if (enCache.requestedBy !== userId) throw soporteInexistente();
-      // La caché no sabe si la empresa se suspendió o se dio de baja después:
-      // eso se mira siempre (una consulta por clave primaria).
+      // La caché no sabe si la empresa se dio de baja después: eso se mira
+      // siempre (una consulta por clave primaria).
       if (!(await this.empresaDisponible(enCache.distributorId))) {
         await this.cerrarPorEmpresaNoDisponible(id);
         throw soporteTerminado();
@@ -86,7 +86,6 @@ export class SupportSessionResolver {
       `SELECT s."support_session_id" AS id, s."requested_by", s."distributor_id",
               s."status", s."scope", s."expires_at",
               s."expires_at" > now() AS vigente,
-              d."status" AS distributor_status,
               d."deletedAt" IS NOT NULL AS distributor_baja
          FROM "support_session" s
          JOIN "distributor" d ON d."distributor_id" = s."distributor_id"
@@ -102,10 +101,7 @@ export class SupportSessionResolver {
     ) {
       throw soporteTerminado();
     }
-    if (
-      fila.distributor_baja ||
-      fila.distributor_status !== DistributorStatus.ACTIVE
-    ) {
+    if (fila.distributor_baja) {
       await this.cerrarPorEmpresaNoDisponible(id);
       throw soporteTerminado();
     }
@@ -128,14 +124,14 @@ export class SupportSessionResolver {
 
   private async empresaDisponible(distributorId: string): Promise<boolean> {
     const filas: Array<{ disponible: boolean }> = await this.dataSource.query(
-      `SELECT ("status" = $2 AND "deletedAt" IS NULL) AS disponible
+      `SELECT ("deletedAt" IS NULL) AS disponible
          FROM "distributor" WHERE "distributor_id" = $1`,
-      [distributorId, DistributorStatus.ACTIVE],
+      [distributorId],
     );
     return filas[0]?.disponible === true;
   }
 
-  /** La empresa se suspendió o se dio de baja con la sesión abierta (R11). */
+  /** La empresa se dio de baja con la sesión abierta (R11). */
   private async cerrarPorEmpresaNoDisponible(id: string): Promise<void> {
     const cerrada = await this.dataSource.transaction(async (manager) => {
       const sesion = await bloquearSesion(manager, id);

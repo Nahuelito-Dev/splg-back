@@ -9,6 +9,7 @@ import { ResendEmailAdapter } from './infrastructure/resend-email.adapter';
 import { EmailTemplateProvider } from './email-template.provider';
 import { EnlacesDeLaApp } from './enlaces-de-la-app';
 import { BienvenidaListener } from './bienvenida.listener';
+import { VerificacionDeCorreoListener } from './verificacion-de-correo.listener';
 import { MarcasDeCorreo } from './marcas-de-correo.service';
 
 @Module({
@@ -23,6 +24,7 @@ import { MarcasDeCorreo } from './marcas-de-correo.service';
     EmailTemplateProvider,
     EnlacesDeLaApp,
     BienvenidaListener,
+    VerificacionDeCorreoListener,
     MarcasDeCorreo,
     { provide: EmailSenderPort, useClass: ResendEmailAdapter },
   ],

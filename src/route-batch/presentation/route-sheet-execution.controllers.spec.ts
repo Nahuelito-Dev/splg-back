@@ -1,4 +1,5 @@
 import { Reflector } from '@nestjs/core';
+import { HttpException } from '@nestjs/common';
 import type { Response } from 'express';
 import { RoleType } from '../../common/constants/role-type.enum';
 import { RouteSheetCloseService } from '../application/route-sheet-close.service';
@@ -10,10 +11,7 @@ import { RouteSheetPathService } from '../application/route-sheet-path.service';
 import { RouteSheetPdfService } from '../application/route-sheet-pdf.service';
 import { RouteSheetQueryService } from '../application/route-sheet-query.service';
 import { RouteSheetStartService } from '../application/route-sheet-start.service';
-import {
-  FailedDeliveryReason,
-  RouteSheetStopsService,
-} from '../application/route-sheet-stops.service';
+import { RouteSheetStopsService } from '../application/route-sheet-stops.service';
 import { DIST, hojaDto } from '../application/route-sheet.fixtures';
 import { RouteBatchStatus } from '../domain/route-batch.enums';
 import { DriverRouteSheetsController } from './driver-route-sheets.controller';
@@ -23,6 +21,16 @@ import { RouteSheetsController } from './route-sheets.controller';
 const ID = 'hoja-1';
 const PEDIDO = 'o1';
 const USUARIO = 'u1';
+
+function errorHttp(fn: () => never): HttpException {
+  try {
+    fn();
+  } catch (error) {
+    if (error instanceof HttpException) return error;
+    throw error;
+  }
+  throw new Error('La operación debía lanzar una excepción HTTP');
+}
 
 function armar() {
   const query = {
@@ -130,7 +138,7 @@ describe('controladores de la hoja en curso', () => {
       expect(b.res.status).toHaveBeenCalledWith(204);
     });
 
-    it('delega con su identidad (nunca la del cuerpo)', async () => {
+    it('delega con su identidad (nunca la del cuerpo) y retira la visita fallida v2', async () => {
       const t = armar();
       await t.chofer.detalle(ID, USUARIO, DIST);
       expect(t.query.delChofer).toHaveBeenCalledWith(DIST, USUARIO, ID);
@@ -159,15 +167,19 @@ describe('controladores de la hoja en curso', () => {
         USUARIO,
         pos,
       );
-      const motivo = { reason: FailedDeliveryReason.REJECTED };
-      await t.chofer.noEntregada(ID, PEDIDO, motivo, USUARIO, DIST);
-      expect(t.stops.noEntregada).toHaveBeenCalledWith(
-        DIST,
-        ID,
-        PEDIDO,
-        { userId: USUARIO, esChofer: true },
-        motivo,
-      );
+      const error = errorHttp(() => t.chofer.noEntregada());
+      expect(error.getStatus()).toBe(410);
+      const respuesta = error.getResponse() as {
+        statusCode: number;
+        code: string;
+        message: string;
+      };
+      expect(respuesta).toMatchObject({
+        statusCode: 410,
+        code: 'USE_V3_FAILED_VISIT',
+      });
+      expect(respuesta.message).toContain('/api/v3/orders/:id/failed-delivery');
+      expect(t.stops.noEntregada).not.toHaveBeenCalled();
       await t.chofer.cerrar(ID, { reason: 'Se rompió' }, USUARIO, DIST);
       expect(t.close.cerrar).toHaveBeenCalledWith(
         DIST,
@@ -207,23 +219,16 @@ describe('controladores de la hoja en curso', () => {
       );
     });
 
-    it('seguimiento, no entregada y cierre como admin', async () => {
+    it('seguimiento, retiro de la visita fallida v2 y cierre como admin', async () => {
       const t = armar();
       expect(await t.panel.seguimiento(ID, DIST)).toEqual({ id: ID });
-      await t.panel.noEntregada(
-        ID,
-        PEDIDO,
-        { reason: FailedDeliveryReason.OTHER, note: 'portón' },
-        USUARIO,
-        DIST,
-      );
-      expect(t.stops.noEntregada).toHaveBeenCalledWith(
-        DIST,
-        ID,
-        PEDIDO,
-        { userId: USUARIO, esChofer: false },
-        { reason: FailedDeliveryReason.OTHER, note: 'portón' },
-      );
+      const error = errorHttp(() => t.panel.noEntregada());
+      expect(error.getStatus()).toBe(410);
+      expect(error.getResponse()).toMatchObject({
+        statusCode: 410,
+        code: 'USE_V3_FAILED_VISIT',
+      });
+      expect(t.stops.noEntregada).not.toHaveBeenCalled();
       await t.panel.cerrar(ID, { reason: 'Fin del día' }, USUARIO, DIST);
       expect(t.close.cerrar).toHaveBeenCalledWith(
         DIST,

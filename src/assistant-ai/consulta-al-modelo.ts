@@ -1,5 +1,6 @@
-import Anthropic from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { crearCargadorPerezoso } from '../carga-diferida';
 import { CLIENTE_ANTHROPIC } from '../document-reader/claude-document-reader';
 import {
   CausaDeDerivacion,
@@ -26,8 +27,15 @@ import {
 } from './asistente-ia.dominio';
 import { PASAR_A_PERSONA, type ResultadoDeHerramienta } from './herramientas';
 
+const cargarAnthropic =
+  crearCargadorPerezoso<typeof import('@anthropic-ai/sdk')>(
+    '@anthropic-ai/sdk',
+  );
+
 /** Lo único del cliente de Anthropic que usa el asistente (los tests lo simulan). */
-export type ClienteDelAsistente = Pick<Anthropic, 'messages'>;
+export type ClienteDelAsistente = {
+  messages: Pick<Anthropic['messages'], 'create'>;
+};
 
 /** Lo que arma el servicio para una consulta. */
 export interface ConsultaAlModelo {
@@ -61,6 +69,7 @@ export function textosDe(consulta: ConsultaAlModelo): string[] {
 
 /** Por qué falló la llamada, por la clase del error (nunca por el texto). */
 export function motivoDelError(error: unknown): MotivoDeDerivacion {
+  const Anthropic = cargarAnthropic().default;
   if (error instanceof Anthropic.APIConnectionTimeoutError) {
     return MotivoDeDerivacion.TIMEOUT;
   }
@@ -142,6 +151,7 @@ export class ConsultaAlAsistente {
         );
       } catch (error) {
         const motivo = motivoDelError(error);
+        const Anthropic = cargarAnthropic().default;
         this.logger.warn(
           `La consulta al asistente falló (${motivo}${error instanceof Anthropic.APIError && error.status ? `, ${error.status}` : ''})`,
         );

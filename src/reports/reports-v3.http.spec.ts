@@ -9,6 +9,9 @@ import { PermissionGuard } from '../admin/guards/permission.guard';
 import { StaffPermissionsService } from '../admin/staff-permissions.service';
 import { AuthService } from '../auth/auth.service';
 import { AuthGuard } from '../auth/guards/jwt-auth.guard';
+import { IdentidadDeSesionService } from '../auth/identidad/identidad-de-sesion.service';
+import { CONTROL_DE_SESION_INERTE } from '../auth/testing/control-de-sesion-inerte';
+import { identidadPorCorreo } from '../auth/testing/identidad-por-correo';
 import { RoleType } from '../common/constants/role-type.enum';
 import { soporteTerminado } from '../common/errors/soporte';
 import { GlobalExceptionFilter } from '../common/filters/global-exception.filter';
@@ -17,6 +20,8 @@ import { AppThrottlerGuard } from '../common/guards/app-throttler.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { crearValidationPipe } from '../common/validation/validation-pipe';
 import { DistributorService } from '../distributor/distributor.service';
+import { IngresosFallidosService } from '../auth/sesion/ingresos-fallidos.service';
+import { VetoDeClientesService } from '../customer/veto/veto-de-clientes.service';
 import { SupportSessionResolver } from '../support/application/support-session.resolver';
 import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
@@ -124,11 +129,29 @@ beforeAll(async () => {
           }),
         },
       },
+      CONTROL_DE_SESION_INERTE,
+      {
+        provide: IdentidadDeSesionService,
+        useValue: identidadPorCorreo((email) => {
+          const cuenta = CUENTAS[email];
+          return cuenta
+            ? Promise.resolve(cuenta)
+            : Promise.reject(new Error('no existe'));
+        }),
+      },
       {
         provide: DistributorService,
         useValue: { empresaPropiaVigente: jest.fn(() => null) },
       },
       { provide: SupportSessionResolver, useValue: sesionesDeSoporte },
+      {
+        provide: IngresosFallidosService,
+        useValue: { registrar: jest.fn() },
+      },
+      {
+        provide: VetoDeClientesService,
+        useValue: { estaVetado: () => Promise.resolve(false) },
+      },
       {
         provide: StaffPermissionsService,
         useValue: {

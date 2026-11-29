@@ -44,6 +44,10 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { alcanceDelDueño, esAdministrador } from '../common/utils/alcance.util';
 import { Permiso } from '../common/decorators/permiso.decorator';
+import {
+  VetoDeClientesService,
+  vetoADto,
+} from './veto/veto-de-clientes.service';
 
 @ApiTags('Customers')
 @ApiBearerAuth()
@@ -52,7 +56,32 @@ export class CustomersController {
   constructor(
     private readonly customersService: CustomersService,
     private readonly userPhoto: UserPhotoService,
+    private readonly vetos: VetoDeClientesService,
   ) {}
+
+  /**
+   * Suma `vetoed` y `veto` a los clientes que ve un administrador con su
+   * distribuidora en contexto; sin ella (plataforma) no hay veto que mostrar y
+   * los campos no se envían.
+   */
+  private async conVeto(
+    customers: Customer[],
+    dtos: CustomerResponseDto[],
+    user: AuthenticatedUser,
+    distributorId: string | null | undefined,
+  ): Promise<CustomerResponseDto[]> {
+    if (!distributorId || !esAdministrador(user)) return dtos;
+    const vigentes = await this.vetos.vigentesDe(
+      customers.map((c) => c.userId),
+      distributorId,
+    );
+    customers.forEach((c, i) => {
+      const veto = vigentes.get(c.userId);
+      dtos[i].vetoed = veto !== undefined;
+      dtos[i].veto = veto ? vetoADto(veto) : null;
+    });
+    return dtos;
+  }
 
   /** El DTO del cliente con la foto de su usuario como URL firmada vigente. */
   private async aDto(customer: Customer): Promise<CustomerResponseDto> {
@@ -75,6 +104,7 @@ export class CustomersController {
   async findAll(
     @Query() paginationDto: QueryCustomersDto,
     @Res({ passthrough: true }) res: Response,
+    @CurrentUser() user: AuthenticatedUser,
     @CurrentDistributor() distributorId?: string | null,
   ): Promise<CustomerResponseDto[]> {
     const [customers, total] = await this.customersService.findAll(
@@ -85,7 +115,12 @@ export class CustomersController {
     await this.userPhoto.firmar(
       customers.flatMap((c) => (c.user ? [c.user] : [])),
     );
-    return customers.map((c) => CustomerMapper.toDto(c));
+    return this.conVeto(
+      customers,
+      customers.map((c) => CustomerMapper.toDto(c)),
+      user,
+      distributorId,
+    );
   }
 
   @Get('removed')
@@ -128,9 +163,17 @@ export class CustomersController {
     @CurrentDistributor() distributorId: string | null,
   ): Promise<CustomerResponseDto> {
     await this.acotar({ customer_id: id }, user, distributorId);
-    return this.aDto(
-      await this.customersService.findOne(id, alcanceDelDueño(user)),
+    const customer = await this.customersService.findOne(
+      id,
+      alcanceDelDueño(user),
     );
+    const [dto] = await this.conVeto(
+      [customer],
+      [await this.aDto(customer)],
+      user,
+      distributorId,
+    );
+    return dto;
   }
 
   @Get('user/:userId')
@@ -147,12 +190,17 @@ export class CustomersController {
     @CurrentDistributor() distributorId: string | null,
   ): Promise<CustomerResponseDto> {
     await this.acotar({ user_id: userId }, user, distributorId);
-    return this.aDto(
-      await this.customersService.findOneByUserId(
-        userId,
-        alcanceDelDueño(user),
-      ),
+    const customer = await this.customersService.findOneByUserId(
+      userId,
+      alcanceDelDueño(user),
     );
+    const [dto] = await this.conVeto(
+      [customer],
+      [await this.aDto(customer)],
+      user,
+      distributorId,
+    );
+    return dto;
   }
 
   @Patch(':id')

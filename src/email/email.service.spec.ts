@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
 import { EmailService } from './email.service';
 import { EmailTemplateProvider } from './email-template.provider';
 import { EmailSenderPort } from './ports/email-sender.port';
@@ -19,6 +19,7 @@ describe('EmailService', () => {
   let usersService: { findOneByEmail: jest.Mock; cambiarEmail: jest.Mock };
   let firebaseAuth: {
     generatePasswordResetLink: jest.Mock;
+    generateEmailVerificationLink: jest.Mock;
     verifyIdToken: jest.Mock;
     updateUser: jest.Mock;
   };
@@ -37,6 +38,7 @@ describe('EmailService', () => {
     };
     firebaseAuth = {
       generatePasswordResetLink: jest.fn(),
+      generateEmailVerificationLink: jest.fn(),
       verifyIdToken: jest.fn(),
       updateUser: jest.fn(),
     };
@@ -212,6 +214,75 @@ describe('EmailService', () => {
       await expect(
         service.sendWelcomeEmail('nuevo@test.com', 'Ana'),
       ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('sendVerificationEmail', () => {
+    const LINK = 'https://splg.test/__/auth/action?oobCode=SECRETO';
+
+    it('genera el link de Firebase y lo manda en la plantilla de verificación', async () => {
+      firebaseAuth.generateEmailVerificationLink.mockResolvedValue(LINK);
+
+      await service.sendVerificationEmail('nuevo@test.com', 'Ana');
+
+      expect(firebaseAuth.generateEmailVerificationLink).toHaveBeenCalledWith(
+        'nuevo@test.com',
+        { url: 'https://splg.test/__/auth/action', handleCodeInApp: true },
+      );
+      expect(templates.renderCorreo).toHaveBeenCalledWith(
+        'email-verification',
+        { displayName: 'Ana', verificationLink: LINK },
+      );
+      expect(emailSender.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'nuevo@test.com',
+          registro: { type: 'EMAIL_VERIFICATION' },
+        }),
+      );
+    });
+
+    it('si Firebase no genera el link, no propaga ni manda nada', async () => {
+      firebaseAuth.generateEmailVerificationLink.mockRejectedValue(
+        new Error('TOO_MANY_ATTEMPTS_TRY_LATER'),
+      );
+
+      await expect(
+        service.sendVerificationEmail('nuevo@test.com', 'Ana'),
+      ).resolves.toBeUndefined();
+
+      expect(emailSender.send).not.toHaveBeenCalled();
+    });
+
+    it('el log de un link que no se pudo generar no trae el correo completo', async () => {
+      firebaseAuth.generateEmailVerificationLink.mockRejectedValue(
+        new Error('falló'),
+      );
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      await service.sendVerificationEmail('nuevo@test.com', 'Ana');
+
+      expect(String(warn.mock.calls[0][0])).not.toContain('nuevo@test.com');
+      warn.mockRestore();
+    });
+
+    it('si el envío falla, no propaga y el log no trae el link', async () => {
+      firebaseAuth.generateEmailVerificationLink.mockResolvedValue(LINK);
+      emailSender.send.mockRejectedValue(new Error(`Resend rechazó ${LINK}`));
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      await expect(
+        service.sendVerificationEmail('nuevo@test.com', 'Ana'),
+      ).resolves.toBeUndefined();
+
+      const logueado = warn.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(logueado).toContain('email-verification');
+      expect(logueado).not.toContain('SECRETO');
+      expect(logueado).not.toContain('oobCode');
+      warn.mockRestore();
     });
   });
 

@@ -171,7 +171,7 @@ describe('Personal: puestos y legajos (e2e)', () => {
       .set(headers)
       .send({
         email: `chofer.${sufijo}@splg.local`,
-        password: 'Test1234',
+        password: 'Fixture-Pass-2026x',
         full_name: 'Carlos de la Cruz',
         phone_number: telefonoDePrueba(),
         rol: 'delivery',
@@ -1118,7 +1118,7 @@ describe('Personal: puestos y legajos (e2e)', () => {
   describe('otorgar cuenta de acceso (CU-182)', () => {
     const credenciales = (over: Cuerpo = {}) => ({
       email: `nuevo.${randomUUID().slice(0, 8)}@splg.local`,
-      password: 'Test1234',
+      password: 'Fixture-Pass-2026x',
       phoneNumber: telefonoDePrueba(),
       ...over,
     });
@@ -1607,7 +1607,7 @@ describe('Personal: puestos y legajos (e2e)', () => {
         .set(admin1.headers)
         .send({
           email: `otra.${randomUUID().slice(0, 8)}@splg.local`,
-          password: 'Test1234',
+          password: 'Fixture-Pass-2026x',
           phoneNumber: telefonoDePrueba(),
         })
         .expect(200);
@@ -1818,7 +1818,7 @@ describe('Personal: puestos y legajos (e2e)', () => {
         .set(admin2.headers)
         .send({
           email: 'x@splg.local',
-          password: 'Test1234',
+          password: 'Fixture-Pass-2026x',
           phoneNumber: '+5493764000002',
         })
         .expect(404);

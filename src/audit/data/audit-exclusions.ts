@@ -58,6 +58,10 @@ export const TABLAS_EXCLUIDAS: ReadonlySet<string> = new Set([
   // Lectura por persona de las conversaciones (mensajería, §6.4): cambia con
   // cada lectura, igual que la lectura de los avisos.
   'conversation_read_state',
+  // Sesión de un usuario en un dispositivo: una escritura por ingreso y por
+  // latido de uso (`last_seen_at`). El hecho que importa ya queda asentado en
+  // la auditoría de sesión, con `Ingreso` y `Salida` (`SesionAuditService`).
+  'user_session',
 ]);
 
 /**
@@ -92,6 +96,9 @@ export const PROPIEDADES_EXCLUIDAS: Readonly<
   // Lote de regresión del asistente (7b): el avance de una corrida se guarda
   // caso a caso (hasta 100 escrituras con la lista entera de resultados y
   // el latido); quedan el alta, el estado y el cierre.
+  // Consentimiento: la IP y el agente son datos personales y la auditoría es
+  // inmutable; ya están en la propia fila, que no se modifica ni se borra.
+  UserConsent: ['ip', 'userAgent'],
   AssistantRegressionRun: [
     'results',
     'passed',

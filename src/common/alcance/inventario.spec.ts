@@ -188,6 +188,17 @@ const PLATAFORMA = [
   'POST /v2/platform/ticket-templates',
   'PATCH /v2/platform/ticket-templates/:id',
   'DELETE /v2/platform/ticket-templates/:id',
+  // La sesión de la cuenta (v3): es del usuario, no de una empresa. Con
+  // `@SinDistribuidora()` no mira `X-Support-Session` ni `X-Distributor`, así
+  // que el super admin entra, consulta su cuenta y sale aunque tenga una sesión
+  // de soporte activa o vencida (salir no es una escritura de soporte).
+  'GET /v3/auth/me',
+  'GET /v3/platform/companies/:id/status-history',
+  'POST /v3/auth/session',
+  'POST /v3/platform/companies/:id/status',
+  'POST /v3/auth/logout',
+  // Alta con Google: es de la cuenta (todavía sin empresa), no de una distribuidora.
+  'POST /v3/auth/registro/google',
 ];
 
 const AMBOS = [
@@ -219,6 +230,7 @@ const AMBOS = [
   'PATCH /v2/admin-notifications/read-all',
   'POST /auth',
   'POST /email/change-email',
+  'POST /v3/users/:id/restore',
   'PUT /users/me/photo',
 ];
 

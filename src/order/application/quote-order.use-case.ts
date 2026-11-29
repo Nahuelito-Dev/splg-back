@@ -1,3 +1,4 @@
+import { VetoDeClientesService } from '../../customer/veto/veto-de-clientes.service';
 import {
   BadRequestException,
   ConflictException,
@@ -62,6 +63,7 @@ export class QuoteOrderUseCase {
     private readonly dataSource: DataSource,
     private readonly cart: CartService,
     private readonly customerContainers: CustomerContainerService,
+    private readonly vetos: VetoDeClientesService,
   ) {}
 
   private itemsDelCarrito(
@@ -129,6 +131,9 @@ export class QuoteOrderUseCase {
       : actor.role === RoleType.CUSTOMER
         ? actor.userId
         : dto.customerId;
+    if (customerId && distributorId) {
+      await this.vetos.assertNoVetado(customerId, distributorId);
+    }
     if (
       actor.role === RoleType.CUSTOMER &&
       dto.customerId &&

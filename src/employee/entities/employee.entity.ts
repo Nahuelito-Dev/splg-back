@@ -41,6 +41,15 @@ export enum EmployeeStatus {
   TERMINATED = 'terminated',
 }
 
+/** El estado del legajo antes de que la baja de su cuenta lo egresara. */
+export interface BajaDeCuentaDelLegajo {
+  userId: string;
+  status: EmployeeStatus;
+  terminationDate: string | null;
+  terminationReason: EmployeeTerminationReason | null;
+  notes: string | null;
+}
+
 /**
  * Legajo de un empleado (CU-177 a CU-182). Un chofer ES un empleado con cuenta
  * y perfil `delivery`; ayudantes, depósito y vendedores son legajos sin cuenta
@@ -65,6 +74,9 @@ export enum EmployeeStatus {
 )
 @Check('CHK_employee_cbu', `"bank_cbu" IS NULL OR "bank_cbu" ~ '^[0-9]{22}$'`)
 @Unique('UQ_employee_id_distribuidora', ['employeeId', 'distributorId'])
+// Índice funcional sobre `user_removal ->> 'userId'` (restaurar busca el legajo
+// por la cuenta que soltó): TypeORM no modela expresiones, `synchronize: false`.
+@Index('IDX_employee_user_removal', { synchronize: false })
 @Entity('employee')
 @Index('UQ_employee_user_vigente', ['userId'], {
   unique: true,
@@ -225,6 +237,15 @@ export class Employee {
     default: EmployeeStatus.ACTIVE,
   })
   status!: EmployeeStatus;
+
+  /**
+   * Lo que la baja de la cuenta de acceso dejó atrás, para que restaurar la
+   * cuenta devuelva el legajo como estaba: la cuenta que se soltó y el estado
+   * previo. Se limpia al restaurar; nulo si el legajo nunca tuvo una baja de
+   * cuenta (o fue anterior a este registro).
+   */
+  @Column({ name: 'user_removal', type: 'jsonb', nullable: true })
+  userRemoval!: BajaDeCuentaDelLegajo | null;
 
   @Column({ name: 'bank_cbu', type: 'varchar', length: 22, nullable: true })
   bankCbu!: string | null;

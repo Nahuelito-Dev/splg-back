@@ -5,14 +5,17 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Customer } from './entities/customer.entity';
 import { UsersModule } from '../users/users.module';
 import { CustomerDistributor } from './entities/customer-distributor.entity';
+import { CustomerVeto } from './entities/customer-veto.entity';
+import { CustomerVetoController } from './veto/customer-veto.controller';
+import { VetoDeClientesService } from './veto/veto-de-clientes.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Customer, CustomerDistributor]),
+    TypeOrmModule.forFeature([Customer, CustomerDistributor, CustomerVeto]),
     UsersModule,
   ],
-  controllers: [CustomersController],
-  providers: [CustomersService],
-  exports: [CustomersService],
+  controllers: [CustomersController, CustomerVetoController],
+  providers: [CustomersService, VetoDeClientesService],
+  exports: [CustomersService, VetoDeClientesService],
 })
 export class CustomersModule {}

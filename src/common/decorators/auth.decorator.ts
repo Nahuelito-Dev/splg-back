@@ -35,14 +35,21 @@ export function Auth(...roles: RoleType[]): MethodDecorator & ClassDecorator {
   );
 }
 
+/** El 403 de la empresa suspendida, para el personal y el cliente (`EstadoDeLaEmpresaGuard`). */
+export const TEXTO_DEL_403_DE_SUSPENDIDA =
+  'La distribuidora está suspendida por la plataforma (`COMPANY_SUSPENDED`)';
+
 /**
  * El 403 por rol y, si el super admin entra, los del modo soporte: en lo de una
  * empresa sin sesión de soporte, o escribiendo con una (sólo lectura).
  */
 function descripcionDel403(roles: RoleType[]): string {
-  const porRol = `Requiere rol: ${roles.join(', ')}`;
   const soloPlataforma =
     roles.length === 1 && roles[0] === RoleType.SUPER_ADMIN;
+  // Lo de una empresa suspendida lo corta `EstadoDeLaEmpresaGuard` (global).
+  const porRol = soloPlataforma
+    ? `Requiere rol: ${roles.join(', ')}`
+    : `Requiere rol: ${roles.join(', ')}. ${TEXTO_DEL_403_DE_SUSPENDIDA}`;
   if (!roles.includes(RoleType.SUPER_ADMIN) || soloPlataforma) return porRol;
   return `${porRol}. Super admin: sin sesión de soporte en lo de una empresa (\`SUPPORT_SESSION_REQUIRED\`), escribiendo en modo soporte (\`SUPPORT_READ_ONLY\`) o con una sesión pendiente, vencida o revocada en \`X-Support-Session\` (\`SUPPORT_SESSION_ENDED\`), o un archivo o exporte sin ese alcance en la sesión (\`SUPPORT_SCOPE_REQUIRED\`). En una empresa propia de la plataforma (\`X-Distributor\`) opera sin sesión, como un admin`;
 }

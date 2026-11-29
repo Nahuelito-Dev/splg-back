@@ -429,6 +429,22 @@ export async function purgarPersonasSinLogin(
     `DELETE FROM "audit_log" WHERE "actor_user_id" IN ${quienes}`,
     params,
   );
+  // Las sesiones de la API apuntan al usuario (FK sin cascada): sin borrarlas,
+  // el usuario de demostración que inició sesión quedaría archivado.
+  await m.query(
+    `DELETE FROM "user_session" WHERE "user_id" IN ${quienes}`,
+    params,
+  );
+  // El veto de un cliente también apunta al usuario (FK RESTRICT).
+  await m.query(
+    `DELETE FROM "customer_veto" WHERE "user_id" IN ${quienes}`,
+    params,
+  );
+  // El consentimiento también apunta al usuario (FK RESTRICT).
+  await m.query(
+    `DELETE FROM "user_consent" WHERE "user_id" IN ${quienes}`,
+    params,
+  );
   for (const [tabla, trigger] of triggers) {
     await m.query(`ALTER TABLE "${tabla}" ENABLE TRIGGER "${trigger}"`);
   }

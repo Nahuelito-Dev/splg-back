@@ -17,8 +17,15 @@ import { SocketIdentityService } from './socket-identity.service';
 import { CustomersGateway } from './customers.gateway';
 import { AdminGateway } from './admin.gateway';
 import { errorMessage } from '../common/errors/error-message';
-import { salaDeUsuario, type SocketDeSplg } from './socket-data';
+import {
+  avisarRechazo,
+  salaDeEmpresa,
+  salaDeUsuario,
+  type SocketDeSplg,
+} from './socket-data';
+import { CODIGOS_DE_ERROR } from '../common/errors/con-codigo';
 import { ParticipacionEnConversaciones } from './participacion-en-conversaciones.service';
+import { RegistroDeEstimadores } from './estimacion-del-pedido-suelto';
 import {
   pedirEscribiendo,
   type RespuestaDeSalaDeLaApp,
@@ -57,6 +64,7 @@ export class DriversGateway
     private readonly adminGateway: AdminGateway,
     @Optional() private readonly events?: EventEmitter2,
     @Optional() private readonly participacion?: ParticipacionEnConversaciones,
+    @Optional() private readonly estimadores?: RegistroDeEstimadores,
   ) {}
 
   async handleConnection(client: SocketDeSplg): Promise<void> {
@@ -78,11 +86,19 @@ export class DriversGateway
       this.logger.warn(
         `🚫 ${identidad.email} quiso entrar al namespace de choferes con rol ${identidad.role}`,
       );
+      avisarRechazo(
+        client,
+        CODIGOS_DE_ERROR.INVALID_CLIENT_SOURCE_ROLE,
+        'Tu rol no tiene acceso a esta aplicación',
+      );
       client.disconnect();
       return;
     }
 
     await client.join(salaDeUsuario(identidad.userId));
+    if (identidad.distributorId) {
+      await client.join(salaDeEmpresa(identidad.distributorId));
+    }
     this.logger.log(`🔌 Chofer conectado: ${identidad.email} (${client.id})`);
   }
 
@@ -169,23 +185,84 @@ export class DriversGateway
     // lo setea updateStatus al pasar a ON_THE_WAY y lo limpia al entregar.
     const active = await this.redisService.getDriverActiveOrder(userId);
     if (active) {
-      const payload = {
-        orderId: active.orderId,
-        driverId: userId,
-        lat: data.lat,
-        lng: data.lng,
-        at: new Date().toISOString(),
+      const emitir = (
+        lat: number,
+        lng: number,
+        estimacion: { etaAt?: string; remainingKm?: number } = {},
+      ) => {
+        const payload = {
+          orderId: active.orderId,
+          driverId: userId,
+          lat,
+          lng,
+          at: new Date().toISOString(),
+          ...estimacion,
+        };
+        this.customersGateway.notifyCustomer(
+          active.customerId,
+          'order:driver-location',
+          payload,
+        );
+        this.adminGateway.notifyAdmins(
+          'order:driver-location',
+          payload,
+          active.distributorId,
+        );
       };
-      this.customersGateway.notifyCustomer(
-        active.customerId,
-        'order:driver-location',
-        payload,
+      // La posición sale ya, con la última estimación que haya; el recálculo
+      // corre aparte y, al terminar, vuelve a emitir con la hora nueva.
+      emitir(
+        data.lat,
+        data.lng,
+        await this.estimacionDelPedido(active, posicion, emitir, userId),
       );
-      this.adminGateway.notifyAdmins(
-        'order:driver-location',
-        payload,
-        active.distributorId,
+    }
+  }
+
+  /**
+   * La última `etaAt` y `remainingKm` conocidas del pedido suelto (M1). Nunca
+   * corta ni demora el seguimiento: si la estimación falla, la posición viaja
+   * sin ellos. Cuando el recálculo en segundo plano termina, `emitir` vuelve a
+   * mandar la posición más reciente del chofer con la hora nueva.
+   */
+  private async estimacionDelPedido(
+    active: { orderId: string; distributorId?: string | null },
+    posicion: PosicionDelChofer,
+    emitir: (
+      lat: number,
+      lng: number,
+      estimacion: { etaAt: string; remainingKm: number },
+    ) => void,
+    userId: string,
+  ): Promise<{ etaAt?: string; remainingKm?: number }> {
+    if (!this.estimadores || !active.distributorId) return {};
+    try {
+      const e = await this.estimadores.estimar(
+        {
+          orderId: active.orderId,
+          distributorId: active.distributorId,
+          lat: posicion.lat,
+          lng: posicion.lng,
+        },
+        (nueva) => {
+          void this.redisService
+            .getDriverLastLocation(userId)
+            .catch(() => null)
+            .then((ultima) =>
+              emitir(
+                ultima?.lat ?? posicion.lat,
+                ultima?.lng ?? posicion.lng,
+                nueva,
+              ),
+            );
+        },
       );
+      return e ? { etaAt: e.etaAt, remainingKm: e.remainingKm } : {};
+    } catch (error) {
+      this.logger.warn(
+        `Pedido ${active.orderId}: no se estimó la llegada: ${errorMessage(error)}`,
+      );
+      return {};
     }
   }
 
@@ -232,7 +309,15 @@ export class DriversGateway
   ): Promise<void> {
     const identidad = await this.identidades.obtener(client);
     if (!identidad || identidad.role !== RoleType.DELIVERY) return;
-    pedirEscribiendo(client, cuerpo, identidad.userId, 'driver', this.events);
+    await pedirEscribiendo(
+      client,
+      cuerpo,
+      identidad.userId,
+      'driver',
+      this.events,
+      this.participacion,
+      this.logger,
+    );
   }
 
   /** Un evento del chat a la sala de una conversación del chofer. */

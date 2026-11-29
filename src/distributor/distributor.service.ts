@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -10,6 +11,7 @@ import { Repository } from 'typeorm';
 import { Distributor, DistributorStatus } from './entities/distributor.entity';
 import { CreateDistributorDto } from './dto/create-distributor.dto';
 import { UpdateDistributorDto } from './dto/update-distributor.dto';
+import { cerrarSesionesDelPersonalDeLaEmpresa } from '../auth/sesion/cerrar-sesiones-de-la-cuenta';
 import { sinIndefinidos } from '../common/utils/sin-indefinidos.util';
 import { CODIGOS_DE_ERROR, conCodigo } from '../common/errors/con-codigo';
 import {
@@ -27,7 +29,7 @@ import {
  * error de tipos y pierde esos datos en silencio.
  */
 function columnasDeLaDistribuidora(
-  dto: UpdateDistributorDto,
+  dto: Omit<UpdateDistributorDto, 'status'>,
 ): Partial<Distributor> {
   return sinIndefinidos({
     name: dto.name,
@@ -35,9 +37,21 @@ function columnasDeLaDistribuidora(
     taxId: dto.tax_id,
     email: dto.email,
     phone: dto.phone,
-    status: dto.status,
     plan: dto.plan,
   });
+}
+
+/**
+ * 400 de un cambio de estado por fuera de la máquina de estados de la
+ * plataforma: el estado de una empresa sólo cambia con motivo e historial.
+ */
+export function usarElEndpointDeEstado(): BadRequestException {
+  return conCodigo(
+    BadRequestException,
+    400,
+    'El estado de la empresa se cambia desde la plataforma, con un motivo (POST /v3/platform/companies/:id/status)',
+    CODIGOS_DE_ERROR.USE_COMPANY_STATUS_ENDPOINT,
+  );
 }
 
 /** Un uuid canónico: el `X-Distributor` puede ser el id o el slug. */
@@ -59,6 +73,11 @@ export class DistributorService {
       throw new ConflictException(
         `Ya existe una distribuidora con slug '${dto.slug}'`,
       );
+    }
+    // Nace activa (su suscripción también, por trigger): una empresa
+    // suspendida desde el alta no tendría motivo ni historial.
+    if (dto.status !== undefined && dto.status !== DistributorStatus.ACTIVE) {
+      throw usarElEndpointDeEstado();
     }
     const distributor = this.repo.create({
       ...columnasDeLaDistribuidora(dto),
@@ -298,6 +317,7 @@ export class DistributorService {
   }
 
   async update(id: string, dto: UpdateDistributorDto): Promise<Distributor> {
+    if (dto.status !== undefined) throw usarElEndpointDeEstado();
     const distributor = await this.findOne(id);
     Object.assign(distributor, columnasDeLaDistribuidora(dto));
     return this.repo.save(distributor);
@@ -305,6 +325,13 @@ export class DistributorService {
 
   async remove(id: string): Promise<void> {
     const distributor = await this.findOne(id);
-    await this.repo.softRemove(distributor);
+    // La baja y el cierre de las sesiones de su personal, en una transacción.
+    await this.repo.manager.transaction(async (manager) => {
+      await manager.softRemove(distributor);
+      await cerrarSesionesDelPersonalDeLaEmpresa(
+        manager,
+        distributor.distributorId,
+      );
+    });
   }
 }

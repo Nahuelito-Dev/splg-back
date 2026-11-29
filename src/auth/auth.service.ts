@@ -18,15 +18,31 @@ import { AdminService } from '../admin/admin.service';
 import { UsersService } from '../users/users.service';
 import { FirebaseAuthPort } from '../firebase/ports/firebase-auth.port';
 import { errorCode, errorMessage } from '../common/errors/error-message';
+import { CODIGOS_DE_ERROR } from '../common/errors/con-codigo';
 
 /** Lo que el backend toma de un token de Firebase ya verificado. */
 export interface TokenDecodificado {
   email: string;
   user: string;
   sub: string;
+  /** El `uid` de Firebase: con esto se identifica al usuario (`user.firebase_uid`). */
+  uid: string;
+  /** `email_verified` del token. Sólo `true` habilita el respaldo por correo. */
+  emailVerified: boolean;
+  /** Cuándo inició sesión en Firebase, en segundos desde epoch (`auth_time`). */
+  authTime?: number;
   /** Vencimiento del token, en segundos desde epoch (`exp` de Firebase). */
   exp?: number;
+  /** Con qué proveedor se ingresó (`firebase.sign_in_provider`: `password`, `google.com`…). */
+  proveedor?: string;
+  /** Nombre de la cuenta (`name`; lo trae el ingreso con Google). */
+  nombre?: string;
+  /** Foto de la cuenta (`picture`; lo trae el ingreso con Google). */
+  foto?: string;
 }
+
+/** El proveedor de Firebase del ingreso con Google. */
+export const PROVEEDOR_GOOGLE = 'google.com';
 
 /** Lo que responde el login cuando el email o la contraseña no sirven. */
 export const MENSAJE_CREDENCIALES = 'El email o la contraseña son incorrectos';
@@ -165,7 +181,9 @@ export class AuthService {
    * Verifica el token contra Firebase. Si no es válido responde 401 y conserva
    * el `code` del error de Firebase (`auth/id-token-expired`,
    * `auth/argument-error`...): es lo que un cliente mira para saber si tiene
-   * que volver a iniciar sesión.
+   * que volver a iniciar sesión. El panel publicado lee ese `code`, así que el
+   * código propio y estable (`TOKEN_EXPIRED` o `TOKEN_INVALID`) va aparte, en
+   * `authCode`.
    */
   public async decodeToken(token: string): Promise<TokenDecodificado> {
     try {
@@ -175,7 +193,13 @@ export class AuthService {
         email: decoded.email ?? '',
         user: typeof userId === 'string' ? userId : decoded.uid,
         sub: decoded.sub,
+        uid: decoded.uid,
+        emailVerified: decoded.email_verified === true,
+        authTime: decoded.auth_time,
         exp: decoded.exp,
+        proveedor: decoded.firebase?.sign_in_provider,
+        nombre: textoONada(decoded['name']),
+        foto: textoONada(decoded['picture']),
       };
     } catch (error) {
       const code = errorCode(error);
@@ -183,14 +207,15 @@ export class AuthService {
       this.logger.warn(
         `Token rechazado (${code ?? 'sin código'}): ${errorMessage(error)}`,
       );
+      const vencido = code === 'auth/id-token-expired';
       throw new UnauthorizedException({
         statusCode: HttpStatus.UNAUTHORIZED,
         error: 'Unauthorized',
-        message:
-          code === 'auth/id-token-expired'
-            ? MENSAJE_TOKEN_VENCIDO
-            : MENSAJE_TOKEN_INVALIDO,
+        message: vencido ? MENSAJE_TOKEN_VENCIDO : MENSAJE_TOKEN_INVALIDO,
         code,
+        authCode: vencido
+          ? CODIGOS_DE_ERROR.TOKEN_EXPIRED
+          : CODIGOS_DE_ERROR.TOKEN_INVALID,
       });
     }
   }
@@ -213,4 +238,8 @@ export class AuthService {
       throw new UnauthorizedException('Administrador no encontrado');
     }
   }
+}
+
+function textoONada(valor: unknown): string | undefined {
+  return typeof valor === 'string' && valor.trim() ? valor.trim() : undefined;
 }
