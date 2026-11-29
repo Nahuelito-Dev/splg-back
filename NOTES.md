@@ -1,24 +1,28 @@
-## v2.6.0 - 2026-11-26
+## v2.7.0 - 2026-11-29
 
 ### Funcionalidades
 
-- **seguridad:** ✨ contraseñas seguras, helmet, revocación de sesiones y logs sin secretos (b810e38)
-- **recupero:** ✨ puntaje de riesgo por cliente y retiro oportunista en las hojas del día (ad683f6)
-- **despacho:** ✨ ofrecer el pedido al chofer que llega antes por calle (OSRM) (3f6bb7d)
-- **recompra:** ✨ ajuste de la fecha por cliente y aviso en su franja horaria (7524789)
-- **hoja-de-ruta:** ✨ tiempo de atención aprendido de las entregas reales (v3) (314986a)
-- **despacho:** ✨ método de asignación del pedido y filtro por stock del vehículo (dc6b211)
-- **avisos:** ✨ registro de avisos enviados (push y correo) con destino enmascarado (v3) (1eddaa2)
-- **reportes:** ✨ utilización por vehículo (días en uso, km, entregas y costos) en /v3/reports/vehicle-utilization (1dde68f)
-- **reportes:** ✨ GraphQL de sólo lectura para reportes y estadísticas, con los guards globales aplicados al contexto GraphQL (691f102)
-- **pedidos:** «No pude entregar» para todas las entregas y nueva visita con propuesta, respuesta del cliente y decisión del admin (v3) (2074695)
-- **pagos:** ✨ la transferencia sale del sistema: sin datos bancarios, comprobantes ni cobros por transferencia; lo histórico se sigue viendo (6568fd1)
+- **auth:** ✨ sesión única por usuario: el último ingreso reemplaza al anterior, también en los sockets (4e39f1c)
+- **plataforma:** ✨ suspender, reactivar y pasar a prueba empresas con motivo e historial; la suspendida no opera (f6ce187)
+- **auth:** ✨ barrido de sesiones vencidas, cierre de sesiones al bloquear, dar de baja o cambiar la clave, e ingreso fallido de session (8459cbe)
+- **chat:** ✨ el mensaje del botón del cliente guarda su acción (3858847)
+- **hoja-de-ruta:** ✨ hora estimada del pedido suelto, hojas confirmadas de hoy como ocupadas y PDF con avance (b841330)
+- **usuarios:** ✨ listado de bajas de choferes y administradores con su restauración (v3) (5821527)
+- **auth:** ✨ registro e ingreso con Google para clientes (v3) (13d28a6)
+- **auth:** ✨ veto de clientes por empresa, topes del plan en las altas y restaurar una baja (v3) (6e65a74)
+- **auth:** ✨ consentimiento versionado de términos y privacidad en el alta (v3) y correo de verificación (52b6e66)
+- **auth:** ✨ sesión auditada en la API, identidad por firebase_uid y códigos en los rechazos (c507afd)
 
 ### Correcciones
 
-- **migraciones:** 🐛 sacar la transferencia no borra datos: las columnas bancarias quedan sin uso (60dbb42)
+- **permisos:** 🐛 toda acción incluye su ver y se retira la visita fallida v2 sin GPS (5044e21)
+- **auth:** 🐛 sólo marca verificado el correo de la base si es el mismo del token (a32c6a1)
 
 ### Mejoras internas
 
-- **envases:** ♻️ arquitectura hexagonal y DDD en el módulo de envases (e95965d)
+- ⚡️ exceljs, pdfkit y el SDK de Anthropic se cargan recién al usarlos (c42fa35)
+
+### Mantenimiento
+
+- **integracion:** ✅ doble de Firebase con uid coherente, trigger del tablero y contraseñas de fixture; health sin puerto efímero y tipos del DTO de bajas (61fb1b4)
 
