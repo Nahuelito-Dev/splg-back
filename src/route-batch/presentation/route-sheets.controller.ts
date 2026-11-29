@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  GoneException,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -16,6 +17,7 @@ import {
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiGoneResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -32,6 +34,7 @@ import {
   type AuthenticatedUser,
 } from '../../common/decorators/current-user.decorator';
 import { Permiso } from '../../common/decorators/permiso.decorator';
+import { conCodigo } from '../../common/errors/con-codigo';
 import { RouteSheetEditingService } from '../application/route-sheet-editing.service';
 import { RouteSheetLifecycleService } from '../application/route-sheet-lifecycle.service';
 import { RouteSheetQueryService } from '../application/route-sheet-query.service';
@@ -64,23 +67,15 @@ import { RouteSheetCloseService } from '../application/route-sheet-close.service
 import { RouteSheetExecutionQueryService } from '../application/route-sheet-execution-query.service';
 import { RouteSheetInProgressEditingService } from '../application/route-sheet-in-progress-editing.service';
 import { RouteSheetStartService } from '../application/route-sheet-start.service';
-import {
-  RouteSheetStopsService,
-  resultadoParaLaHoja,
-} from '../application/route-sheet-stops.service';
+import { RouteSheetStopsService } from '../application/route-sheet-stops.service';
 import {
   CloseRouteSheetDto,
   CloseRouteSheetResponseDto,
-  FailedStopDto,
   RouteSheetExecutionDto,
-  RouteSheetStopActionResponseDto,
   StartRouteSheetDto,
   StartRouteSheetResponseDto,
 } from './dto/route-sheet-execution.dto';
-import {
-  START_CONFLICT,
-  STOP_CONFLICT,
-} from './driver-route-sheets.controller';
+import { START_CONFLICT } from './driver-route-sheets.controller';
 import {
   RequiereModulo,
   SinModulo,
@@ -572,37 +567,23 @@ export class RouteSheetsController {
   )
   @Permiso('despacho.gestionar')
   @Post(':id/stops/:orderId/failed')
-  @HttpCode(200)
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiParam({ name: 'orderId', format: 'uuid' })
   @ApiOperation({
     summary: '«No pudo entregar» (en nombre del chofer)',
+    description: 'Obsoleta: usá `POST /api/v3/orders/:id/failed-delivery`.',
+    deprecated: true,
+  })
+  @ApiGoneResponse({
     description:
-      'Igual que el chofer: primer intento, la parada pasa al final de la cola; segundo, sale de la hoja y el pedido se reprograma solo para el día hábil siguiente (nunca vuelve al despacho común). Al cliente se le avisa por push y al chofer por socket y push.',
+      'Ruta retirada. Usá POST /api/v3/orders/:id/failed-delivery (USE_V3_FAILED_VISIT).',
   })
-  @ApiOkResponse({ type: RouteSheetStopActionResponseDto })
-  @ApiBadRequestResponse({
-    description: `${BAD}; \`reason\` fuera de la lista o \`reason: other\` sin \`note\``,
-  })
-  @ApiNotFoundResponse({
-    description: `${NOT_FOUND}; o el pedido no es parada activa (ROUTE_STOP_NOT_FOUND)`,
-  })
-  @ApiConflictResponse({ description: STOP_CONFLICT })
-  async noEntregada(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Param('orderId', ParseUUIDPipe) orderId: string,
-    @Body() body: FailedStopDto,
-    @CurrentUser('user_id') userId: string,
-    @CurrentDistributor({ required: true }) distributorId: string,
-  ): Promise<RouteSheetStopActionResponseDto> {
-    return resultadoParaLaHoja(
-      await this.stops.noEntregada(
-        distributorId,
-        id,
-        orderId,
-        { userId, esChofer: false },
-        body,
-      ),
+  noEntregada(): never {
+    throw conCodigo(
+      GoneException,
+      410,
+      'Esta ruta fue retirada. Usá POST /api/v3/orders/:id/failed-delivery.',
+      'USE_V3_FAILED_VISIT',
     );
   }
 

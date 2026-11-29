@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  GoneException,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -11,6 +12,7 @@ import {
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiGoneResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -21,21 +23,18 @@ import {
 import type { Response } from 'express';
 import { RoleType } from '../../common/constants/role-type.enum';
 import { Auth } from '../../common/decorators/auth.decorator';
+import { conCodigo } from '../../common/errors/con-codigo';
 import { CurrentDistributor } from '../../common/decorators/current-distributor.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ArrivedDto } from '../../order/dto/arrived.dto';
 import { RouteSheetCloseService } from '../application/route-sheet-close.service';
 import { RouteSheetExecutionQueryService } from '../application/route-sheet-execution-query.service';
 import { RouteSheetStartService } from '../application/route-sheet-start.service';
-import {
-  RouteSheetStopsService,
-  resultadoParaLaHoja,
-} from '../application/route-sheet-stops.service';
+import { RouteSheetStopsService } from '../application/route-sheet-stops.service';
 import { RequiereModulo } from '../../platform/access/requiere-modulo.decorator';
 import {
   CloseRouteSheetDto,
   CloseRouteSheetResponseDto,
-  FailedStopDto,
   RouteSheetArrivedResponseDto,
   RouteSheetExecutionDto,
   RouteSheetStopActionResponseDto,
@@ -189,35 +188,24 @@ export class DriverRouteSheetsController {
   }
 
   @Post(':id/stops/:orderId/failed')
-  @HttpCode(200)
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiParam({ name: 'orderId', format: 'uuid' })
   @ApiOperation({
     summary: 'No pude entregar',
     description:
-      'Todos los pedidos se entregan: ninguno vuelve al despacho común. Primer intento (`attempt: 1`, `outcome: requeued`): el pedido sigue siendo del chofer y la parada pasa al FINAL de la cola, que se reacomoda para seguir con la siguiente. Segundo intento (la parada ya era un reintento: `attempt: 2`, `outcome: rescheduled`): sale de la hoja y el sistema reprograma solo el pedido para el día hábil siguiente con su franja (`rescheduledTo`); el admin puede cambiarle la fecha o cancelarlo después, pero no tiene que hacer nada. En los dos casos se le avisa al cliente por push y al admin (panel y bandeja, informativo). Se sugiere al chofer marcarlo cuando vence la espera en la puerta (`route-sheet:wait-expired`, `arrivalWaitMinutes` desde «Llegué»).',
+      'Obsoleta: usá `POST /api/v3/orders/:id/failed-delivery`, que exige la ubicación del chofer.',
+    deprecated: true,
   })
-  @ApiOkResponse({ type: RouteSheetStopActionResponseDto })
-  @ApiBadRequestResponse({
-    description: `${BAD_ID}: \`reason\` fuera de la lista, o \`reason: other\` sin \`note\``,
+  @ApiGoneResponse({
+    description:
+      'Ruta retirada. Usá POST /api/v3/orders/:id/failed-delivery (USE_V3_FAILED_VISIT).',
   })
-  @ApiNotFoundResponse({ description: NOT_FOUND_CHOFER })
-  @ApiConflictResponse({ description: STOP_CONFLICT })
-  async noEntregada(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Param('orderId', ParseUUIDPipe) orderId: string,
-    @Body() body: FailedStopDto,
-    @CurrentUser('user_id') userId: string,
-    @CurrentDistributor({ required: true }) distributorId: string,
-  ): Promise<RouteSheetStopActionResponseDto> {
-    return resultadoParaLaHoja(
-      await this.stops.noEntregada(
-        distributorId,
-        id,
-        orderId,
-        { userId, esChofer: true },
-        body,
-      ),
+  noEntregada(): never {
+    throw conCodigo(
+      GoneException,
+      410,
+      'Esta ruta fue retirada. Usá POST /api/v3/orders/:id/failed-delivery.',
+      'USE_V3_FAILED_VISIT',
     );
   }
 

@@ -8,6 +8,7 @@ import {
   permisoImplicado,
   permisosDesconocidos,
   permisosEfectivos,
+  type Permiso,
 } from './catalogo';
 
 describe('catálogo de permisos del personal', () => {
@@ -55,18 +56,46 @@ describe('catálogo de permisos del personal', () => {
     ).toEqual(['x.y', 'pedidos.todo']);
   });
 
-  it('gestionar implica ver del mismo módulo, si ese ver existe', () => {
-    expect(permisoImplicado('pedidos.gestionar')).toBe('pedidos.ver');
-    expect(permisoImplicado('despacho.gestionar')).toBeNull();
-    expect(permisoImplicado('compras.gestionar')).toBeNull();
-    expect(permisoImplicado('pedidos.ver')).toBeNull();
-    expect(permisoImplicado('caja.anular')).toBeNull();
+  it('cada permiso de acción implica el ver de su grupo, si existe', () => {
+    const esperado = CATALOGO_DE_PERMISOS.flatMap((grupo) => {
+      const verDelGrupo =
+        grupo.permisos.find((permiso) => permiso.clave === `${grupo.clave}.ver`)
+          ?.clave ?? null;
+      return grupo.permisos.map((permiso) => {
+        if (permiso.clave.endsWith('.ver')) return [permiso.clave, null];
+        const [modulo] = permiso.clave.split('.');
+        const verDelPermiso =
+          PERMISOS.find((candidato) => candidato === `${modulo}.ver`) ?? null;
+        return [permiso.clave, verDelPermiso ?? verDelGrupo];
+      });
+    });
+    const obtenido = esperado.map(([clave]) => [
+      clave,
+      permisoImplicado(clave as Permiso),
+    ]);
+    expect(obtenido).toEqual(esperado);
+    expect(permisoImplicado('lectura.decidir')).toBe('lectura.ver');
+    expect(permisoImplicado('caja.anular')).toBe('finanzas.ver');
   });
 
   it('los efectivos suman los ver implícitos y descartan lo que no está en el catálogo', () => {
     expect([
-      ...permisosEfectivos(['stock.gestionar', 'compras.gestionar', 'viejo.x']),
-    ]).toEqual(['stock.gestionar', 'stock.ver', 'compras.gestionar']);
+      ...permisosEfectivos([
+        'stock.gestionar',
+        'compras.gestionar',
+        'lectura.decidir',
+        'caja.anular',
+        'viejo.x',
+      ]),
+    ]).toEqual([
+      'stock.gestionar',
+      'stock.ver',
+      'compras.gestionar',
+      'lectura.decidir',
+      'lectura.ver',
+      'caja.anular',
+      'finanzas.ver',
+    ]);
   });
 
   it('ordena como el catálogo', () => {
