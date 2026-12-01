@@ -217,7 +217,7 @@ export const CATALOGO: Readonly<Record<ProcessName, ProcessCatalogEntry>> = {
   [ProcessName.ORDERS_EXPIRE_MP_UNPAID]: {
     module: null,
     title: 'Vencimiento de pedidos de Mercado Pago sin pagar',
-    periodSeconds: 30 * MIN,
+    periodSeconds: 5 * MIN,
   },
   [ProcessName.PAYMENT_INBOX_PROCESS]: {
     module: null,

@@ -27,7 +27,7 @@ export const TIC_SEGUNDOS: Record<TareaConIntervalo, number> = {
   dispatchRetrySeconds: 15,
   reservationActivationSeconds: 5 * 60,
   unpaidReservationExpirySeconds: 60 * 60,
-  unpaidMercadoPagoExpirySeconds: 30 * 60,
+  unpaidMercadoPagoExpirySeconds: 5 * 60,
 };
 
 /** Tope de cualquier intervalo: 24 horas. */
@@ -59,7 +59,7 @@ export const FRECUENCIAS_POR_DEFECTO: Record<TareaConIntervalo, number> = {
   dispatchRetrySeconds: 60,
   reservationActivationSeconds: 10 * 60,
   unpaidReservationExpirySeconds: 2 * 60 * 60,
-  unpaidMercadoPagoExpirySeconds: 60 * 60,
+  unpaidMercadoPagoExpirySeconds: 15 * 60,
 };
 
 export function scheduledTasksPorDefecto(): ScheduledTasksSettings {

@@ -463,7 +463,7 @@ export class ReservationService {
    * (CANCELLED) y no lo reactiva ni despacha (no-op idempotente, ver ese
    * use-case).
    */
-  @Cron('0 */30 * * * *') // cada 30 minutos
+  @Cron('0 */5 * * * *') // cada 5 minutos
   @ConRegistro(ProcessName.ORDERS_EXPIRE_MP_UNPAID)
   async expireUnpaidMercadoPagoOrders(): Promise<void> {
     const cutoff = new Date(Date.now() - this.mpPendingTtlMinutes * 60 * 1000);

@@ -65,12 +65,12 @@ describe('ScheduledTasksSettingsService (CU-173)', () => {
   });
   afterEach(() => jest.useRealTimers());
 
-  it('los valores por omisión son los que regían: 60 s, 10 min, 2 h, 1 h y las 8', () => {
+  it('los valores por omisión: 60 s, 10 min, 2 h, 15 min y las 8', () => {
     expect(scheduledTasksPorDefecto()).toEqual({
       dispatchRetrySeconds: 60,
       reservationActivationSeconds: 600,
       unpaidReservationExpirySeconds: 7200,
-      unpaidMercadoPagoExpirySeconds: 3600,
+      unpaidMercadoPagoExpirySeconds: 900,
       fleetAlertHour: 8,
     });
   });
