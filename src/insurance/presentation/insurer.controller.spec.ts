@@ -111,6 +111,10 @@ describe('InsurerController · aseguradoras en la API v2', () => {
     ['una web que no es URL', { website: 'rivadavia' }],
     ['un correo inválido', { email: 'no-es-correo' }],
     ['un teléfono con letras', { phone: 'llamar' }],
+    ['un alias con espacios', { paymentAlias: 'con espacio' }],
+    ['un alias demasiado corto', { paymentAlias: 'corto' }],
+    ['un CBU con el verificador mal', { paymentCbu: '0170099220000067797371' }],
+    ['un CBU de 21 dígitos', { paymentCbu: '017009922000006779737' }],
     ['sin nombre', { name: '   ' }],
     ['un campo que no existe', { otro: 1 }],
   ])('POST /v2/insurers 400 con %s', async (_caso, cambio) => {
@@ -119,6 +123,38 @@ describe('InsurerController · aseguradoras en la API v2', () => {
       .send({ name: 'Seguros Rivadavia', ...cambio })
       .expect(400);
     expect(insurers.create).not.toHaveBeenCalled();
+  });
+
+  it('POST /v2/insurers acepta alias, CBU y titular y los pasa al servicio', async () => {
+    await request(app.getHttpServer())
+      .post('/v2/insurers')
+      .send({
+        name: 'Seguros Rivadavia',
+        paymentAlias: 'seguros.rivadavia',
+        paymentCbu: '0170099220000067797370',
+        paymentHolder: 'Seguros Rivadavia S.A.',
+      })
+      .expect(201);
+    expect(insurers.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentAlias: 'seguros.rivadavia',
+        paymentCbu: '0170099220000067797370',
+        paymentHolder: 'Seguros Rivadavia S.A.',
+      }),
+      'd1',
+    );
+  });
+
+  it('un titular o alias vacío llega como null para borrarlo', async () => {
+    await request(app.getHttpServer())
+      .patch(`/v2/insurers/${ID}`)
+      .send({ paymentAlias: '', paymentCbu: '', paymentHolder: '' })
+      .expect(200);
+    expect(insurers.update).toHaveBeenCalledWith(
+      ID,
+      { paymentAlias: null, paymentCbu: null, paymentHolder: null },
+      'd1',
+    );
   });
 
   it('un campo opcional vacío llega como null para borrarlo', async () => {

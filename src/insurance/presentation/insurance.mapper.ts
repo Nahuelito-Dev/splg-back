@@ -1,4 +1,5 @@
 import { diaArgentino } from '../../common/utils/dias-argentina';
+import { modoDePago } from '../domain/insurer-payment';
 import { estadoDeLaPoliza } from '../domain/insurance-rules';
 import {
   CarInsuranceResponseDto,
@@ -21,6 +22,9 @@ export class InsuranceMapper {
     dto.email = i.email;
     dto.website = i.website;
     dto.paymentUrl = i.paymentUrl;
+    dto.paymentAlias = i.paymentAlias ?? null;
+    dto.paymentCbu = i.paymentCbu ?? null;
+    dto.paymentHolder = i.paymentHolder ?? null;
     dto.notes = i.notes;
     dto.createdAt = i.createdAt;
     return dto;
@@ -43,7 +47,12 @@ export class InsuranceMapper {
     dto.policyNumber = c.policy?.policyNumber ?? '';
     dto.insurerId = c.policy?.insurerId ?? '';
     dto.insurerName = c.policy?.insurer?.name ?? '';
-    dto.paymentUrl = c.policy?.insurer?.paymentUrl ?? null;
+    const aseguradora = c.policy?.insurer;
+    dto.paymentUrl = aseguradora?.paymentUrl ?? null;
+    dto.paymentAlias = aseguradora?.paymentAlias ?? null;
+    dto.paymentCbu = aseguradora?.paymentCbu ?? null;
+    dto.paymentHolder = aseguradora?.paymentHolder ?? null;
+    dto.payMode = modoDePago(dto);
     return dto;
   }
 

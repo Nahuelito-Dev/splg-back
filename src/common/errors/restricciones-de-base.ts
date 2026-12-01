@@ -407,6 +407,8 @@ export const MENSAJES_DE_RESTRICCIONES: Readonly<Record<string, string>> = {
   CHK_insurer_cuit: 'El CUIT de la aseguradora no es válido',
   CHK_insurer_enlaces:
     'El enlace de pago tiene que ser https y la web, http o https',
+  CHK_insurer_transferencia:
+    'El alias (6 a 20 caracteres) o el CBU (22 dígitos) de la aseguradora no es válido, o falta el titular',
   CHK_insurer_nombre: 'El nombre de la aseguradora necesita al menos 2 letras',
   UQ_insurer_nombre_vigente: 'Ya hay una aseguradora con ese nombre',
   CHK_insurance_policy_vigencia:

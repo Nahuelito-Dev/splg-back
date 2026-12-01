@@ -1,4 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { InsuranceInstallment } from '../entities/insurance-installment.entity';
 import { InsurancePolicy } from '../entities/insurance-policy.entity';
@@ -75,6 +79,62 @@ describe('InsurerService', () => {
       taxId: null,
       paymentUrl: null,
     });
+  });
+
+  it('crea con alias, CBU y titular', async () => {
+    const r = await service.create(
+      {
+        name: 'Rivadavia',
+        paymentAlias: 'seguros.rivadavia',
+        paymentCbu: '0170099220000067797370',
+        paymentHolder: ' Seguros Rivadavia S.A. ',
+      },
+      'd1',
+    );
+    expect(r).toMatchObject({
+      paymentAlias: 'seguros.rivadavia',
+      paymentCbu: '0170099220000067797370',
+      paymentHolder: 'Seguros Rivadavia S.A.',
+    });
+  });
+
+  it('un alias sin titular es 400 y no guarda', async () => {
+    await expect(
+      service.create(
+        { name: 'Rivadavia', paymentAlias: 'seguros.rivadavia' },
+        'd1',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(insurers.save).not.toHaveBeenCalled();
+  });
+
+  it('un CBU con el verificador mal es 400', async () => {
+    await expect(
+      service.create(
+        {
+          name: 'Rivadavia',
+          paymentCbu: '0170099220000067797371',
+          paymentHolder: 'T',
+        },
+        'd1',
+      ),
+    ).rejects.toThrow(/CBU/);
+  });
+
+  it('editar: borrar el alias dejando el titular suelto es 400; borrar los tres está bien', async () => {
+    insurers.findOne.mockResolvedValue({
+      insurerId: 'i1',
+      name: 'Rivadavia',
+      paymentAlias: 'seguros.rivadavia',
+      paymentCbu: null,
+      paymentHolder: 'Seguros Rivadavia S.A.',
+    });
+    await expect(
+      service.update('i1', { paymentAlias: null }, 'd1'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.update('i1', { paymentAlias: null, paymentHolder: null }, 'd1'),
+    ).resolves.toMatchObject({ paymentAlias: null, paymentHolder: null });
   });
 
   it('el nombre repetido en la distribuidora es 409, sin distinguir mayúsculas', async () => {
