@@ -55,6 +55,10 @@ export const TABLAS_EXCLUIDAS: ReadonlySet<string> = new Set([
   // Registro de avisos enviados (push y correo): una fila por envío, alto volumen y
   // sólo de agregar; es en sí el registro del hecho y no tiene ediciones que auditar.
   'notification_log',
+  // Cola de correos (outbox): operación, no registro. Cada intento y reintento la
+  // actualiza y el cuerpo se purga a los 30 días; el resultado final queda en
+  // `notification_log`.
+  'email_outbox',
   // Lectura por persona de las conversaciones (mensajería, §6.4): cambia con
   // cada lectura, igual que la lectura de los avisos.
   'conversation_read_state',

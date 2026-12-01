@@ -120,7 +120,8 @@ export class NotificationLogItemDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    description: 'Motivo corto cuando `status` es `failed` o `skipped`',
+    description:
+      'Motivo corto cuando `status` no es `sent` (`failed`, `skipped` o `discarded`)',
   })
   error!: string | null;
 

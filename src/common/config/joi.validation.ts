@@ -31,6 +31,8 @@ export const JoiValidationSchema = Joi.object({
     .default(48),
   // Días que se conserva el historial de corridas de los procesos automáticos (siempre queda la última de cada uno).
   PROCESS_RUN_RETENTION_DAYS: Joi.number().integer().min(1).default(30),
+  // Correos: cuántos se mandan por segundo (el tope depende del plan del proveedor).
+  EMAIL_SEND_RATE_PER_SECOND: Joi.number().min(0.1).max(10).default(2),
   // Minutos que una corrida puede seguir en curso antes de darla por colgada.
   PROCESS_RUN_STUCK_MINUTES: Joi.number().integer().min(1).default(30),
   // Umbral de RSS de /health (H-53): 300 MB era el de un proceso recién

@@ -1,5 +1,5 @@
 import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
-import { EmailService } from './email.service';
+import { CODIGO_DE_PLANTILLA_INVALIDA, EmailService } from './email.service';
 import { EmailTemplateProvider } from './email-template.provider';
 import { EmailSenderPort } from './ports/email-sender.port';
 import { UsersService } from '../users/users.service';
@@ -81,6 +81,28 @@ describe('EmailService', () => {
         'email:ratelimit:cliente@test.com:password_reset',
         60 * 60,
       );
+    });
+
+    it('encola el reseteo como credencial: la plantilla y el correo, nunca el enlace', async () => {
+      usersService.findOneByEmail.mockResolvedValue({ userId: 'u-1' });
+      firebaseAuth.generatePasswordResetLink.mockResolvedValue(
+        'https://reset.link/oobCode=SECRETO',
+      );
+
+      await service.sendPasswordResetEmail('cliente@test.com');
+
+      const [[enviado]] = emailSender.send.mock.calls as [
+        [Record<string, unknown>],
+      ];
+      expect(enviado).toMatchObject({
+        to: 'cliente@test.com',
+        credencial: {
+          template: 'password-reset',
+          params: { email: 'cliente@test.com' },
+        },
+        registro: { type: 'PASSWORD_RESET', recipientUserId: 'u-1' },
+      });
+      expect(JSON.stringify(enviado)).not.toMatch(/SECRETO|reset\.link/);
     });
 
     it('si Redis reporta más intentos que el límite, corta ANTES de tocar Firebase/usersService', async () => {
@@ -175,19 +197,16 @@ describe('EmailService', () => {
       );
     });
 
-    it('el envío de email es best-effort: si el sender falla, igual devuelve éxito', async () => {
+    it('si no se puede encolar el correo (la base falló), el pedido falla: no se le dice que salió', async () => {
       usersService.findOneByEmail.mockResolvedValue({ userId: 'u-1' });
       firebaseAuth.generatePasswordResetLink.mockResolvedValue(
         'https://reset.link/1',
       );
-      emailSender.send.mockRejectedValue(new Error('Resend caído'));
+      emailSender.send.mockRejectedValue(new Error('base caída'));
 
-      const result = await service.sendPasswordResetEmail('cliente@test.com');
-
-      expect(result).toEqual({
-        message:
-          'Si el correo existe, te enviamos un enlace para restablecer la contraseña',
-      });
+      await expect(
+        service.sendPasswordResetEmail('cliente@test.com'),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 
@@ -208,22 +227,72 @@ describe('EmailService', () => {
       });
     });
 
-    it('best-effort: si el sender falla, no propaga la excepción', async () => {
-      emailSender.send.mockRejectedValue(new Error('Resend caído'));
+    it('si no se puede encolar, lanza (el listener lo deja en el log de errores) y no loguea el correo completo', async () => {
+      emailSender.send.mockRejectedValue(new Error('base caída'));
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
 
       await expect(
         service.sendWelcomeEmail('nuevo@test.com', 'Ana'),
-      ).resolves.toBeUndefined();
+      ).rejects.toThrow('base caída');
+
+      expect(String(error.mock.calls[0][0])).not.toContain('nuevo@test.com');
+      error.mockRestore();
     });
   });
 
   describe('sendVerificationEmail', () => {
     const LINK = 'https://splg.test/__/auth/action?oobCode=SECRETO';
 
-    it('genera el link de Firebase y lo manda en la plantilla de verificación', async () => {
+    it('encola la plantilla de verificación como credencial, sin generar ni guardar el enlace', async () => {
+      await service.sendVerificationEmail('nuevo@test.com', 'Ana');
+
+      expect(firebaseAuth.generateEmailVerificationLink).not.toHaveBeenCalled();
+      expect(emailSender.send).toHaveBeenCalledTimes(1);
+      const [[enviado]] = emailSender.send.mock.calls as [
+        [Record<string, unknown>],
+      ];
+      expect(enviado).toMatchObject({
+        to: 'nuevo@test.com',
+        credencial: {
+          template: 'email-verification',
+          params: { displayName: 'Ana' },
+        },
+        registro: { type: 'EMAIL_VERIFICATION' },
+      });
+      expect(JSON.stringify(enviado)).not.toMatch(/oobCode|https?:\/\//);
+    });
+
+    it('si encolar falla, lanza y el log no trae el correo ni el detalle', async () => {
+      emailSender.send.mockRejectedValue(new Error(`base caída ${LINK}`));
+      const warn = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      await expect(
+        service.sendVerificationEmail('nuevo@test.com', 'Ana'),
+      ).rejects.toThrow('base caída');
+
+      const logueado = warn.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(logueado).toContain('email-verification');
+      expect(logueado).not.toContain('SECRETO');
+      expect(logueado).not.toContain('oobCode');
+      warn.mockRestore();
+    });
+  });
+
+  describe('contenidoConCredencial (lo que usa el trabajador al enviar)', () => {
+    const LINK = 'https://splg.test/__/auth/action?oobCode=SECRETO';
+
+    it('verificación: genera el enlace de Firebase y arma la plantilla con él', async () => {
       firebaseAuth.generateEmailVerificationLink.mockResolvedValue(LINK);
 
-      await service.sendVerificationEmail('nuevo@test.com', 'Ana');
+      const correo = await service.contenidoConCredencial(
+        'email-verification',
+        'nuevo@test.com',
+        { displayName: 'Ana' },
+      );
 
       expect(firebaseAuth.generateEmailVerificationLink).toHaveBeenCalledWith(
         'nuevo@test.com',
@@ -233,56 +302,39 @@ describe('EmailService', () => {
         'email-verification',
         { displayName: 'Ana', verificationLink: LINK },
       );
-      expect(emailSender.send).toHaveBeenCalledWith(
-        expect.objectContaining({
-          to: 'nuevo@test.com',
-          registro: { type: 'EMAIL_VERIFICATION' },
-        }),
-      );
+      expect(correo.asunto).toBe('Asunto de la plantilla');
     });
 
-    it('si Firebase no genera el link, no propaga ni manda nada', async () => {
+    it('reseteo: reusa el enlace cacheado en Redis (30 min) en lugar de pedir otro', async () => {
+      redisService.get.mockResolvedValue('https://reset.link/cached');
+
+      await service.contenidoConCredencial('password-reset', 'a@test.com', {
+        email: 'a@test.com',
+      });
+
+      expect(firebaseAuth.generatePasswordResetLink).not.toHaveBeenCalled();
+      expect(templates.renderCorreo).toHaveBeenCalledWith('password-reset', {
+        email: 'a@test.com',
+        resetLink: 'https://reset.link/cached',
+      });
+    });
+
+    it('si Firebase falla, la falla llega al trabajador (que reintenta)', async () => {
       firebaseAuth.generateEmailVerificationLink.mockRejectedValue(
         new Error('TOO_MANY_ATTEMPTS_TRY_LATER'),
       );
-
       await expect(
-        service.sendVerificationEmail('nuevo@test.com', 'Ana'),
-      ).resolves.toBeUndefined();
-
-      expect(emailSender.send).not.toHaveBeenCalled();
+        service.contenidoConCredencial('email-verification', 'a@test.com', {}),
+      ).rejects.toThrow('TOO_MANY_ATTEMPTS_TRY_LATER');
     });
 
-    it('el log de un link que no se pudo generar no trae el correo completo', async () => {
-      firebaseAuth.generateEmailVerificationLink.mockRejectedValue(
-        new Error('falló'),
+    it('una plantilla que no lleva credencial es un error permanente', async () => {
+      const error: unknown = await service
+        .contenidoConCredencial('welcome', 'a@test.com', {})
+        .catch((e: unknown) => e);
+      expect((error as { code?: string }).code).toBe(
+        CODIGO_DE_PLANTILLA_INVALIDA,
       );
-      const warn = jest
-        .spyOn(Logger.prototype, 'warn')
-        .mockImplementation(() => undefined);
-
-      await service.sendVerificationEmail('nuevo@test.com', 'Ana');
-
-      expect(String(warn.mock.calls[0][0])).not.toContain('nuevo@test.com');
-      warn.mockRestore();
-    });
-
-    it('si el envío falla, no propaga y el log no trae el link', async () => {
-      firebaseAuth.generateEmailVerificationLink.mockResolvedValue(LINK);
-      emailSender.send.mockRejectedValue(new Error(`Resend rechazó ${LINK}`));
-      const warn = jest
-        .spyOn(Logger.prototype, 'warn')
-        .mockImplementation(() => undefined);
-
-      await expect(
-        service.sendVerificationEmail('nuevo@test.com', 'Ana'),
-      ).resolves.toBeUndefined();
-
-      const logueado = warn.mock.calls.map((c) => String(c[0])).join('\n');
-      expect(logueado).toContain('email-verification');
-      expect(logueado).not.toContain('SECRETO');
-      expect(logueado).not.toContain('oobCode');
-      warn.mockRestore();
     });
   });
 

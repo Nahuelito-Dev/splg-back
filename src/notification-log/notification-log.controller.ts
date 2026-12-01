@@ -34,7 +34,7 @@ export class NotificationLogController {
   @ApiOperation({
     summary: 'Avisos enviados (push y correo)',
     description:
-      'Los más nuevos primero, paginado. Filtros: `channel`, `status` (`sent`, `failed`, `skipped`), `type`, `from`/`to` (días, hora de Argentina), `term` (destinatario enmascarado o asunto) y `orderId`. Siempre dentro de una distribuidora: el admin ve los de la suya; el super admin, los de la empresa de su sesión de soporte (sin sesión, 403; no hay vista global). Nunca devuelve el correo ni el token completos ni el id del destinatario.',
+      'Los más nuevos primero, paginado. Filtros: `channel`, `status` (`sent`, `failed`, `skipped`, `discarded`), `type`, `from`/`to` (días, hora de Argentina), `term` (destinatario enmascarado o asunto) y `orderId`. Siempre dentro de una distribuidora: el admin ve los de la suya; el super admin, los de la empresa de su sesión de soporte (sin sesión, 403; no hay vista global). Nunca devuelve el correo ni el token completos ni el id del destinatario.',
   })
   @ApiOkResponse({ type: NotificationLogPageDto })
   @ApiBadRequestResponse({

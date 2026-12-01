@@ -316,6 +316,7 @@ export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
   payment: 'Cobro de Mercado Pago',
   payment_external_refund: 'Devolución de Mercado Pago',
   payment_fee: 'Comisión de Mercado Pago',
+  email_outbox_process: 'Envío de correos de la cola',
   payment_inbox_process: 'Procesamiento de pagos recibidos',
   payment_inbox_purge: 'Limpieza de pagos recibidos',
   payment_refund: 'Devolución a cliente',

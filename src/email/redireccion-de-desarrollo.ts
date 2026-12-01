@@ -1,5 +1,5 @@
 import { escaparHtml } from '../common/utils/html.util';
-import { SendEmailInput } from './ports/email-sender.port';
+import { MensajeDeCorreo } from './ports/email-transport.port';
 
 /**
  * Redirección de desarrollo: con `EMAIL_REDIRECT_TO` cargada, todo correo va a
@@ -27,9 +27,9 @@ function bandaHtml(original: string): string {
  * («[para: …]») y el cuerpo lleva una banda arriba con el destinatario original.
  */
 export function redirigirCorreo(
-  correo: SendEmailInput,
+  correo: MensajeDeCorreo,
   destino: string,
-): SendEmailInput {
+): MensajeDeCorreo {
   const original = correo.to;
   const banda = bandaHtml(original);
   const apertura = /<body[^>]*>/i.exec(correo.html);

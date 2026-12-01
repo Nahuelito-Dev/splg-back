@@ -50,6 +50,7 @@ export enum ProcessName {
   CHAT_INACTIVITY_CLOSE = 'chat_inactivity_close',
   CHAT_AUTO_ASSIGN = 'chat_auto_assign',
   USER_SESSION_EXPIRY = 'user_session_expiry',
+  EMAIL_OUTBOX_PROCESS = 'email_outbox_process',
 }
 
 export enum ProcessRunStatus {
@@ -298,6 +299,12 @@ export const CATALOGO: Readonly<Record<ProcessName, ProcessCatalogEntry>> = {
     module: null,
     title: 'Modo soporte: vencimiento de sesiones y pedidos',
     periodSeconds: 5 * MIN,
+  },
+  [ProcessName.EMAIL_OUTBOX_PROCESS]: {
+    module: null,
+    title: 'Cola de correos: envío con reintentos',
+    periodSeconds: 10,
+    recordEverySeconds: 5 * MIN,
   },
   [ProcessName.USER_SESSION_EXPIRY]: {
     module: null,
