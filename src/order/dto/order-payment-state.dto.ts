@@ -76,6 +76,14 @@ export class OrderPaymentStateDto {
   paymentStatusDetail!: string | null;
 
   @ApiProperty({
+    enum: ['order', 'deposit', 'balance'],
+    nullable: true,
+    description:
+      'Qué cobra el intento que representa al pedido: `order` el pedido completo, `deposit` la seña de una reserva, `balance` el saldo de una reserva con la seña paga (se paga al entregar: en efectivo al chofer o con este enlace). Una reserva que ya armó el checkout del saldo se informa por el saldo. `null`: sin pagos de Mercado Pago.',
+  })
+  chargeKind!: 'order' | 'deposit' | 'balance' | null;
+
+  @ApiProperty({
     type: String,
     nullable: true,
     example: 'Rechazado por el banco',

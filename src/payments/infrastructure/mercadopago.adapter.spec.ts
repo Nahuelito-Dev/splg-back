@@ -108,6 +108,43 @@ describe('MercadoPagoAdapter (SDK simulado)', () => {
     );
   });
 
+  it('C3: el resultado dice con qué cuenta se cobró y, si es la de la plataforma, por qué', async () => {
+    crearPreferencia.mockResolvedValue({
+      id: 'p1',
+      init_point: 'https://mp/1',
+    });
+    resolve.mockImplementationOnce(
+      (_id: string, sistema: { accessToken: string; webhookSecret: string }) =>
+        Promise.resolve({
+          ...sistema,
+          source: 'system',
+          credentialId: null,
+          distributorId: null,
+          systemReason: 'no_own_account',
+        }),
+    );
+    const r = await adapter.createCheckout({
+      orderId: 'o1',
+      items: [{ id: 'i', title: 't', quantity: 1, unitPrice: 10 }],
+      payer: { email: 'a@b.c' },
+      distributorId: 'd1',
+    });
+    expect(r).toMatchObject({
+      accountSource: 'system',
+      systemAccountReason: 'no_own_account',
+    });
+
+    cuentaPropia();
+    const propia = await adapter.createCheckout({
+      orderId: 'o1',
+      items: [{ id: 'i', title: 't', quantity: 1, unitPrice: 10 }],
+      payer: { email: 'a@b.c' },
+      distributorId: 'd1',
+    });
+    expect(propia.accountSource).toBe('own');
+    expect(propia.systemAccountReason).toBeUndefined();
+  });
+
   describe('preferencia completa', () => {
     interface Cuerpo {
       items: Array<{ description: string }>;
@@ -653,7 +690,36 @@ describe('MercadoPagoAdapter (SDK simulado)', () => {
       refundedAmount: 500,
       feeAmount: null,
       accountDistributorId: null,
+      intentId: null,
     });
+  });
+
+  it('createCheckout manda el id del intento en la metadata y getPayment lo devuelve como intentId', async () => {
+    crearPreferencia.mockResolvedValue({
+      id: 'p1',
+      init_point: 'https://mp/1',
+    });
+    await adapter.createCheckout({
+      orderId: 'o1',
+      items: [{ id: 'i', title: 't', quantity: 1, unitPrice: 10 }],
+      payer: { email: 'a@b.c' },
+      intentId: 'intento-9',
+    });
+    expect(
+      (
+        crearPreferencia.mock.calls[0] as [
+          { body: { metadata?: Record<string, unknown> } },
+        ]
+      )[0].body.metadata,
+    ).toEqual({ intent_id: 'intento-9' });
+
+    obtenerPago.mockResolvedValue({
+      id: 56,
+      status: 'approved',
+      external_reference: 'o1',
+      metadata: { intent_id: 'intento-9' },
+    });
+    expect((await adapter.getPayment('56')).intentId).toBe('intento-9');
   });
 
   it('findPaymentsByReference busca por external_reference con la cuenta indicada', async () => {

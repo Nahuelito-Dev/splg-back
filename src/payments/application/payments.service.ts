@@ -41,6 +41,10 @@ import {
   OrderLookupService,
   OrderPaymentState,
 } from '../../order/lookup/order-lookup.service';
+import {
+  entregadoSePuedeCobrar,
+  type TipoDeCobro,
+} from '../../order/domain/cobro-pendiente';
 import { OrderStatus, PaymentStatus } from '../../order/entities/order.entity';
 import { errorMessage, errorStatus } from '../../common/errors/error-message';
 import {
@@ -69,6 +73,15 @@ export interface CreatePaymentCheckoutInput {
   amount: number;
   /** true si este intento cobra la SEÑA de una reserva, no el pedido completo. */
   isDeposit: boolean;
+  /** true si este intento cobra el SALDO de una reserva con la seña paga. */
+  isBalance?: boolean;
+  /**
+   * Hasta cuándo se puede pagar. Sin él, el plazo normal del pedido o de la seña desde
+   * el alta (`vencimientoDelCobro`).
+   */
+  expiresAt?: Date;
+  /** Tope del plazo normal (sin `expiresAt`): p. ej. el fin del día agendado de una reserva. */
+  noDespuesDe?: Date | null;
   items: PaymentCheckoutItem[];
   payer: CheckoutPayer;
   /** Dónde se entrega el pedido. */
@@ -105,6 +118,8 @@ export interface ConfirmFromGatewayResult {
   alertaDeFraude?: true;
   /** Derivado del ledger: si el `Payment` matcheado es una seña. */
   isDeposit: boolean;
+  /** Derivado del ledger: si el `Payment` matcheado es el saldo de una reserva. */
+  isBalance: boolean;
   /**
    * Presente cuando la pasarela aprobó un importe distinto del esperado: el
    * caller no tiene que dar el pedido por pagado ni despacharlo.
@@ -154,12 +169,22 @@ export class PaymentsService {
   async createCheckout(
     input: CreatePaymentCheckoutInput,
   ): Promise<CreateCheckoutResult> {
-    const pedido = await this.assertPedidoCobrable(input.orderId);
+    const pedido = await this.assertPedidoCobrable(
+      input.orderId,
+      input.isBalance ? 'balance' : input.isDeposit ? 'deposit' : 'order',
+    );
 
-    const vencimiento = this.vencimientoDelCobro(
+    const porPlazo = this.vencimientoDelCobro(
       pedido.createdAt,
       input.isDeposit,
     );
+    const vencimiento =
+      input.expiresAt ??
+      (input.noDespuesDe && input.noDespuesDe < porPlazo
+        ? new Date(
+            Math.max(input.noDespuesDe.getTime(), Date.now() + 60 * 1000),
+          )
+        : porPlazo);
     const ledgerPayment = await this.paymentRepository.save(
       this.paymentRepository.create({
         orderId: input.orderId,
@@ -169,6 +194,7 @@ export class PaymentsService {
         externalReference: input.orderId,
         amount: input.amount,
         isDeposit: input.isDeposit,
+        isBalance: input.isBalance ?? false,
         status: LedgerPaymentStatus.PENDING,
       }),
     );
@@ -183,17 +209,61 @@ export class PaymentsService {
       ),
       distributorId: input.distributorId,
       expiresAt: vencimiento,
+      intentId: ledgerPayment.paymentId,
     });
 
     ledgerPayment.paymentUrl = checkout.initPoint;
     ledgerPayment.credentialId = checkout.credentialId;
+    const cuenta = this.cuentaDelCobro(checkout, input.distributorId);
     ledgerPayment.metadata = {
       preferenceId: checkout.preferenceId,
       expiresAt: vencimiento.toISOString(),
+      // Con qué cuenta se cobra: la auditoría de datos lo guarda con el intento.
+      account: cuenta,
     };
     await this.paymentRepository.save(ledgerPayment);
+    if (cuenta.source === 'system' && input.distributorId) {
+      this.registrarCobroConCuentaDeLaPlataforma(
+        input.orderId,
+        input.distributorId,
+        cuenta,
+      );
+    }
 
     return checkout;
+  }
+
+  /** La cuenta con que se armó el checkout, para dejarla en el intento de cobro. */
+  private cuentaDelCobro(
+    checkout: CreateCheckoutResult,
+    distributorId?: string | null,
+  ): CuentaDelCobro {
+    const source =
+      checkout.accountSource ?? (checkout.credentialId ? 'own' : 'system');
+    return {
+      source,
+      ...(source === 'system' &&
+        distributorId && {
+          reason: checkout.systemAccountReason ?? 'no_own_account',
+        }),
+      environment: this.config.get<string>('NODE_ENV') || 'development',
+    };
+  }
+
+  /**
+   * Decisión 3 de C3: una distribuidora sin cuenta propia (o con la clave de cifrado
+   * del servidor sin configurar) cobra con la cuenta de la plataforma. Se permite, pero
+   * cada cobro queda marcado (en el intento, que audita la base) y en el log; en
+   * producción, como advertencia.
+   */
+  private registrarCobroConCuentaDeLaPlataforma(
+    orderId: string,
+    distributorId: string,
+    cuenta: CuentaDelCobro,
+  ): void {
+    const mensaje = `Pedido ${orderId}: la distribuidora ${distributorId} cobra con la cuenta de Mercado Pago de la plataforma (${cuenta.reason === 'encryption_not_configured' ? 'el servidor no tiene la clave de cifrado de credenciales' : 'no cargó una cuenta propia'}); el dinero entra a la cuenta de la plataforma`;
+    if (cuenta.environment === 'production') this.logger.warn(mensaje);
+    else this.logger.log(mensaje);
   }
 
   /** El nombre corto de la distribuidora para el resumen de la tarjeta (`SPLG` si no se lo puede leer). */
@@ -237,12 +307,74 @@ export class PaymentsService {
       order: { createdAt: 'ASC' },
     });
     for (const [orderId, delPedido] of agruparPorPedido(pagos)) {
-      const pago = elegirPagoRepresentativo(delPedido);
+      const pago = elegirPagoRepresentativo(etapaVigente(delPedido));
       if (pago && this.sePuedeReintentarConEl(pago)) {
         urls.set(orderId, pago.paymentUrl as string);
       }
     }
     return urls;
+  }
+
+  /**
+   * El checkout de la etapa vigente del pedido (pedido, seña o saldo) que todavía se
+   * puede pagar, o si hay un pago de esa etapa en curso (iniciado y sin resolver: un
+   * enlace nuevo podría cobrar dos veces). `null` = no hay ni enlace ni pago en curso:
+   * se puede armar un checkout nuevo. Sólo mira el registro; a la pasarela le pregunta
+   * quien llama.
+   */
+  async checkoutDeLaEtapa(
+    orderId: string,
+    tipo: 'order' | 'deposit' | 'balance',
+  ): Promise<
+    | { estado: 'vigente'; pago: Payment; vence: Date }
+    | { estado: 'en_curso'; pago: Payment }
+    | null
+  > {
+    const pagos = (
+      await this.paymentRepository.find({
+        where: { orderId, gateway: PaymentGateway.MERCADOPAGO },
+        order: { createdAt: 'ASC' },
+      })
+    ).filter((p) => tipoDelIntento(p) === tipo);
+    const enCurso = pagos.find(
+      (p) =>
+        p.status === LedgerPaymentStatus.IN_PROCESS ||
+        p.status === LedgerPaymentStatus.AUTHORIZED ||
+        (p.status === LedgerPaymentStatus.PENDING && !!p.gatewayPaymentId),
+    );
+    if (enCurso) return { estado: 'en_curso', pago: enCurso };
+    const pago = elegirPagoRepresentativo(pagos);
+    if (pago && this.sePuedeReintentarConEl(pago)) {
+      return {
+        estado: 'vigente',
+        pago,
+        vence: this.vencimientoDelEnlace(pago),
+      };
+    }
+    return null;
+  }
+
+  /**
+   * Pedidos con un checkout del SALDO todavía sin pago de la pasarela, armado antes de
+   * `hasta`: la conciliación les pregunta a Mercado Pago por si el aviso no llegó.
+   */
+  async pedidosConElSaldoSinAvisar(
+    hasta: Date,
+    limite: number,
+  ): Promise<string[]> {
+    const filas = await this.paymentRepository
+      .createQueryBuilder('p')
+      .select('p.orderId', 'orderId')
+      .addSelect('MIN(p.createdAt)', 'desde')
+      .where('p.isBalance = true')
+      .andWhere('p.gatewayPaymentId IS NULL')
+      .andWhere('p.paymentUrl IS NOT NULL')
+      .andWhere('p.createdAt < :hasta', { hasta })
+      .groupBy('p.orderId')
+      .orderBy('desde', 'ASC')
+      .limit(limite)
+      .getRawMany<{ orderId: string }>();
+    return filas.map((f) => f.orderId);
   }
 
   /** ¿El comprador puede (seguir) pagando con el enlace de este intento? */
@@ -260,12 +392,14 @@ export class PaymentsService {
 
   /** ¿Ya pasó el plazo de pago del checkout? (la fecha guardada; si falta, el plazo normal del pedido). */
   private venciElEnlace(pago: Payment): boolean {
+    return this.vencimientoDelEnlace(pago).getTime() <= Date.now();
+  }
+
+  private vencimientoDelEnlace(pago: Payment): Date {
     const guardado = pago.metadata?.expiresAt;
-    const vence =
-      typeof guardado === 'string'
-        ? new Date(guardado)
-        : this.vencimientoDelCobro(pago.createdAt, pago.isDeposit);
-    return vence.getTime() <= Date.now();
+    return typeof guardado === 'string'
+      ? new Date(guardado)
+      : this.vencimientoDelCobro(pago.createdAt, pago.isDeposit);
   }
 
   /**
@@ -317,7 +451,7 @@ export class PaymentsService {
     pedido: OrderPaymentState | null,
     incluirHistorial: boolean,
   ): EstadoDelPagoDelPedido {
-    const pago = elegirPagoRepresentativo(pagos);
+    const pago = elegirPagoRepresentativo(etapaVigente(pagos));
     const vivo =
       !!pedido &&
       (pedido.status === OrderStatus.PENDING ||
@@ -333,6 +467,7 @@ export class PaymentsService {
           ? 'Sin pagar: el pedido se canceló'
           : etiquetaDelPago(pago.status, pago.statusDetail)
         : null,
+      chargeKind: pago ? tipoDelIntento(pago) : null,
       paymentFraudHold: pedido?.paymentFraudHold ?? false,
       canRetry: puedeReintentar && !pedido?.paymentFraudHold,
       paymentUrl: puedeReintentar ? (pago.paymentUrl ?? null) : null,
@@ -354,13 +489,22 @@ export class PaymentsService {
    * esfuerzo (nunca lanza): si falla se loguea, y el barrido de pedidos cancelados
    * reintegra igual lo que se cobre.
    */
-  async cerrarCheckoutsDelPedido(orderId: string): Promise<void> {
+  async cerrarCheckoutsDelPedido(
+    orderId: string,
+    soloLaSena = false,
+  ): Promise<void> {
     let abiertos: Payment[];
     try {
       // Todos los intentos del pedido, también los ya cobrados: el enlace de un pedido
-      // pagado y después cancelado sigue abierto y podría cobrar otra vez.
+      // pagado y después cancelado sigue abierto y podría cobrar otra vez. Con
+      // `soloLaSena`, sólo los de la seña (ya cobrada: su enlace no tiene que cobrar
+      // otra seña mientras se paga el saldo).
       abiertos = await this.paymentRepository.find({
-        where: { orderId, gateway: PaymentGateway.MERCADOPAGO },
+        where: {
+          orderId,
+          gateway: PaymentGateway.MERCADOPAGO,
+          ...(soloLaSena && { isDeposit: true }),
+        },
       });
     } catch (error) {
       this.logger.warn(
@@ -458,6 +602,7 @@ export class PaymentsService {
   /** 404 si el pedido no existe; 409 si ya no se puede cobrar. Devuelve el estado leído. */
   private async assertPedidoCobrable(
     orderId: string,
+    tipo: TipoDeCobro,
   ): Promise<OrderPaymentState> {
     const pedido = await this.orderLookup.findPaymentState(orderId);
     if (!pedido) {
@@ -471,7 +616,10 @@ export class PaymentsService {
         'El pedido está cancelado: no se puede cobrar',
       );
     }
-    if (pedido.status === OrderStatus.DELIVERED) {
+    if (
+      pedido.status === OrderStatus.DELIVERED &&
+      !entregadoSePuedeCobrar(tipo, pedido.paymentStatus)
+    ) {
       throw new ConflictException(
         'El pedido ya fue entregado: no se puede cobrar',
       );
@@ -537,6 +685,7 @@ export class PaymentsService {
     const credentialId = input.credentialId ?? null;
     const {
       isDeposit,
+      isBalance,
       estadoAtrasado,
       montoDistinto,
       asiento,
@@ -586,6 +735,7 @@ export class PaymentsService {
         ? undefined
         : (gatewayPayment.statusDetail ?? undefined),
       isDeposit,
+      isBalance: isBalance ?? false,
       ...(montoDistinto && { montoDistinto }),
       ...(devueltoAhora && {
         devolucionExterna: {
@@ -663,6 +813,7 @@ export class PaymentsService {
       status: marcado.status,
       statusDetail: marcado.statusDetail,
       isDeposit: marcado.isDeposit,
+      isBalance: marcado.isBalance,
       alertaDeFraude: true,
     };
   }
@@ -783,7 +934,13 @@ export class PaymentsService {
       throw error;
     }
     for (const gatewayPaymentId of contracargo.paymentIds) {
-      if (await this.marcarContracargo(contracargo, gatewayPaymentId)) {
+      if (
+        await this.marcarContracargo(
+          contracargo,
+          gatewayPaymentId,
+          credentialId ?? null,
+        )
+      ) {
         await this.alinearEstadoDelPago(gatewayPaymentId, credentialId);
       }
     }
@@ -816,12 +973,15 @@ export class PaymentsService {
   private async marcarContracargo(
     contracargo: GatewayChargeback,
     gatewayPaymentId: string,
+    credentialId: string | null,
   ): Promise<boolean> {
     const pago = await this.paymentRepository.manager.transaction(
       async (manager) => {
         const repo = manager.getRepository(Payment);
+        // Sólo un pago cobrado con la MISMA cuenta que consultó el contracargo: el aviso
+        // de otra cuenta no marca ni avisa nada sobre un pago ajeno.
         const encontrado = await repo.findOne({
-          where: { gatewayPaymentId },
+          where: { gatewayPaymentId, credentialId: credentialId ?? IsNull() },
           lock: { mode: 'pessimistic_write' },
         });
         if (!encontrado) return null;
@@ -842,7 +1002,7 @@ export class PaymentsService {
     );
     if (!pago) {
       this.logger.warn(
-        `Contracargo ${contracargo.id}: el pago ${gatewayPaymentId} no está en el ledger`,
+        `Contracargo ${contracargo.id}: el pago ${gatewayPaymentId} no está en el ledger con la cuenta del aviso`,
       );
       return false;
     }
@@ -889,6 +1049,7 @@ export class PaymentsService {
     reintento = false,
   ): Promise<{
     isDeposit: boolean;
+    isBalance?: boolean;
     /** Estado vigente del ledger cuando la notificación llegó atrasada. */
     estadoAtrasado?: LedgerPaymentStatus;
     montoDistinto?: { esperado: number; cobrado: number };
@@ -936,6 +1097,7 @@ export class PaymentsService {
     origen: OrigenDelEstadoDelPago,
   ): Promise<{
     isDeposit: boolean;
+    isBalance?: boolean;
     cuentaDistinta?: true;
     estadoAtrasado?: LedgerPaymentStatus;
     montoDistinto?: { esperado: number; cobrado: number };
@@ -957,7 +1119,22 @@ export class PaymentsService {
         });
 
       let ledgerPayment = await porPasarela();
-      if (!ledgerPayment) {
+      // El intento que armó el checkout del pago (viaja en la metadata de la
+      // preferencia). Si ya tomó otro pago, el nuevo es del MISMO checkout y se resuelve
+      // abajo abriéndole una fila a partir de él, nunca sobre otro intento del pedido.
+      let previoDelCheckout: Payment | null = null;
+      if (!ledgerPayment && gatewayPayment.intentId) {
+        const origen = await repo.findOne({
+          where: {
+            paymentId: gatewayPayment.intentId,
+            externalReference: gatewayPayment.externalReference ?? undefined,
+          },
+          lock: bloqueado,
+        });
+        if (origen && !origen.gatewayPaymentId) ledgerPayment = origen;
+        else previoDelCheckout = origen;
+      }
+      if (!ledgerPayment && !previoDelCheckout) {
         const candidato = await repo.findOne({
           where: {
             externalReference: gatewayPayment.externalReference ?? undefined,
@@ -966,10 +1143,36 @@ export class PaymentsService {
           order: { createdAt: 'DESC' },
           lock: bloqueado,
         });
+        // Sin identificador del checkout (pago de un enlace viejo) se imputa al último
+        // intento libre sólo si el importe coincide. Si no coincide y otro intento ya
+        // tomado del pedido sí cobra ese importe (p. ej. la seña pagada tarde con el
+        // enlace del saldo ya armado), el pago es de ese checkout: se trata como un
+        // pago más de él (cobro duplicado), nunca como el pago del intento libre.
+        if (
+          candidato &&
+          gatewayPayment.amount != null &&
+          !montoCoincide(Number(candidato.amount), gatewayPayment.amount)
+        ) {
+          const delPedido =
+            (await repo.find({
+              where: {
+                externalReference:
+                  gatewayPayment.externalReference ?? undefined,
+              },
+              order: { createdAt: 'DESC' },
+            })) ?? [];
+          const tomado = delPedido.find(
+            (p) =>
+              !!p.gatewayPaymentId &&
+              montoCoincide(Number(p.amount), gatewayPayment.amount as number),
+          );
+          if (tomado) previoDelCheckout = tomado;
+        }
         // Con el candidato bloqueado se vuelve a resolver la identidad: si otra
         // notificación del mismo pago ya tomó OTRO intento (con dos intentos sin
         // id de pasarela, cada una pudo elegir uno distinto), ese es el pago.
-        ledgerPayment = (await porPasarela()) ?? candidato;
+        ledgerPayment =
+          (await porPasarela()) ?? (previoDelCheckout ? null : candidato);
       }
 
       // Un pago nuevo del MISMO checkout (reintento tras un rechazo, tarjeta
@@ -979,13 +1182,15 @@ export class PaymentsService {
       // nueva, pendiente, y sigue el camino normal (monto, estado, caja). Si el pedido
       // ya estaba cobrado, `order` lo reconoce como cobro duplicado y lo devuelve.
       if (!ledgerPayment) {
-        const previo = await repo.findOne({
-          where: {
-            externalReference: gatewayPayment.externalReference ?? undefined,
-          },
-          order: { createdAt: 'DESC' },
-          lock: bloqueado,
-        });
+        const previo =
+          previoDelCheckout ??
+          (await repo.findOne({
+            where: {
+              externalReference: gatewayPayment.externalReference ?? undefined,
+            },
+            order: { createdAt: 'DESC' },
+            lock: bloqueado,
+          }));
         // Con el intento bloqueado, otra notificación de este mismo pago pudo
         // haberle abierto la fila mientras se esperaba.
         ledgerPayment = (await porPasarela()) ?? null;
@@ -1006,6 +1211,7 @@ export class PaymentsService {
               credentialId: previo.credentialId,
               amount: previo.amount,
               isDeposit: previo.isDeposit,
+              isBalance: previo.isBalance,
               paymentUrl: previo.paymentUrl,
               metadata: previo.metadata?.preferenceId
                 ? {
@@ -1197,6 +1403,7 @@ export class PaymentsService {
 
       return {
         isDeposit: ledgerPayment.isDeposit,
+        isBalance: ledgerPayment.isBalance,
         ...(!permitido && { estadoAtrasado: ledgerPayment.status }),
         ...(montoDistinto && { montoDistinto }),
         ...(asiento && { asiento }),
@@ -1240,6 +1447,8 @@ export interface EstadoDelPagoDelPedido {
   paymentStatus: LedgerPaymentStatus | null;
   paymentStatusDetail: string | null;
   paymentStatusLabel: string | null;
+  /** Qué cobra el intento que representa al pedido: el pedido, la seña o el saldo. */
+  chargeKind: 'order' | 'deposit' | 'balance' | null;
   /** Retenido por una alerta de fraude. */
   paymentFraudHold: boolean;
   canRetry: boolean;
@@ -1250,6 +1459,29 @@ export interface EstadoDelPagoDelPedido {
       label: string;
     }
   >;
+}
+
+/** Lo que la cuenta del cobro deja en el intento (`metadata.account`). */
+export interface CuentaDelCobro {
+  source: 'own' | 'system';
+  /** Por qué una distribuidora cobra con la cuenta de la plataforma. */
+  reason?: 'no_own_account' | 'encryption_not_configured';
+  environment: string;
+}
+
+/** Qué cobra un intento: el pedido completo, la seña o el saldo de una reserva. */
+export function tipoDelIntento(pago: Payment): 'order' | 'deposit' | 'balance' {
+  return pago.isBalance ? 'balance' : pago.isDeposit ? 'deposit' : 'order';
+}
+
+/**
+ * Los intentos de la etapa de cobro vigente: una reserva que ya armó el checkout del
+ * saldo se mira por el saldo (la seña aprobada no tapa el enlace del saldo); si no,
+ * todos.
+ */
+export function etapaVigente(pagos: Payment[]): Payment[] {
+  const delSaldo = pagos.filter((p) => p.isBalance);
+  return delSaldo.length > 0 ? delSaldo : pagos;
 }
 
 function agruparPorPedido(pagos: Payment[]): Map<string, Payment[]> {

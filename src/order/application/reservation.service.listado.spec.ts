@@ -1,6 +1,11 @@
 import type { Repository } from 'typeorm';
 import { ReservationService } from './reservation.service';
-import { Order, OrderStatus, PaymentMethod } from '../entities/order.entity';
+import {
+  Order,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+} from '../entities/order.entity';
 
 describe('ReservationService.findReservations', () => {
   const payments = {
@@ -122,7 +127,7 @@ describe('ReservationService.findReservations', () => {
     expect(saved.depositPaidAt).toBeInstanceOf(Date);
   });
 
-  it('una seña por MercadoPago pendiente trae su enlace de pago; efectivo y seña paga, no', async () => {
+  it('una seña por MercadoPago pendiente y el saldo de una con la seña paga traen su enlace; efectivo y la ya pagada, no', async () => {
     payments.findPendingCheckoutUrls.mockClear();
     payments.findPendingCheckoutUrls.mockResolvedValue(
       new Map([['mp1', 'https://mp.test/checkout/1']]),
@@ -135,12 +140,29 @@ describe('ReservationService.findReservations', () => {
         paymentMethod: PaymentMethod.MERCADOPAGO,
         depositPaid: true,
       }),
+      reserva({
+        orderId: 'mp3',
+        paymentMethod: PaymentMethod.MERCADOPAGO,
+        depositPaid: true,
+        paymentStatus: PaymentStatus.PAID,
+      }),
     ]);
+    payments.findPendingCheckoutUrls.mockResolvedValue(
+      new Map([
+        ['mp1', 'https://mp.test/checkout/1'],
+        ['mp2', 'https://mp.test/checkout/saldo'],
+      ]),
+    );
     const filas = await service.findReservations('d1');
-    expect(payments.findPendingCheckoutUrls).toHaveBeenCalledWith(['mp1']);
+    // C3: el saldo de la reserva con la seña paga también se cobra con un enlace.
+    expect(payments.findPendingCheckoutUrls).toHaveBeenCalledWith([
+      'mp1',
+      'mp2',
+    ]);
     expect(filas.map((f) => f.paymentUrl)).toEqual([
       'https://mp.test/checkout/1',
       null,
+      'https://mp.test/checkout/saldo',
       null,
     ]);
   });

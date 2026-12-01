@@ -118,6 +118,61 @@ export class RefundsService {
     return solicitud ? [await this.ejecutar(solicitud, pago, null)] : [];
   }
 
+  /**
+   * Como `reintegrarPorCancelacion`, para el webhook: deja registrada cada solicitud
+   * (lanza si no puede: Mercado Pago reintenta el aviso) y la ejecuta con la pasarela
+   * en segundo plano, así la respuesta al aviso no espera las llamadas a Mercado Pago.
+   * Si el proceso se cae a mitad, la solicitud `pending` la retoma `retomarPendientes`.
+   * Devuelve cuántas solicitudes quedaron registradas.
+   */
+  async pedirReintegroPorCancelacion(orderId: string): Promise<number> {
+    const pagos = await this.pagosAprobados(orderId);
+    let registradas = 0;
+    for (const pago of pagos) {
+      const solicitud = await this.solicitudParaCancelacion(pago);
+      if (!solicitud) continue;
+      registradas += 1;
+      this.ejecutarEnSegundoPlano(solicitud, pago);
+    }
+    return registradas;
+  }
+
+  /**
+   * Como `reintegrarPagoDuplicado`, para el webhook: registra la solicitud (lanza si no
+   * puede) y la ejecuta en segundo plano.
+   */
+  async pedirReintegroDePagoDuplicado(gatewayPaymentId: string): Promise<void> {
+    const pago = await this.payments.findOne({
+      where: {
+        gatewayPaymentId,
+        gateway: Not(PaymentGateway.CASH),
+        status: In([
+          LedgerPaymentStatus.APPROVED,
+          LedgerPaymentStatus.IN_MEDIATION,
+        ]),
+      },
+    });
+    if (!pago) {
+      throw new Error(
+        `El pago ${gatewayPaymentId} no está aprobado en el ledger: no se puede registrar su devolución`,
+      );
+    }
+    const solicitud = await this.solicitudParaCancelacion(pago);
+    if (solicitud) this.ejecutarEnSegundoPlano(solicitud, pago);
+  }
+
+  /** Ejecuta la solicitud sin esperarla; lo que falle queda en la solicitud o en el log. */
+  private ejecutarEnSegundoPlano(
+    solicitud: PaymentRefund,
+    pago: Payment,
+  ): void {
+    void this.ejecutar(solicitud, pago, null).catch((error: unknown) =>
+      this.logger.error(
+        `La devolución ${solicitud.refundId} quedó registrada pero no se pudo ejecutar ahora (se retoma sola): ${errorMessage(error)}`,
+      ),
+    );
+  }
+
   /** ¿El pedido tiene una devolución que la pasarela rechazó y espera que el administrador la reintente? */
   async tieneDevolucionFallida(orderId: string): Promise<boolean> {
     return (

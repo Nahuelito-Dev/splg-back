@@ -5,7 +5,10 @@ import { ConciliacionMercadoPagoService } from './conciliacion-mercadopago.servi
 describe('ConciliacionMercadoPagoService', () => {
   let service: ConciliacionMercadoPagoService;
   let orderRepository: { find: jest.Mock; findOne: jest.Mock };
-  let payments: { consultarPagosDelPedido: jest.Mock };
+  let payments: {
+    consultarPagosDelPedido: jest.Mock;
+    pedidosConElSaldoSinAvisar: jest.Mock;
+  };
   let confirmPayment: { execute: jest.Mock };
   let refunds: {
     tieneDevolucionFallida: jest.Mock;
@@ -29,7 +32,10 @@ describe('ConciliacionMercadoPagoService', () => {
       find: jest.fn().mockResolvedValue([]),
       findOne: jest.fn().mockResolvedValue(confirmado),
     };
-    payments = { consultarPagosDelPedido: jest.fn() };
+    payments = {
+      consultarPagosDelPedido: jest.fn(),
+      pedidosConElSaldoSinAvisar: jest.fn().mockResolvedValue([]),
+    };
     confirmPayment = { execute: jest.fn().mockResolvedValue(undefined) };
     refunds = {
       tieneDevolucionFallida: jest.fn().mockResolvedValue(false),
@@ -132,7 +138,7 @@ describe('ConciliacionMercadoPagoService', () => {
   it('si Mercado Pago no responde no se da por libre: espera', async () => {
     payments.consultarPagosDelPedido.mockRejectedValue(new Error('timeout'));
 
-    await expect(service.resolverCobro(pedido)).resolves.toBe('esperar');
+    await expect(service.resolverCobro(pedido)).resolves.toBe('sin_respuesta');
     expect(confirmPayment.execute).not.toHaveBeenCalled();
   });
 
@@ -184,14 +190,16 @@ describe('ConciliacionMercadoPagoService', () => {
     it('un pedido reciente sólo espera (puede ser un corte pasajero)', async () => {
       payments.consultarPagosDelPedido.mockRejectedValue({ status: 401 });
 
-      await expect(service.resolverCobro(pedido)).resolves.toBe('esperar');
+      await expect(service.resolverCobro(pedido)).resolves.toBe(
+        'sin_respuesta',
+      );
       expect(events.emit).not.toHaveBeenCalled();
     });
 
     it('con la credencial rechazada (401) y horas de espera, avisa al administrador', async () => {
       payments.consultarPagosDelPedido.mockRejectedValue({ status: 401 });
 
-      await expect(service.resolverCobro(vieja)).resolves.toBe('esperar');
+      await expect(service.resolverCobro(vieja)).resolves.toBe('sin_respuesta');
 
       expect(avisos()[0]).toMatchObject({
         kind: 'payment_lookup_failed',
@@ -209,6 +217,108 @@ describe('ConciliacionMercadoPagoService', () => {
       payments.consultarPagosDelPedido.mockRejectedValue(new Error('timeout'));
       await service.resolverCobro(vieja);
       expect(avisos()[0].kind).toBe('payment_lookup_failed');
+    });
+  });
+
+  describe('C3: el saldo de una reserva con la seña paga', () => {
+    const reserva = {
+      orderId: 'ord-1',
+      distributorId: 'dist-1',
+      createdAt: new Date(),
+      gatewayPaymentId: 'mp-sena',
+      balanceGatewayPaymentId: null,
+      depositPaid: true,
+    } as Order;
+
+    it('la seña ya aplicada no cuenta: sin otro pago, está libre (se puede cancelar o armar el enlace)', async () => {
+      payments.consultarPagosDelPedido.mockResolvedValue([
+        { gatewayPaymentId: 'mp-sena', status: 'approved', credentialId: null },
+      ]);
+      await expect(
+        service.resolverCobro(reserva, { saldo: true }),
+      ).resolves.toBe('libre');
+      expect(confirmPayment.execute).not.toHaveBeenCalled();
+    });
+
+    it('sin la opción del saldo, la seña aprobada daría el pedido por confirmado (por eso existe la opción)', async () => {
+      payments.consultarPagosDelPedido.mockResolvedValue([
+        { gatewayPaymentId: 'mp-sena', status: 'approved', credentialId: null },
+      ]);
+      orderRepository.findOne.mockResolvedValue({ ...reserva });
+      await expect(service.resolverCobro(reserva)).resolves.toBe('aplicado');
+    });
+
+    it('un saldo cobrado sin aviso se aplica y cuenta como aplicado sólo si el pedido quedó pagado', async () => {
+      payments.consultarPagosDelPedido.mockResolvedValue([
+        { gatewayPaymentId: 'mp-sena', status: 'approved', credentialId: null },
+        {
+          gatewayPaymentId: 'mp-saldo',
+          status: 'approved',
+          credentialId: null,
+        },
+      ]);
+      orderRepository.findOne.mockResolvedValue({
+        ...reserva,
+        paymentStatus: PaymentStatus.PAID,
+      });
+      await expect(
+        service.resolverCobro(reserva, { saldo: true }),
+      ).resolves.toBe('aplicado');
+      expect(confirmPayment.execute).toHaveBeenCalledTimes(1);
+      expect(confirmPayment.execute).toHaveBeenCalledWith(
+        expect.objectContaining({ dataId: 'mp-saldo' }),
+      );
+    });
+
+    it('si el saldo cobrado no dejó el pedido pagado (importe o cuenta distintos) es revisar, aunque tenga el id de la seña', async () => {
+      payments.consultarPagosDelPedido.mockResolvedValue([
+        {
+          gatewayPaymentId: 'mp-saldo',
+          status: 'approved',
+          credentialId: null,
+        },
+      ]);
+      orderRepository.findOne.mockResolvedValue({
+        ...reserva,
+        paymentStatus: PaymentStatus.PENDING,
+      });
+      await expect(
+        service.resolverCobro(reserva, { saldo: true }),
+      ).resolves.toBe('revisar');
+    });
+
+    it('el barrido de pendientes también mira los saldos sin aviso', async () => {
+      payments.pedidosConElSaldoSinAvisar.mockResolvedValue(['ord-1']);
+      orderRepository.find
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([reserva]);
+      payments.consultarPagosDelPedido.mockResolvedValue([
+        {
+          gatewayPaymentId: 'mp-saldo',
+          status: 'approved',
+          credentialId: null,
+        },
+      ]);
+      orderRepository.findOne.mockResolvedValue({
+        ...reserva,
+        paymentStatus: PaymentStatus.PAID,
+      });
+
+      await expect(service.conciliarPendientes()).resolves.toBe(1);
+      expect(orderRepository.find).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ depositPaid: true }) as object,
+        }),
+      );
+    });
+
+    it('el barrido de pendientes ya no toma una seña marcada paga sin id (cargada a mano o sembrada)', async () => {
+      await service.conciliarPendientes();
+      expect(orderRepository.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ depositPaid: false }) as object,
+        }),
+      );
     });
   });
 

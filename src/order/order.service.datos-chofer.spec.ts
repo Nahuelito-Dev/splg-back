@@ -251,6 +251,14 @@ describe('OrderService.getOne · enlace de pago', () => {
     expect(dto.paymentUrl).toBe('https://mp.test/checkout/1');
   });
 
+  it('C3: una reserva con la seña paga y el saldo sin pagar trae el enlace del saldo', async () => {
+    const dto = await armar({
+      status: OrderStatus.RESERVED,
+      depositPaid: true,
+    }).getOne('o1', DIST, 'cli-1');
+    expect(dto.paymentUrl).toBe('https://mp.test/checkout/1');
+  });
+
   it('con el último pago rechazado (el pedido quedó con el pago fallido) sigue trayendo payment_url para reintentar', async () => {
     const dto = await armar({ paymentStatus: PaymentStatus.FAILED }).getOne(
       'o1',
@@ -260,11 +268,11 @@ describe('OrderService.getOne · enlace de pago', () => {
     expect(dto.paymentUrl).toBe('https://mp.test/checkout/1');
   });
 
-  it('efectivo, pagado, con la seña ya confirmada, cancelado o visto por un chofer: sin enlace ni consulta', async () => {
+  it('efectivo, pagado, cancelado o visto por un chofer: sin enlace ni consulta', async () => {
     for (const [over, chofer] of [
       [{ paymentMethod: PaymentMethod.CASH }, undefined],
       [{ paymentStatus: PaymentStatus.PAID }, undefined],
-      [{ depositPaid: true }, undefined],
+      [{ depositPaid: true, paymentStatus: PaymentStatus.PAID }, undefined],
       [{ status: OrderStatus.CANCELLED }, undefined],
       [{}, 'chofer-1'],
     ] as const) {

@@ -1,5 +1,11 @@
 import { ReservationService } from './reservation.service';
-import { Order, OrderStatus, PaymentMethod } from '../entities/order.entity';
+import {
+  Order,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+} from '../entities/order.entity';
+import { condicionesDeReservaVencida } from './reservation.service';
 
 /**
  * Foco: `expireUnpaidMercadoPagoOrders` (C4 — hardening). Pedidos NORMALES
@@ -271,6 +277,85 @@ describe('ReservationService.expireUnpaidMercadoPagoOrders', () => {
     ).resolves.not.toThrow();
 
     expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
+  });
+
+  describe('C3: la reserva con la seña paga sale a reparto y su saldo se paga al entregar', () => {
+    const reservaMp = (cambios: Partial<Order> = {}) =>
+      ({
+        orderId: 'r-1',
+        distributorId: 'd1',
+        status: OrderStatus.RESERVED,
+        paymentMethod: PaymentMethod.MERCADOPAGO,
+        paymentStatus: PaymentStatus.PENDING,
+        depositPaid: true,
+        depositAmount: 13950,
+        totalAmount: 27900,
+        gatewayPaymentId: 'mp-sena',
+        balanceGatewayPaymentId: null,
+        paymentFraudHold: false,
+        deliveryId: null,
+        scheduledDate: '2026-11-20',
+        availableSince: null,
+        items: [{ gasCylinderId: 'gc-1', quantity: 2 }],
+        ...cambios,
+      }) as unknown as Order;
+
+    it('al activarse con la seña paga y el saldo sin pagar despacha como siempre (el saldo se paga al entregar)', async () => {
+      const save = jest.fn((o: Order) => Promise.resolve(o));
+      Object.assign(orderRepository, { save });
+      const conSena = reservaMp();
+      orderRepository.find.mockResolvedValue([conSena]);
+      orders.findByIdFull.mockResolvedValue(conSena);
+      dispatchOrchestrator.offerToNextDriver.mockResolvedValue('drv');
+
+      await service.activateDueReservations();
+
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: OrderStatus.PENDING,
+          paymentStatus: PaymentStatus.PENDING,
+        }),
+      );
+      expect(dispatchOrchestrator.offerToNextDriver).toHaveBeenCalledTimes(1);
+    });
+
+    it('una reserva anterior a C3 con la seña igual al total queda pagada al activarse y despacha', async () => {
+      const save = jest.fn((o: Order) => Promise.resolve(o));
+      Object.assign(orderRepository, { save });
+      const completa = reservaMp({ depositAmount: 27900 });
+      orderRepository.find.mockResolvedValue([completa]);
+      orders.findByIdFull.mockResolvedValue(completa);
+      dispatchOrchestrator.offerToNextDriver.mockResolvedValue('drv');
+
+      await service.activateDueReservations();
+
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          paymentStatus: PaymentStatus.PAID,
+          paymentConfirmedAt: expect.any(Date) as Date,
+        }),
+      );
+      expect(dispatchOrchestrator.offerToNextDriver).toHaveBeenCalledTimes(1);
+    });
+
+    it('el vencimiento de pedidos de Mercado Pago NO toma reservas con la seña paga (caso 10492de2)', async () => {
+      await service.expireUnpaidMercadoPagoOrders();
+      expect(orderRepository.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ depositPaid: false }) as object,
+        }),
+      );
+    });
+
+    it('y si con el lock la ve con la seña paga, tampoco la cancela', async () => {
+      orderRepository.find.mockResolvedValue([staleOrder]);
+      lockedOrder = { ...lockedOrder, depositPaid: true };
+
+      await service.expireUnpaidMercadoPagoOrders();
+
+      expect(queryRunner.manager.save).not.toHaveBeenCalled();
+      expect(stock.restituirStock).not.toHaveBeenCalled();
+    });
   });
 
   describe('CU-173: frecuencia por distribuidora', () => {
@@ -581,5 +666,40 @@ describe('ReservationService: rotación del lote y seña por Mercado Pago', () =
         }) as object,
       }),
     );
+  });
+});
+
+describe('condicionesDeReservaVencida', () => {
+  // 29/11/2026 15:00 UTC = 12:00 hora argentina.
+  const ahora = new Date('2026-11-29T15:00:00.000Z');
+  const [porPlazo, porDia] = condicionesDeReservaVencida(ahora, 48);
+
+  it('seña: por el plazo desde el alta', () => {
+    expect(porPlazo).toMatchObject({
+      status: OrderStatus.RESERVED,
+      depositPaid: false,
+    });
+    expect(
+      (porPlazo.createdAt as unknown as { value: Date }).value.toISOString(),
+    ).toBe('2026-11-27T15:00:00.000Z');
+  });
+
+  it('seña: o con el día agendado ya terminado (antes de hoy argentino)', () => {
+    expect(porDia).toMatchObject({
+      status: OrderStatus.RESERVED,
+      depositPaid: false,
+    });
+    expect((porDia.scheduledDate as unknown as { value: string }).value).toBe(
+      '2026-11-29',
+    );
+    expect((porDia.scheduledDate as unknown as { type: string }).type).toBe(
+      'lessThan',
+    );
+  });
+
+  it('son sólo dos y las dos exigen la seña impaga: una reserva con la seña paga no vence por el saldo', () => {
+    const todas = condicionesDeReservaVencida(ahora, 48);
+    expect(todas).toHaveLength(2);
+    for (const c of todas) expect(c.depositPaid).toBe(false);
   });
 });

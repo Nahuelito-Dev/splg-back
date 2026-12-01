@@ -19,7 +19,13 @@ import {
   Repository,
 } from 'typeorm';
 
-import { Order, OrderStatus, PaymentMethod } from '../entities/order.entity';
+import {
+  Order,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+} from '../entities/order.entity';
+import { senaCubreElTotal } from '../domain/cobro-pendiente';
 import { transitionOrder } from '../domain/order-status.machine';
 import { marcarOfrecible } from '../domain/vencimiento-sin-chofer';
 import { OrderRepositoryPort } from '../domain/ports/order.repository.port';
@@ -107,7 +113,7 @@ export class ReservationService {
    */
   private async porDistribuidora(
     tarea: TareaConIntervalo,
-    where: FindOptionsWhere<Order>,
+    where: FindOptionsWhere<Order> | FindOptionsWhere<Order>[],
     opciones: {
       order: FindOptionsOrder<Order>;
       relations?: string[];
@@ -126,7 +132,9 @@ export class ReservationService {
     for (const distributorId of corren) {
       try {
         const candidatos = await this.orderRepository.find({
-          where: { ...where, distributorId },
+          where: Array.isArray(where)
+            ? where.map((w) => ({ ...w, distributorId }))
+            : { ...where, distributorId },
           order: opciones.order,
           relations: opciones.relations,
           take: ReservationService.LOTE_POR_DISTRIBUIDORA * 4,
@@ -175,13 +183,14 @@ export class ReservationService {
       order: { scheduledDate: 'ASC', createdAt: 'DESC' },
     });
 
-    // La seña por MercadoPago se paga con un enlace: se vuelve a ofrecer acá
-    // mientras la seña esté pendiente.
+    // La seña por MercadoPago se paga con un enlace, y el saldo de una reserva con
+    // la seña paga también: se vuelve a ofrecer acá mientras esté pendiente.
     const enlaces = await this.payments.findPendingCheckoutUrls(
       orders
         .filter(
           (o) =>
-            !o.depositPaid && o.paymentMethod === PaymentMethod.MERCADOPAGO,
+            o.paymentMethod === PaymentMethod.MERCADOPAGO &&
+            o.paymentStatus !== PaymentStatus.PAID,
         )
         .map((o) => o.orderId),
     );
@@ -326,6 +335,16 @@ export class ReservationService {
       try {
         transitionOrder(order, OrderStatus.PENDING);
         marcarOfrecible(order);
+        // Una reserva por Mercado Pago cuya seña cubre el total ya está cobrada (las
+        // anteriores a C3 quedaban con el pago «pendiente» a propósito).
+        if (
+          order.paymentMethod === PaymentMethod.MERCADOPAGO &&
+          order.paymentStatus !== PaymentStatus.PAID &&
+          senaCubreElTotal(order)
+        ) {
+          order.paymentStatus = PaymentStatus.PAID;
+          order.paymentConfirmedAt = new Date();
+        }
         await this.orderRepository.save(order);
         // Despacho con el pedido completo (coords + items) para armar la oferta.
         const full = await this.orders.findByIdFull(order.orderId);
@@ -345,20 +364,17 @@ export class ReservationService {
   }
 
   /**
-   * CRON: expira las reservas cuya seña no se pagó dentro del plazo.
-   * RESERVED (deposit_paid=false, viejas) → CANCELLED + restituye stock.
+   * CRON: expira las reservas cuya seña no se pagó a tiempo: con el plazo de la seña
+   * cumplido o con su día agendado ya terminado (sin seña no se puede activar).
+   * RESERVED (deposit_paid=false) → CANCELLED + restituye stock. Una reserva con la
+   * seña paga no vence por el saldo: se paga al entregar.
    */
   @Cron('0 0 * * * *') // cada hora
   @ConRegistro(ProcessName.RESERVATIONS_EXPIRE_UNPAID)
   async expireUnpaidReservations(): Promise<void> {
-    const cutoff = new Date(Date.now() - this.depositTtlHours * 3600 * 1000);
     await this.porDistribuidora(
       'unpaidReservationExpirySeconds',
-      {
-        status: OrderStatus.RESERVED,
-        depositPaid: false,
-        createdAt: LessThan(cutoff),
-      },
+      condicionesDeReservaVencida(new Date(), this.depositTtlHours),
       { order: { createdAt: 'ASC' }, relations: ['items'] },
       (stale) => this.expirarReservasSinSena(stale),
     );
@@ -457,6 +473,9 @@ export class ReservationService {
         status: OrderStatus.PENDING,
         paymentMethod: PaymentMethod.MERCADOPAGO,
         gatewayPaymentId: IsNull(),
+        // Una reserva activada con la seña paga no es un pedido abandonado: el saldo se
+        // paga al entregar.
+        depositPaid: false,
         createdAt: LessThan(cutoff),
       },
       { order: { createdAt: 'ASC' }, relations: ['items'] },
@@ -497,7 +516,8 @@ export class ReservationService {
         if (
           !locked ||
           locked.status !== OrderStatus.PENDING ||
-          locked.gatewayPaymentId
+          locked.gatewayPaymentId ||
+          locked.depositPaid
         ) {
           await queryRunner.commitTransaction();
           continue;
@@ -531,4 +551,30 @@ export class ReservationService {
       }
     }
   }
+}
+
+/**
+ * Qué reservas sin la seña paga vencieron (una condición por fila, se combinan con OR):
+ *  1. con el plazo de la seña cumplido desde el alta;
+ *  2. con el día agendado ya terminado (una reserva sin seña ese día no se puede
+ *     activar).
+ */
+export function condicionesDeReservaVencida(
+  ahora: Date,
+  horasDeLaSena: number,
+): FindOptionsWhere<Order>[] {
+  const corte = new Date(ahora.getTime() - horasDeLaSena * 3600 * 1000);
+  const hoy = diaArgentino(ahora);
+  return [
+    {
+      status: OrderStatus.RESERVED,
+      depositPaid: false,
+      createdAt: LessThan(corte),
+    },
+    {
+      status: OrderStatus.RESERVED,
+      depositPaid: false,
+      scheduledDate: LessThan(hoy),
+    },
+  ];
 }

@@ -440,11 +440,11 @@ export class OrderService {
       order.paymentMethod === PaymentMethod.MERCADOPAGO &&
       (order.paymentStatus === PaymentStatus.PENDING ||
         order.paymentStatus === PaymentStatus.FAILED) &&
-      !order.depositPaid &&
       !choferUserId
     ) {
       // El enlace de pago se genera al crear el pedido (o la seña de una
-      // reserva) y se guarda en el registro de cobros: la lectura lo devuelve
+      // reserva, o el saldo cuando la seña se aprobó) y se guarda en el registro
+      // de cobros: la lectura lo devuelve
       // mientras se pueda pagar con él (pendiente, o un intento rechazado con el
       // checkout sin vencer), para recuperarlo si se perdió la respuesta del alta
       // y para que el comprador reintente.

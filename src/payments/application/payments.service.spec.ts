@@ -24,6 +24,8 @@ import { SalesCashService } from '../../cash/application/sales-cash.service';
  */
 describe('PaymentsService', () => {
   let service: PaymentsService;
+  /** Entorno del servidor que ve el servicio (para la marca de la cuenta del cobro). */
+  let nodeEnv: string | undefined = 'development';
   let paymentRepository: {
     create: jest.Mock;
     save: jest.Mock;
@@ -95,6 +97,7 @@ describe('PaymentsService', () => {
       {
         getOrThrow: (clave: string) =>
           clave === 'RESERVATION_DEPOSIT_TTL_HOURS' ? 48 : 60,
+        get: (clave: string) => (clave === 'NODE_ENV' ? nodeEnv : undefined),
       } as unknown as ConfigService,
       events as unknown as EventEmitter2,
     );
@@ -133,6 +136,39 @@ describe('PaymentsService', () => {
         expect(paymentGateway.createCheckout).not.toHaveBeenCalled();
       },
     );
+
+    it('el saldo de una reserva entregada con el pago pendiente se puede cobrar (el saldo se paga al entregar)', async () => {
+      orderLookup.findPaymentState.mockResolvedValue({
+        status: OrderStatus.DELIVERED,
+        paymentStatus: PaymentStatus.PENDING,
+        createdAt: new Date(),
+        distributorId: 'dist-1',
+      });
+      paymentGateway.createCheckout.mockResolvedValue({
+        initPoint: 'https://mp.test/saldo',
+        preferenceId: 'pref-saldo',
+        credentialId: null,
+      });
+      const r = await service.createCheckout({
+        ...input,
+        isBalance: true,
+        isDeposit: false,
+      });
+      expect(r.initPoint).toBe('https://mp.test/saldo');
+      expect(paymentGateway.createCheckout).toHaveBeenCalledTimes(1);
+    });
+
+    it('la seña de un pedido entregado sigue siendo 409', async () => {
+      orderLookup.findPaymentState.mockResolvedValue({
+        status: OrderStatus.DELIVERED,
+        paymentStatus: PaymentStatus.PENDING,
+        createdAt: new Date(),
+        distributorId: 'dist-1',
+      });
+      await expect(
+        service.createCheckout({ ...input, isDeposit: true }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
 
     it('un pedido inexistente es 404', async () => {
       orderLookup.findPaymentState.mockResolvedValue(null);
@@ -638,6 +674,7 @@ describe('PaymentsService', () => {
       expect(lastSaved.metadata).toEqual({
         preferenceId: 'pref-1',
         expiresAt: expect.any(String) as string,
+        account: { source: 'own', environment: 'development' },
       });
 
       expect(result).toEqual({
@@ -1006,6 +1043,7 @@ describe('PaymentsService', () => {
         gatewayPaymentId: 'pay-1',
         status: 'approved',
         isDeposit: false,
+        isBalance: false,
       });
     });
 
@@ -1041,6 +1079,7 @@ describe('PaymentsService', () => {
         gatewayPaymentId: 'pay-1',
         status: 'approved',
         isDeposit: true,
+        isBalance: false,
       });
     });
 
@@ -1390,6 +1429,7 @@ describe('PaymentsService', () => {
         gatewayPaymentId: 'pay-huerfano',
         status: 'approved',
         isDeposit: false,
+        isBalance: false,
       });
     });
   });
@@ -2664,6 +2704,418 @@ describe('PaymentsService', () => {
         dataId: 'pay-1',
       });
       expect(result).toBe('valida');
+    });
+  });
+
+  describe('C3: saldo de la reserva, cuenta del cobro y contracargo por cuenta', () => {
+    const enUnaHora = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const intento = (extra: Partial<Payment>) =>
+      ({
+        orderId: 'o1',
+        status: LedgerPaymentStatus.PENDING,
+        paymentUrl: null,
+        gatewayPaymentId: null,
+        isDeposit: false,
+        isBalance: false,
+        createdAt: new Date(),
+        metadata: { expiresAt: enUnaHora },
+        ...extra,
+      }) as unknown as Payment;
+
+    it('una reserva con la seña aprobada y el checkout del saldo publica el enlace del SALDO (la seña aprobada no lo tapa)', async () => {
+      paymentRepository.find.mockResolvedValue([
+        intento({
+          isDeposit: true,
+          status: LedgerPaymentStatus.APPROVED,
+          gatewayPaymentId: 'mp-sena',
+          paymentUrl: 'https://mp.test/sena',
+        }),
+        intento({ isBalance: true, paymentUrl: 'https://mp.test/saldo' }),
+      ]);
+      const urls = await service.findPendingCheckoutUrls(['o1']);
+      expect(urls.get('o1')).toBe('https://mp.test/saldo');
+    });
+
+    it('el estado del pago informa qué cobra el intento (chargeKind) y ofrece reintentar el saldo', async () => {
+      paymentRepository.find.mockResolvedValue([
+        intento({
+          isDeposit: true,
+          status: LedgerPaymentStatus.APPROVED,
+          gatewayPaymentId: 'mp-sena',
+        }),
+        intento({ isBalance: true, paymentUrl: 'https://mp.test/saldo' }),
+      ]);
+      orderLookup.findPaymentState.mockResolvedValue({
+        status: OrderStatus.PENDING,
+        paymentStatus: PaymentStatus.PENDING,
+        paymentFraudHold: false,
+      });
+      const estado = await service.estadoDelPagoDelPedido('o1', false);
+      expect(estado).toMatchObject({
+        chargeKind: 'balance',
+        canRetry: true,
+        paymentUrl: 'https://mp.test/saldo',
+      });
+    });
+
+    it('checkoutDeLaEtapa: vigente sólo de la etapa pedida', async () => {
+      paymentRepository.find.mockResolvedValue([
+        intento({ isDeposit: true, paymentUrl: 'https://mp.test/sena' }),
+      ]);
+      expect(await service.checkoutDeLaEtapa('o1', 'balance')).toBeNull();
+      const sena = await service.checkoutDeLaEtapa('o1', 'deposit');
+      expect(sena).toMatchObject({ estado: 'vigente' });
+    });
+
+    it('checkoutDeLaEtapa: un pago iniciado y sin resolver está en curso (no se arma otro enlace)', async () => {
+      paymentRepository.find.mockResolvedValue([
+        intento({
+          paymentUrl: 'https://mp.test/x',
+          gatewayPaymentId: 'mp-9',
+        }),
+      ]);
+      expect(await service.checkoutDeLaEtapa('o1', 'order')).toMatchObject({
+        estado: 'en_curso',
+      });
+      paymentRepository.find.mockResolvedValue([
+        intento({ status: LedgerPaymentStatus.IN_PROCESS }),
+      ]);
+      expect(await service.checkoutDeLaEtapa('o1', 'order')).toMatchObject({
+        estado: 'en_curso',
+      });
+    });
+
+    it('checkoutDeLaEtapa: un enlace vencido o sin URL no se reusa', async () => {
+      paymentRepository.find.mockResolvedValue([
+        intento({
+          paymentUrl: 'https://mp.test/x',
+          metadata: { expiresAt: new Date(Date.now() - 1000).toISOString() },
+        }),
+        intento({ paymentUrl: null }),
+      ]);
+      expect(await service.checkoutDeLaEtapa('o1', 'order')).toBeNull();
+    });
+
+    describe('createCheckout del saldo y cuenta del cobro', () => {
+      const input = {
+        orderId: 'ord-1',
+        distributorId: 'dist-1',
+        amount: 13950,
+        isDeposit: false,
+        isBalance: true,
+        expiresAt: new Date('2030-01-11T02:59:59.999Z'),
+        items: [],
+        payer: { email: 'c@test.com' },
+      };
+
+      it('guarda el intento como saldo, con el vencimiento pedido', async () => {
+        paymentGateway.createCheckout.mockResolvedValue({
+          initPoint: 'https://mp.test/saldo',
+          preferenceId: 'pref-s',
+          credentialId: 'cred-1',
+          accountSource: 'own',
+        });
+        await service.createCheckout(input);
+        expect(paymentRepository.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            isBalance: true,
+            isDeposit: false,
+            amount: 13950,
+          }),
+        );
+        expect(paymentGateway.createCheckout).toHaveBeenCalledWith(
+          expect.objectContaining({ expiresAt: input.expiresAt }),
+        );
+      });
+
+      it('decisión 3: con la cuenta de la plataforma se cobra, marcado en el intento con el motivo, y en producción avisa en el log', async () => {
+        nodeEnv = 'production';
+        const warn = jest
+          .spyOn(
+            (service as unknown as { logger: { warn: () => void } }).logger,
+            'warn',
+          )
+          .mockImplementation(() => undefined);
+        paymentGateway.createCheckout.mockResolvedValue({
+          initPoint: 'https://mp.test/x',
+          preferenceId: 'pref-x',
+          credentialId: null,
+          accountSource: 'system',
+          systemAccountReason: 'encryption_not_configured',
+        });
+        await service.createCheckout(input);
+        const llamadas = paymentRepository.save.mock.calls as [Payment][];
+        const guardado = llamadas[llamadas.length - 1][0];
+        expect(guardado.metadata).toMatchObject({
+          account: {
+            source: 'system',
+            reason: 'encryption_not_configured',
+            environment: 'production',
+          },
+        });
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('cuenta de Mercado Pago de la plataforma'),
+        );
+        nodeEnv = 'development';
+      });
+
+      it('noDespuesDe recorta el plazo normal de la seña', async () => {
+        paymentGateway.createCheckout.mockResolvedValue({
+          initPoint: 'https://mp.test/x',
+          preferenceId: 'pref-x',
+          credentialId: null,
+        });
+        const tope = new Date(Date.now() + 2 * 3600 * 1000);
+        await service.createCheckout({
+          ...input,
+          isBalance: false,
+          isDeposit: true,
+          expiresAt: undefined,
+          noDespuesDe: tope,
+        });
+        expect(paymentGateway.createCheckout).toHaveBeenCalledWith(
+          expect.objectContaining({ expiresAt: tope }),
+        );
+      });
+    });
+
+    it('confirmFromGateway informa que el pago es del saldo', async () => {
+      const saldo = intento({
+        paymentId: 'l-saldo',
+        externalReference: 'ord-1',
+        isBalance: true,
+        amount: 13950,
+        credentialId: null,
+        statusHistory: [],
+      } as Partial<Payment>);
+      paymentRepository.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(saldo)
+        .mockResolvedValueOnce(null);
+      paymentGateway.getPayment.mockResolvedValue({
+        id: 'mp-saldo',
+        status: 'approved',
+        externalReference: 'ord-1',
+        amount: 13950,
+      });
+      const r = await service.confirmFromGateway({
+        type: 'payment',
+        dataId: 'mp-saldo',
+      });
+      expect(r).toMatchObject({ isBalance: true, isDeposit: false });
+      expect(r?.montoDistinto).toBeUndefined();
+    });
+
+    it('el contracargo de un pago de OTRA cuenta no marca ni avisa nada (marcarContracargo filtra por cuenta)', async () => {
+      paymentGateway.getChargeback.mockResolvedValue({
+        id: 'cb-9',
+        paymentIds: ['pay-ajeno'],
+        amount: 1000,
+        documentationRequired: true,
+        documentationDeadline: null,
+      });
+      paymentRepository.findOne.mockResolvedValue(null);
+
+      await service.confirmFromGateway({
+        type: 'chargebacks',
+        dataId: 'cb-9',
+        credentialId: 'cred-otra',
+      });
+
+      expect(paymentRepository.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { gatewayPaymentId: 'pay-ajeno', credentialId: 'cred-otra' },
+        }),
+      );
+      expect(events.emit).not.toHaveBeenCalled();
+      expect(paymentGateway.getPayment).not.toHaveBeenCalled();
+    });
+
+    it('el contracargo con la cuenta del sistema busca el pago con credential_id nulo', async () => {
+      paymentGateway.getChargeback.mockResolvedValue({
+        id: 'cb-9',
+        paymentIds: ['pay-1'],
+        amount: 1000,
+        documentationRequired: false,
+        documentationDeadline: null,
+      });
+      paymentRepository.findOne.mockResolvedValue(null);
+      await service.confirmFromGateway({ type: 'chargebacks', dataId: 'cb-9' });
+      const [[consulta]] = paymentRepository.findOne.mock.calls as [
+        [{ where: { credentialId: FindOperator<unknown> } }],
+      ];
+      const where = consulta.where;
+      expect(where.credentialId).toBeInstanceOf(FindOperator);
+      expect(where.credentialId.type).toBe('isNull');
+    });
+
+    it('cerrarCheckoutsDelPedido con soloLaSena cierra sólo los de la seña', async () => {
+      paymentRepository.find.mockResolvedValue([]);
+      await service.cerrarCheckoutsDelPedido('o1', true);
+      expect(paymentRepository.find).toHaveBeenCalledWith({
+        where: { orderId: 'o1', gateway: 'mercadopago', isDeposit: true },
+      });
+    });
+  });
+
+  describe('imputación del pago al intento que lo originó', () => {
+    type Fila = {
+      paymentId: string;
+      orderId: string;
+      externalReference: string;
+      gatewayPaymentId: string | null;
+      isDeposit: boolean;
+      isBalance: boolean;
+      amount: number;
+      credentialId: null;
+      distributorId: string;
+      gateway: string;
+      integration: string;
+      paymentUrl: string;
+      status: LedgerPaymentStatus;
+      statusDetail: string | null;
+      statusHistory: unknown[];
+      metadata: Record<string, unknown> | null;
+      createdAt: Date;
+    };
+    let filas: Fila[];
+    const fila = (paymentId: string, extra: Partial<Fila>): Fila => ({
+      paymentId,
+      orderId: 'ord-1',
+      externalReference: 'ord-1',
+      gatewayPaymentId: null,
+      isDeposit: false,
+      isBalance: false,
+      amount: 0,
+      credentialId: null,
+      distributorId: 'dist-1',
+      gateway: 'mercadopago',
+      integration: 'checkout_pro',
+      paymentUrl: 'https://mp.test/x',
+      status: LedgerPaymentStatus.PENDING,
+      statusDetail: null,
+      statusHistory: [],
+      metadata: { preferenceId: `pref-${paymentId}` },
+      createdAt: new Date(2026, 0, 1),
+      ...extra,
+    });
+    const coincide = (f: Fila, where: Record<string, unknown>) =>
+      Object.entries(where).every(([k, v]) => {
+        const actual = (f as unknown as Record<string, unknown>)[k];
+        return v && typeof v === 'object' && 'type' in v
+          ? actual === null
+          : actual === v;
+      });
+
+    beforeEach(() => {
+      // Se pagó la seña (s1, 3000) y se armó el enlace del saldo (b1, 7000, libre).
+      filas = [
+        fila('s1', {
+          isDeposit: true,
+          amount: 3000,
+          gatewayPaymentId: 'pay-sena',
+          status: LedgerPaymentStatus.APPROVED,
+          createdAt: new Date(2026, 0, 1),
+        }),
+        fila('b1', {
+          isBalance: true,
+          amount: 7000,
+          createdAt: new Date(2026, 0, 2),
+        }),
+      ];
+      paymentRepository.findOne.mockImplementation(
+        (o: { where: Record<string, unknown> }) =>
+          Promise.resolve(
+            [...filas]
+              .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+              .find((f) => coincide(f, o.where)) ?? null,
+          ),
+      );
+      paymentRepository.find.mockImplementation(
+        (o: { where: Record<string, unknown> }) =>
+          Promise.resolve(
+            [...filas]
+              .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+              .filter((f) => coincide(f, o.where)),
+          ),
+      );
+      paymentRepository.save.mockImplementation((f: Fila) => {
+        if (!filas.includes(f)) filas.push(f);
+        return Promise.resolve(f);
+      });
+    });
+
+    const pagar = (extra: Record<string, unknown>) => {
+      paymentGateway.getPayment.mockResolvedValue({
+        status: 'approved',
+        externalReference: 'ord-1',
+        ...extra,
+      });
+      return service.confirmFromGateway({ type: 'payment', dataId: 'x' });
+    };
+
+    it('el pago del enlace del saldo se imputa al saldo', async () => {
+      const r = await pagar({ id: 'pay-saldo', amount: 7000, intentId: 'b1' });
+      expect(r?.isBalance).toBe(true);
+      expect(filas.find((f) => f.paymentId === 'b1')?.gatewayPaymentId).toBe(
+        'pay-saldo',
+      );
+    });
+
+    it('el pago del enlace de la seña (primer pago) se imputa a la seña', async () => {
+      filas = [
+        fila('s1', { isDeposit: true, amount: 3000 }),
+        fila('b1', {
+          isBalance: true,
+          amount: 7000,
+          createdAt: new Date(2026, 0, 2),
+        }),
+      ];
+      const r = await pagar({ id: 'pay-sena', amount: 3000, intentId: 's1' });
+      expect(r?.isDeposit).toBe(true);
+      expect(r?.isBalance).toBe(false);
+      expect(
+        filas.find((f) => f.paymentId === 'b1')?.gatewayPaymentId,
+      ).toBeNull();
+    });
+
+    it('la seña pagada tarde (enlace viejo) con el saldo pendiente no marca el saldo: queda como pago extra de la seña', async () => {
+      const r = await pagar({ id: 'pay-tarde', amount: 3000, intentId: 's1' });
+      expect(r?.isDeposit).toBe(true);
+      expect(r?.isBalance).toBe(false);
+      expect(
+        filas.find((f) => f.paymentId === 'b1')?.gatewayPaymentId,
+      ).toBeNull();
+      const nueva = filas.find((f) => f.gatewayPaymentId === 'pay-tarde');
+      expect(nueva?.isDeposit).toBe(true);
+      expect(nueva?.paymentId).not.toBe('b1');
+    });
+
+    it('con seña y saldo del mismo importe, sólo el identificador del checkout distingue la seña pagada tarde del saldo', async () => {
+      for (const f of filas) f.amount = 5000;
+      const r = await pagar({ id: 'pay-tarde', amount: 5000, intentId: 's1' });
+      expect(r?.isDeposit).toBe(true);
+      expect(r?.isBalance).toBe(false);
+      expect(
+        filas.find((f) => f.paymentId === 'b1')?.gatewayPaymentId,
+      ).toBeNull();
+    });
+
+    it('sin identificador del checkout (enlace viejo) un pago cuyo importe no coincide con el intento libre no se imputa a él', async () => {
+      const r = await pagar({ id: 'pay-tarde', amount: 3000 });
+      expect(r?.isBalance).toBe(false);
+      expect(r?.isDeposit).toBe(true);
+      expect(
+        filas.find((f) => f.paymentId === 'b1')?.gatewayPaymentId,
+      ).toBeNull();
+    });
+
+    it('sin identificador y con el importe del intento libre, se imputa a él', async () => {
+      const r = await pagar({ id: 'pay-saldo', amount: 7000 });
+      expect(r?.isBalance).toBe(true);
+      expect(filas.find((f) => f.paymentId === 'b1')?.gatewayPaymentId).toBe(
+        'pay-saldo',
+      );
     });
   });
 });

@@ -164,6 +164,20 @@ describe('CashCollectionUseCase', () => {
       },
     );
 
+    it('reserva por Mercado Pago con la seña paga: el chofer cobra el saldo en efectivo y queda pagada', async () => {
+      con(
+        pedido({
+          paymentMethod: PaymentMethod.MERCADOPAGO,
+          depositPaid: true,
+        }),
+      );
+      const r = await uc.confirmReceived('ord-1', CHOFER);
+      expect(r.changed).toBe(true);
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentStatus: PaymentStatus.PAID }),
+      );
+    });
+
     it('ya informado como impago: 409', async () => {
       con(pedido({ paymentStatus: PaymentStatus.UNPAID }));
       await expect(uc.confirmReceived('ord-1', CHOFER)).rejects.toThrow(

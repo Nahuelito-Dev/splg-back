@@ -51,6 +51,7 @@ import { DispatchOfferTypeormRepository } from './infrastructure/dispatch-offer.
 import { ConfirmPaymentUseCase } from './application/confirm-payment.use-case';
 import { OrderFraudHoldService } from './application/order-fraud-hold.service';
 import { OrderPaymentV2Controller } from './order-payment-v2.controller';
+import { OrderPaymentV3Controller } from './order-payment-v3.controller';
 import { DispatchMetricsController } from './dispatch-metrics.controller';
 import { DispatchMetricsService } from './application/dispatch-metrics.service';
 import { DeliveryCodeV2Controller } from './delivery-code-v2.controller';
@@ -58,6 +59,7 @@ import { DeliveryCodeV3Controller } from './delivery-code-v3.controller';
 import { ReservationV2Controller } from './reservation-v2.controller';
 import { ConciliacionMercadoPagoService } from './application/conciliacion-mercadopago.service';
 import { ReservationService } from './application/reservation.service';
+import { CheckoutDelPedidoService } from './application/checkout-del-pedido.service';
 import { PagoNotificadoListener } from './application/pago-notificado.listener';
 import { AttachmentModule } from '../attachment/attachment.module';
 import { OrderAttachmentOwnerResolver } from './application/order-attachment-owner.resolver';
@@ -130,6 +132,7 @@ import { ROUTES_FETCH } from '../routes/routes.service';
     DeliveryCodeV2Controller,
     DeliveryCodeV3Controller,
     OrderPaymentV2Controller,
+    OrderPaymentV3Controller,
     DispatchMetricsController,
     CustomerPurchaseStatsController,
   ],
@@ -178,6 +181,7 @@ import { ROUTES_FETCH } from '../routes/routes.service';
     ReintegroListener,
     ConfirmPaymentUseCase,
     ReservationService,
+    CheckoutDelPedidoService,
     ConciliacionMercadoPagoService,
     CustomerPurchaseStatsService,
     // Puerto de tiempo real → adapter concreto (Redis GEO + Socket.io gateways).

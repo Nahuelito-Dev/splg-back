@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { MovimientoDeStock } from '../../stock/domain/ports/stock-ledger.port';
 import {
   StockCondition,
@@ -9,10 +10,14 @@ import { derivarTransiciones } from '../../common/domain/derivar-transiciones';
 
 /**
  * Lo que el chofer cobra al entregar: el total menos la seña ya paga (la misma
- * regla que `OrderMapper.remainingBalance`). Nunca negativo.
+ * regla que `OrderMapper.remainingBalance`). Nunca negativo. Se calcula con decimal.js;
+ * a `number` se pasa sólo en el borde.
  */
 export function saldoACobrar(total: number, senaPaga: number): number {
-  return Math.max(0, Math.round((total - senaPaga) * 100) / 100);
+  const saldo = new Decimal(total)
+    .minus(senaPaga)
+    .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  return Decimal.max(0, saldo).toNumber();
 }
 
 /** Acciones sobre una carga y los estados desde los que se pueden hacer. */

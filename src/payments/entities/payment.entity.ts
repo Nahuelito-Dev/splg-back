@@ -48,6 +48,7 @@ export interface CambioDeEstadoDelPago {
   'CHK_payment_detalle_del_estado',
   `"status_detail" IS NULL OR char_length(btrim("status_detail")) > 0`,
 )
+@Check('CHK_payment_sena_o_saldo', `NOT ("is_deposit" AND "is_balance")`)
 @Check(
   'CHK_payment_historial_es_lista',
   `jsonb_typeof("status_history") = 'array'`,
@@ -191,6 +192,17 @@ export class Payment {
     default: false,
   })
   isDeposit!: boolean;
+
+  /**
+   * true = este intento cobra el SALDO de una reserva con la seña paga (total menos
+   * seña), antes de que salga a reparto. Nunca a la vez que `isDeposit`.
+   */
+  @Column({
+    name: 'is_balance',
+    type: 'boolean',
+    default: false,
+  })
+  isBalance!: boolean;
 
   /** Datos crudos/auxiliares de la pasarela (preferenceId, status crudo, etc.). */
   @Column({ type: 'jsonb', nullable: true })

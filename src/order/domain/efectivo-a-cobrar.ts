@@ -10,6 +10,21 @@ export interface PedidoParaCobrar {
   depositPaid: boolean;
 }
 
+/**
+ * ¿El saldo de este pedido se cobra en efectivo al entregar? Los pedidos en efectivo, y
+ * las reservas por Mercado Pago con la seña ya paga: la seña va por Mercado Pago y el
+ * saldo se paga al entregar (en efectivo al chofer, o con un enlace de Mercado Pago).
+ */
+export function cobraElSaldoEnEfectivo(p: {
+  paymentMethod: string;
+  depositPaid: boolean;
+}): boolean {
+  return (
+    p.paymentMethod === 'cash' ||
+    (p.paymentMethod === 'mercadopago' && p.depositPaid)
+  );
+}
+
 const ESTADOS_CERRADOS = ['delivered', 'cancelled'];
 
 /** Lo que se paga en efectivo al entregar y la seña que ya viene descontada (0 si no hay). */
@@ -20,7 +35,7 @@ export interface DesgloseDelEfectivo {
 
 /**
  * El efectivo que el chofer cobra en la puerta: el total menos la seña, sólo si
- * el pedido es en efectivo, todavía no se cobró y sigue en curso. La seña se
+ * el pedido es en efectivo (o una reserva por Mercado Pago con la seña paga), todavía no se cobró y sigue en curso. La seña se
  * descuenta si ya está paga o si es una reserva (la seña está comprometida
  * aunque el admin todavía no la haya confirmado: al entregar se paga el saldo).
  * `null` si no hay nada que cobrar (otro medio de pago, ya cobrado, entregado,
@@ -29,7 +44,7 @@ export interface DesgloseDelEfectivo {
 export function desgloseDelEfectivo(
   p: PedidoParaCobrar,
 ): DesgloseDelEfectivo | null {
-  if (p.paymentMethod !== 'cash' || p.paymentStatus !== 'pending') return null;
+  if (!cobraElSaldoEnEfectivo(p) || p.paymentStatus !== 'pending') return null;
   if (ESTADOS_CERRADOS.includes(p.status)) return null;
   const senaDescontada =
     p.depositPaid || p.status === 'reserved' ? p.depositAmount : 0;

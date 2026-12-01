@@ -10,7 +10,10 @@ import {
   DatosDelComprador,
   datosDelComprador,
 } from '../domain/checkout-comprador';
-import { diaArgentino } from '../../common/utils/dias-argentina';
+import {
+  diaArgentino,
+  finDelDiaArgentino,
+} from '../../common/utils/dias-argentina';
 import { marcarRespuestaIncompleta } from '../../common/interceptors/respuesta-incompleta';
 import {
   Injectable,
@@ -874,8 +877,8 @@ export class CreateOrderUseCase {
    * persistido. Best-effort: si la pasarela falla, el pedido queda creado
    * igual (stock ya reservado) pero sin `paymentUrl` — el cliente puede
    * reintentar el pago más tarde.
-   * TODO: endpoint para regenerar el checkout de un pedido MP pendiente sin
-   * `gatewayPaymentId` (evita que quede "colgado" si MP estuvo caído).
+   * El enlace se vuelve a generar con `POST /v3/orders/:id/payment/checkout`
+   * (`CheckoutDelPedidoService`).
    */
   private async createMercadoPagoCheckout(
     savedOrder: Order,
@@ -916,6 +919,11 @@ export class CreateOrderUseCase {
         distributorId: savedOrder.distributorId ?? null,
         amount: depositAmount,
         isDeposit: true,
+        // La seña no vence después del día agendado: sin seña ese día la reserva no se
+        // puede activar.
+        noDespuesDe: savedOrder.scheduledDate
+          ? finDelDiaArgentino(savedOrder.scheduledDate)
+          : null,
         items: [
           {
             id: `deposit-${savedOrder.orderId}`,

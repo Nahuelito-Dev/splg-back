@@ -42,6 +42,23 @@ describe('efectivoACobrar', () => {
     });
   });
 
+  it('una reserva por Mercado Pago con la seña paga: el chofer cobra el saldo (total - seña) en efectivo', () => {
+    const reserva = {
+      ...base,
+      paymentMethod: 'mercadopago',
+      depositAmount: 5000,
+      depositPaid: true,
+    };
+    expect(desgloseDelEfectivo(reserva)).toEqual({
+      monto: 17600,
+      senaDescontada: 5000,
+    });
+    // Con el saldo ya pagado por Mercado Pago, el chofer no cobra nada.
+    expect(efectivoACobrar({ ...reserva, paymentStatus: 'paid' })).toBeNull();
+    // Sin la seña paga, un pedido de Mercado Pago no se cobra en efectivo.
+    expect(efectivoACobrar({ ...reserva, depositPaid: false })).toBeNull();
+  });
+
   it('fuera de la reserva, una seña sin pagar no se descuenta', () => {
     expect(
       efectivoACobrar({ ...base, depositAmount: 5000, depositPaid: false }),
@@ -113,5 +130,19 @@ describe('textos del efectivo', () => {
       'Tené listos $12.500 en efectivo.',
     );
     expect(textoDelEfectivoAlSalir(12550)).toContain('monto exacto');
+  });
+});
+
+describe('desgloseDelEfectivo con centavos', () => {
+  it('el saldo de una reserva con centavos es exacto', () => {
+    expect(
+      desgloseDelEfectivo({
+        ...base,
+        paymentMethod: 'mercadopago',
+        total: 0.3,
+        depositAmount: 0.1,
+        depositPaid: true,
+      }),
+    ).toEqual({ monto: 0.2, senaDescontada: 0.1 });
   });
 });

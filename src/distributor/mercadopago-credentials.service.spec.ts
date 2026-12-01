@@ -255,17 +255,20 @@ describe('MercadoPagoCredentialsService', () => {
   });
 
   describe('resolve', () => {
-    it('sin credencial propia devuelve la cuenta del entorno', async () => {
+    it('sin credencial propia devuelve la cuenta del entorno, marcada (decisión 3 de C3)', async () => {
       expect(await servicio.resolve('d1', SISTEMA)).toEqual({
         ...SISTEMA,
         source: 'system',
         credentialId: null,
         distributorId: null,
+        systemReason: 'no_own_account',
       });
     });
 
-    it('sin distribuidora devuelve la cuenta del entorno', async () => {
-      expect((await servicio.resolve(null, SISTEMA)).source).toBe('system');
+    it('sin distribuidora devuelve la cuenta del entorno, sin motivo (no es una distribuidora que cobra con la de la plataforma)', async () => {
+      const r = await servicio.resolve(null, SISTEMA);
+      expect(r.source).toBe('system');
+      expect(r.systemReason).toBeUndefined();
     });
 
     it('con credencial propia activa devuelve el token y el secreto descifrados', async () => {
@@ -307,7 +310,10 @@ describe('MercadoPagoCredentialsService', () => {
         (url, init) => fetch(url, init),
       );
 
-      expect((await sinClave.resolve('d1', SISTEMA)).source).toBe('system');
+      expect(await sinClave.resolve('d1', SISTEMA)).toMatchObject({
+        source: 'system',
+        systemReason: 'encryption_not_configured',
+      });
       expect(await sinClave.status('d1')).toMatchObject({
         source: 'system',
         encryptionConfigured: false,

@@ -50,6 +50,13 @@ export interface CreateCheckoutInput {
   distributorId?: string | null;
   /** Hasta cuándo se puede pagar el checkout: pasado ese instante el enlace deja de cobrar. */
   expiresAt?: Date;
+  /**
+   * Id del intento de cobro (`Payment.paymentId`) que origina el checkout: viaja en la
+   * `metadata` de la preferencia, Mercado Pago la copia a cada pago hecho con ese enlace
+   * y vuelve en `GatewayPayment.intentId`. Así un pago se imputa al intento que lo
+   * originó y no al último que haya quedado libre.
+   */
+  intentId?: string;
 }
 
 export interface CreateCheckoutResult {
@@ -58,6 +65,10 @@ export interface CreateCheckoutResult {
   preferenceId: string;
   /** Cuenta con la que se armó el checkout: id de la credencial propia, o `null` si fue la del sistema. */
   credentialId: string | null;
+  /** La cuenta propia de la distribuidora o la de la plataforma (el sistema). */
+  accountSource?: 'own' | 'system';
+  /** Por qué una distribuidora cobra con la cuenta de la plataforma. */
+  systemAccountReason?: 'no_own_account' | 'encryption_not_configured';
 }
 
 /** Contracargo informado por la pasarela. */
@@ -85,6 +96,8 @@ export interface GatewayPayment {
   /** Motivo del estado (`status_detail`: `accredited`, `cc_rejected_insufficient_amount`...); `null` si no lo informa. */
   statusDetail?: string | null;
   externalReference: string | null;
+  /** Id del intento de cobro que armó el checkout del pago (`metadata.intent_id`); `null` en pagos de checkouts viejos. */
+  intentId?: string | null;
   /** Lo que la pasarela efectivamente cobró (null si no lo informa). */
   amount?: number | null;
   /** Lo que la pasarela ya devolvió de ese pago (null si no lo informa). */
