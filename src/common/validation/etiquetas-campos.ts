@@ -55,6 +55,7 @@ export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
   assistantName: 'Nombre del asistente',
   assistantAiEnabled: 'Asistente con IA',
   awaiting: 'Esperando a una persona',
+  awaitingAdmin: 'Esperando al administrador',
   assistantRepliesPerConversation:
     'Respuestas del asistente con IA por conversación',
   assistantMonthlyTokenLimit: 'Tokens por mes del asistente con IA',

@@ -256,6 +256,7 @@ export const MENSAJES_DE_RESTRICCIONES: Readonly<Record<string, string>> = {
     'La jornada se solapa con otra jornada del mismo empleado',
   CHK_coverage_zone_vigencia:
     'La vigencia de la zona tiene que terminar después de empezar',
+  CHK_coverage_zone_nombre: 'El nombre de la zona no puede quedar vacío',
   UQ_coverage_zone_nombre_activa: 'Ya existe una zona activa con ese nombre',
   UQ_coverage_zone_prioridad_activa:
     'Ya existe una zona activa con esa prioridad: cada zona tiene una prioridad distinta',

@@ -406,7 +406,7 @@ describe('seed:demo en contenedores (e2e)', () => {
     );
     await ds.query(`INSERT INTO customer (user_id) VALUES ($1)`, [cliente]);
     await ds.query(
-      `INSERT INTO delivery (distributor_id, user_id, validated, "isActive") VALUES ($1, $2, true, true), ($3, $4, true, true)`,
+      `INSERT INTO delivery (distributor_id, user_id, validated) VALUES ($1, $2, true), ($3, $4, true)`,
       [distId, chofer, andino, choferAndino],
     );
 
@@ -425,7 +425,7 @@ describe('seed:demo en contenedores (e2e)', () => {
       '+5493815559002',
     );
     await ds.query(
-      `INSERT INTO delivery (distributor_id, user_id, validated, "isActive") VALUES ($1, $2, true, true)`,
+      `INSERT INTO delivery (distributor_id, user_id, validated) VALUES ($1, $2, true)`,
       [distId, ajeno],
     );
     // Cuentas de prueba con login que NINGÚN patrón atrapa: la lista blanca las saca.
@@ -445,7 +445,7 @@ describe('seed:demo en contenedores (e2e)', () => {
       clienteAjeno,
     ]);
     await ds.query(
-      `INSERT INTO delivery (distributor_id, user_id, validated, "isActive") VALUES ($1, $2, true, true)`,
+      `INSERT INTO delivery (distributor_id, user_id, validated) VALUES ($1, $2, true)`,
       [distId, choferTest],
     );
     // Una fila de prueba en cada tabla con `distributor_id` (sin claves foráneas:
@@ -1145,7 +1145,7 @@ describe('seed:demo en contenedores (e2e)', () => {
       [laura],
     );
     await ds.query(
-      `INSERT INTO delivery (distributor_id, user_id, validated, "isActive") VALUES ($1, $2, true, true), ($1, $3, true, true)`,
+      `INSERT INTO delivery (distributor_id, user_id, validated) VALUES ($1, $2, true), ($1, $3, true)`,
       [otra, dario, externo],
     );
     await ds.query(

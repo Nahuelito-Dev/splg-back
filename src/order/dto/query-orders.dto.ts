@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsIn,
@@ -44,6 +45,22 @@ export class QueryOrdersDto extends PaginationDto {
   )
   @IsEnum(OrderStatus)
   status?: OrderStatus;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    description:
+      'Con `true` lista sólo los pedidos «esperando al admin»: salieron de una hoja de ruta en la calle ' +
+      '(los sacó el admin, se liberaron por fuera de la hoja o el sistema no pudo reprogramarlos), siguen ' +
+      'pendientes y sin chofer, y no están en otra hoja. Con `false` o sin el parámetro no filtra. ' +
+      'Se combina con el resto de los filtros.',
+  })
+  @IsOptional()
+  // Query param siempre llega como texto: "false" no puede dar `true`.
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  awaitingAdmin?: boolean;
 
   @ApiPropertyOptional({
     enum: PaymentStatus,

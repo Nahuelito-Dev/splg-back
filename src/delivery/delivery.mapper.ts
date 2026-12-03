@@ -16,8 +16,6 @@ export class DeliveryMapper {
     dto.validated = d.validated;
     dto.isEnabled = d.isEnabled;
     dto.isAvailable = d.isAvailable;
-    // Deprecado: alias de isEnabled por compatibilidad (ver el DTO).
-    dto.isActive = d.isEnabled;
     dto.balance = d.balance;
     dto.createdAt = d.createdAt ?? null;
     dto.deletedAt = d.deletedAt ?? null;

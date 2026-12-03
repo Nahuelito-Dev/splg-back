@@ -1236,7 +1236,7 @@ async function sembrarChoferes(
       deliveryId = login.delivery_id;
       await q(
         `UPDATE delivery
-            SET validated = true, "isActive" = true, "isEnabled" = true, "isAvailable" = true,
+            SET validated = true, "isEnabled" = true, "isAvailable" = true,
                 calification = $2, balance = 0,
                 location = ST_SetSRID(ST_MakePoint($4,$3),4326)
           WHERE delivery_id = $1`,
@@ -1254,8 +1254,8 @@ async function sembrarChoferes(
       userId = u.user_id;
       const [d] = await q(
         `INSERT INTO delivery
-           (distributor_id, user_id, validated, "isActive", calification, balance, location, "createdAt")
-         VALUES ($1,$2,true,true,$3,$4,ST_SetSRID(ST_MakePoint($6,$5),4326),$7) RETURNING delivery_id`,
+           (distributor_id, user_id, validated, calification, balance, location, "createdAt")
+         VALUES ($1,$2,true,$3,$4,ST_SetSRID(ST_MakePoint($6,$5),4326),$7) RETURNING delivery_id`,
         [
           distId,
           userId,

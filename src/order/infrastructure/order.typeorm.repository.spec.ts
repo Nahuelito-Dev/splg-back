@@ -94,6 +94,24 @@ describe('OrderTypeormRepository · filtro de GET /orders', () => {
     );
   });
 
+  it('con awaitingAdmin filtra los pedidos que esperan al admin tras salir de una hoja en la calle, sin perder el tenant', async () => {
+    await repo.findAllPaginated(10, 0, 'dist-1', { awaitingAdmin: true });
+    expect(orderRepo.findAndCount).not.toHaveBeenCalled();
+    const condiciones = (qb.andWhere.mock.calls as unknown[][]).map((c) =>
+      String(c[0]),
+    );
+    const espera = condiciones.find((c) => c.includes('"route_batch_stop" sa'));
+    expect(espera).toBeDefined();
+    expect(espera).toContain('sa."order_id" = "order"."order_id"');
+    expect(espera).toContain("'needs_reschedule'");
+    expect(condiciones).toContain('order.distributorId = :distributorId');
+  });
+
+  it('con awaitingAdmin en false no filtra y usa la consulta simple', async () => {
+    await repo.findAllPaginated(10, 0, 'dist-1', { awaitingAdmin: false });
+    expect(orderRepo.createQueryBuilder).not.toHaveBeenCalled();
+  });
+
   it('con term arma el WHERE por nombre/email/teléfono del cliente y por el id del pedido', async () => {
     qb.getCount.mockResolvedValue(1);
     qb.getRawAndEntities.mockResolvedValue({

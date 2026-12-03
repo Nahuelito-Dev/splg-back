@@ -305,9 +305,7 @@ export class DeliveryService {
 
   /**
    * `GET /delivery/active`: choferes en línea y listos para despachar
-   * (habilitado + validado + `isAvailable`). Antes "activo" era sólo
-   * `isActive`, que un chofer deshabilitado podía forzar a `true` desde su
-   * propia app; ahora requiere los tres gates.
+   * (habilitado + validado + `isAvailable`): requiere los tres gates.
    */
   async findActiveDeliveries(
     paginationDto: PaginationDto,

@@ -13,7 +13,7 @@ import {
   AppThrottlerGuard,
   THROTTLER_ALTA_POR_IP,
   THROTTLER_CUENTA,
-  esAltaConGoogle,
+  esAltaDeCuenta,
   esRutaDeAcceso,
   esRutaDeSubida,
   THROTTLER_SUBIDAS,
@@ -152,13 +152,14 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
           limit: Number(process.env.THROTTLE_UPLOAD_LIMIT ?? 10),
           skipIf: (context) => !esRutaDeSubida(context),
         },
-        // Cuarto cupo, SOLO en el alta con Google: va con token y el cupo
-        // general cuenta por sesión, así que se suma un techo por IP (10/min).
+        // Cuarto cupo, SOLO en las altas de cuenta: con un `Authorization`
+        // cualquiera el cupo general cuenta por sesión y no tendría techo, así
+        // que se suma uno por IP (10/min) compartido entre todas las altas.
         {
           name: THROTTLER_ALTA_POR_IP,
           ttl: 60_000,
           limit: 10,
-          skipIf: (context) => !esAltaConGoogle(context),
+          skipIf: (context) => !esAltaDeCuenta(context),
         },
       ],
       // Storage en Redis: con más de una instancia, el rate-limit se cuenta de

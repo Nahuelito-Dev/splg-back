@@ -535,6 +535,12 @@ export class InboxAssigneeOptionDto {
   @ApiProperty({ format: 'uuid' }) userId!: string;
   @ApiProperty({ example: 'Lucía Gómez' }) fullName!: string;
   @ApiPropertyOptional({
+    example: 'lucia@distribuidora.com',
+    description:
+      'Correo de la persona: sirve para distinguir a dos con el mismo nombre',
+  })
+  email?: string;
+  @ApiPropertyOptional({
     description:
       'Foto de perfil (URL firmada, vence): no viene si no tiene foto',
   })

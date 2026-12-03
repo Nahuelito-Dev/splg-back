@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { AuditActionTypeId } from '../entities/audit-action-type.entity';
 
-/** Por dónde entró: las apps o el panel (`POST /auth/login/dashboard`). */
+/** Por dónde entró: las apps o el panel (`POST /v3/auth/session` con el origen del panel). */
 export type CanalDeIngreso = 'app' | 'panel';
 
 export interface IngresoAuditado {

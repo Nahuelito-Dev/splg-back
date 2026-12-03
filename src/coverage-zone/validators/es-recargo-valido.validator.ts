@@ -5,6 +5,9 @@ import {
 } from 'class-validator';
 import { CoverageZoneSurchargeType } from '../entities/coverage-zone.entity';
 
+/** Tope de la columna `surcharge_value` (precisión 10, escala 2). */
+export const RECARGO_MAXIMO = 99_999_999.99;
+
 /**
  * El `surchargeType` del mismo objeto, o undefined si no vino. Sin tipo no se
  * sabe el tope: en un alta vale el default de la columna y en una edición el
@@ -36,7 +39,7 @@ export function EsRecargoValido(opciones?: ValidationOptions) {
       validator: {
         validate: (valor: unknown, args: ValidationArguments) => {
           if (typeof valor !== 'number' || Number.isNaN(valor)) return false;
-          if (valor < 0) return false;
+          if (valor < 0 || valor > RECARGO_MAXIMO) return false;
           if (tipoDe(args.object) === CoverageZoneSurchargeType.PERCENTAGE) {
             return valor <= 100;
           }
@@ -48,8 +51,8 @@ export function EsRecargoValido(opciones?: ValidationOptions) {
             return 'surchargeValue: un recargo porcentual tiene que estar entre 0 y 100';
           }
           return tipo === CoverageZoneSurchargeType.FIXED
-            ? 'surchargeValue: un recargo fijo no puede ser negativo'
-            : 'surchargeValue: un recargo no puede ser negativo';
+            ? `surchargeValue: un recargo fijo tiene que estar entre 0 y ${RECARGO_MAXIMO}`
+            : `surchargeValue: un recargo tiene que estar entre 0 y ${RECARGO_MAXIMO}`;
         },
       },
     });

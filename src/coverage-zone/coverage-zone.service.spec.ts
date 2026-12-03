@@ -192,6 +192,16 @@ describe('CoverageZoneService', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it.each(['', '   '])(
+      'un nombre vacío (%j) se rechaza antes de tocar la base',
+      async (name) => {
+        await expect(
+          service.create({ name, polygon: poligono }, 'd1'),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(repo.manager.transaction).not.toHaveBeenCalled();
+      },
+    );
+
     it('un monto fijo negativo también se rechaza', async () => {
       await expect(
         service.create(

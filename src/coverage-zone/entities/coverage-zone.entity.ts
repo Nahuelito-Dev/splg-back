@@ -45,6 +45,7 @@ export enum CoverageZoneSurchargeType {
   'CHK_coverage_zone_vigencia',
   `"valid_until" IS NULL OR "valid_from" IS NULL OR "valid_until" > "valid_from"`,
 )
+@Check('CHK_coverage_zone_nombre', `"name" ~ '\\S' OR "deletedAt" IS NOT NULL`)
 @Index('UQ_coverage_zone_nombre_activa', { synchronize: false })
 @Index('UQ_coverage_zone_prioridad_activa', { synchronize: false })
 @Unique('UQ_coverage_zone_id_distribuidora', [

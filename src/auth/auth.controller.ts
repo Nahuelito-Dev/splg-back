@@ -1,18 +1,19 @@
 import {
   Body,
   Controller,
+  GoneException,
   HttpCode,
   HttpException,
   HttpStatus,
   Post,
   Req,
-  Res,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiCreatedResponse,
+  ApiGoneResponse,
   ApiOkResponse,
   ApiOperation,
   ApiServiceUnavailableResponse,
@@ -20,7 +21,7 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import type { Request, Response } from 'express';
+import type { Request } from 'express';
 import { AuthService, MENSAJE_CREDENCIALES } from './auth.service';
 import { LoginDto, SesionIniciadaDto, TokenValidoResponseDto } from './dto';
 import { Public } from '../common/decorators/isPublic.decorator';
@@ -30,6 +31,7 @@ import {
 } from '../audit/data/sesion-audit.service';
 import { errorCode } from '../common/errors/error-message';
 import { Alcance } from '../common/decorators/alcance.decorator';
+import { conCodigo } from '../common/errors/con-codigo';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -82,44 +84,29 @@ export class AuthController {
     return this.auditado(dto, req, 'app', () => this.authService.login(dto));
   }
 
-  // Mismo criterio de cupo que el login de las apps.
+  // El panel ingresa con el SDK de Firebase y abre su sesión en
+  // `POST /v3/auth/session`, que deja asentado el ingreso: esta ruta no la
+  // llama nadie.
   @Public()
   @Post('login/dashboard')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Iniciar sesión en el panel' })
-  @ApiOkResponse({ type: SesionIniciadaDto })
-  @ApiUnauthorizedResponse({
+  @HttpCode(HttpStatus.GONE)
+  @ApiOperation({
+    summary: 'Iniciar sesión en el panel (retirada)',
     description:
-      'Email o contraseña incorrectos, cuenta no habilitada o no es de un administrador',
+      'Obsoleta: el panel ingresa con Firebase y abre su sesión en `POST /api/v3/auth/session`.',
+    deprecated: true,
   })
-  @ApiBadRequestResponse({
-    description: 'Falta el correo o la contraseña, o no son válidos',
-  })
-  @ApiTooManyRequestsResponse({ description: 'Demasiados intentos fallidos' })
-  @ApiServiceUnavailableResponse({
+  @ApiGoneResponse({
     description:
-      'El proveedor de acceso no responde: probar de nuevo en unos minutos',
+      'Ruta retirada. Usá POST /api/v3/auth/session (USE_V3_AUTH_SESSION).',
   })
-  async dashboardLogin(
-    @Body() dto: LoginDto,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<SesionIniciadaDto> {
-    const sesion = await this.auditado(dto, req, 'panel', async () => {
-      const iniciada = await this.authService.login(dto);
-      await this.authService.loginDashboard(iniciada.accessToken);
-      return iniciada;
-    });
-
-    res.cookie('token', sesion.accessToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'strict',
-      path: '/',
-      maxAge: 1000 * 60 * 60,
-    });
-
-    return sesion;
+  dashboardLogin(): never {
+    throw conCodigo(
+      GoneException,
+      410,
+      'Esta ruta fue retirada. Usá POST /api/v3/auth/session.',
+      'USE_V3_AUTH_SESSION',
+    );
   }
 
   /** Corre el ingreso y deja asentado en la auditoría si salió bien o falló. */

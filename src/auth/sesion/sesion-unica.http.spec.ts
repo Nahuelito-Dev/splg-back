@@ -17,7 +17,6 @@ import {
 import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Server } from 'http';
 import request from 'supertest';
-import { AdminService } from '../../admin/admin.service';
 import { PermissionGuard } from '../../admin/guards/permission.guard';
 import { StaffPermissionsService } from '../../admin/staff-permissions.service';
 import { SesionAuditService } from '../../audit/data/sesion-audit.service';
@@ -264,7 +263,6 @@ beforeAll(async () => {
         useFactory: () =>
           new AuthService(
             { get: () => undefined } as unknown as ConfigService,
-            {} as AdminService,
             users as unknown as UsersService,
             firebase as unknown as FirebaseAuthPort,
           ),

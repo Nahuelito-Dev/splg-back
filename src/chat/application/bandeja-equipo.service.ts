@@ -17,6 +17,8 @@ import {
 export interface PersonaParaAsignar {
   userId: string;
   fullName: string;
+  /** Para distinguir a dos personas con el mismo nombre. */
+  email?: string;
   /** Foto de perfil firmada; sin foto (o si no se pudo firmar), no viene. */
   photoUrl?: string;
 }
@@ -65,6 +67,7 @@ export class BandejaEquipoService {
         return {
           userId: p.userId,
           fullName: p.fullName,
+          ...(p.email ? { email: p.email } : {}),
           ...(photoUrl ? { photoUrl } : {}),
         };
       }),

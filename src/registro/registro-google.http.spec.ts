@@ -29,7 +29,7 @@ import { AlcanceGuard } from '../common/guards/alcance.guard';
 import {
   AppThrottlerGuard,
   THROTTLER_ALTA_POR_IP,
-  esAltaConGoogle,
+  esAltaDeCuenta,
 } from '../common/guards/app-throttler.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { crearValidationPipe } from '../common/validation/validation-pipe';
@@ -316,7 +316,7 @@ beforeAll(async () => {
             name: THROTTLER_ALTA_POR_IP,
             ttl: 60_000,
             limit: 10,
-            skipIf: (context) => !esAltaConGoogle(context),
+            skipIf: (context) => !esAltaDeCuenta(context),
           },
         ],
       }),
@@ -329,7 +329,6 @@ beforeAll(async () => {
         useFactory: () =>
           new AuthService(
             { get: () => undefined } as unknown as ConfigService,
-            {} as AdminService,
             usuarios as unknown as UsersService,
             firebase as unknown as FirebaseAuthPort,
           ),

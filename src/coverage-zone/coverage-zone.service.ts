@@ -21,6 +21,7 @@ import {
 import { CoverageZonePricingService } from './coverage-zone-pricing.service';
 import { traducirErrorDeBase } from '../common/errors/db-exceptions';
 import { instanteDeVigencia } from './vigencia';
+import { RECARGO_MAXIMO } from './validators/es-recargo-valido.validator';
 import { sinIndefinidos } from '../common/utils/sin-indefinidos.util';
 
 /** Resultado de chequear si una dirección está cubierta por la distribuidora. */
@@ -87,11 +88,20 @@ export class CoverageZoneService {
     }
   }
 
+  /** El nombre no puede quedar vacío (aunque el DTO ya lo recorta). */
+  private validarNombre(name: string): void {
+    if (!name || name.trim() === '') {
+      throw new BadRequestException(
+        'Nombre: tiene que tener al menos un carácter',
+      );
+    }
+  }
+
   /** `percentage` sólo admite 0-100; `fixed` sólo no puede ser negativo. */
   private validarRecargo(type: CoverageZoneSurchargeType, value: number): void {
-    if (value < 0) {
+    if (value < 0 || value > RECARGO_MAXIMO) {
       throw new BadRequestException(
-        'Valor del recargo: un recargo no puede ser negativo',
+        `Valor del recargo: un recargo tiene que estar entre 0 y ${RECARGO_MAXIMO}`,
       );
     }
     if (type === CoverageZoneSurchargeType.PERCENTAGE && value > 100) {
@@ -142,6 +152,7 @@ export class CoverageZoneService {
     dto: CreateCoverageZoneDto,
     distributorId: string,
   ): Promise<CoverageZone> {
+    this.validarNombre(dto.name);
     const area = this.toGeoJsonPolygon(dto.polygon);
     await this.validarPoligono(area);
 
@@ -285,6 +296,7 @@ export class CoverageZoneService {
     // Pertenencia al tenant: de otra distribuidora, no existe (404).
     const actual = await this.findOne(id, distributorId);
 
+    if (dto.name !== undefined) this.validarNombre(dto.name);
     const area = dto.polygon ? this.toGeoJsonPolygon(dto.polygon) : undefined;
     if (area) await this.validarPoligono(area);
 

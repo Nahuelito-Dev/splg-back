@@ -127,7 +127,7 @@ describe('Hoja de ruta: reglas del modelo en la base (e2e)', () => {
     const chofer2 = randomUUID();
     await insertarUsuario(chofer2, 'c2@x.com');
     await ds.query(
-      `INSERT INTO delivery (delivery_id, distributor_id, user_id, validated, "isActive") VALUES ($1, $2, $3, true, true), ($4, $2, $5, true, true)`,
+      `INSERT INTO delivery (delivery_id, distributor_id, user_id, validated) VALUES ($1, $2, $3, true), ($4, $2, $5, true)`,
       [choferA, distA, userA, choferA2, chofer2],
     );
     await ds.query(

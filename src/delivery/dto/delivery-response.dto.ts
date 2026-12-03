@@ -32,14 +32,6 @@ export class DeliveryResponseDto {
     description: 'Presencia: true mientras el chofer está en línea en su app',
   })
   isAvailable!: boolean;
-  @ApiProperty({
-    deprecated: true,
-    description:
-      'Deprecado, se mantiene por compatibilidad con paneles existentes: ' +
-      'alias de `isEnabled` (NO de `isAvailable`). Usar `isEnabled` para la ' +
-      'habilitación e `isAvailable` para si está en línea.',
-  })
-  isActive!: boolean;
   @ApiProperty() balance!: number;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   createdAt!: Date | null;

@@ -7,7 +7,6 @@ import {
   MENSAJE_TOKEN_INVALIDO,
   MENSAJE_TOKEN_VENCIDO,
 } from './auth.service';
-import { AdminService } from '../admin/admin.service';
 import { UsersService } from '../users/users.service';
 import { FirebaseAuthPort } from '../firebase/ports/firebase-auth.port';
 
@@ -24,7 +23,6 @@ jest.mock('firebase/auth', () => ({
 describe('AuthService', () => {
   let service: AuthService;
   let users: { findOneByEmail: jest.Mock };
-  let admins: { findOneByEmail: jest.Mock };
   let firebase: { verifyIdToken: jest.Mock };
   const signIn = signInWithEmailAndPassword as jest.Mock;
 
@@ -45,12 +43,10 @@ describe('AuthService', () => {
 
   beforeEach(() => {
     users = { findOneByEmail: jest.fn() };
-    admins = { findOneByEmail: jest.fn() };
     firebase = { verifyIdToken: jest.fn() };
     signIn.mockReset();
     service = new AuthService(
       { get: () => undefined } as unknown as ConfigService,
-      admins as unknown as AdminService,
       users as unknown as UsersService,
       firebase as unknown as FirebaseAuthPort,
     );
@@ -280,16 +276,4 @@ describe('AuthService', () => {
       });
     },
   );
-
-  it('el panel rechaza a quien no es administrador', async () => {
-    firebase.verifyIdToken.mockResolvedValue({
-      email: 'cliente@splg.com',
-      uid: 'u',
-      sub: 'u',
-    });
-    admins.findOneByEmail.mockRejectedValue(new Error('no existe'));
-    await expect(service.loginDashboard('t')).rejects.toThrow(
-      'Administrador no encontrado',
-    );
-  });
 });

@@ -23,6 +23,8 @@ export interface OrderListFilters {
   term?: string;
   status?: OrderStatus;
   paymentStatus?: PaymentStatus;
+  /** Sólo los pedidos que esperan al admin tras salir de una hoja de ruta en la calle. */
+  awaitingAdmin?: boolean;
   from?: string;
   to?: string;
   /** Entregados entre estos días (hora argentina, `deliveredTo` inclusivo). */

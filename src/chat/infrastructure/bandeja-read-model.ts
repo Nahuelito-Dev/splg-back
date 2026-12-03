@@ -51,6 +51,8 @@ export interface MencionDeLaNota {
 export interface PersonaDelPersonal {
   userId: string;
   fullName: string;
+  /** Para distinguir a dos personas con el mismo nombre. */
+  email?: string | null;
   photoKey: string | null;
   /** Rol de sistema: tiene todos los permisos. */
   todos: boolean;
@@ -510,11 +512,12 @@ export class BandejaReadModel {
     const filas: Array<{
       user_id: string;
       full_name: string | null;
+      email: string | null;
       photo_key: string | null;
       is_system: boolean;
       permissions: string[] | null;
     }> = await consulta.query(
-      `SELECT u."user_id", u."full_name", u."photo_key", sr."is_system", sr."permissions"
+      `SELECT u."user_id", u."full_name", u."email", u."photo_key", sr."is_system", sr."permissions"
          FROM "admin" a
          JOIN "user" u ON u."user_id" = a."user_id"
          JOIN "staff_role" sr ON sr."staff_role_id" = a."staff_role_id" AND sr."deletedAt" IS NULL
@@ -526,6 +529,7 @@ export class BandejaReadModel {
     return filas.map((f) => ({
       userId: f.user_id,
       fullName: f.full_name ?? 'Sin nombre',
+      email: f.email,
       photoKey: f.photo_key,
       todos: f.is_system,
       permisos: f.permissions ?? [],

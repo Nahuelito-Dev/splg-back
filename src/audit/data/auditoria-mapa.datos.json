@@ -3,7 +3,9 @@
     {
       "table": "admin",
       "entity": "Admin",
-      "pk": ["admin_id"],
+      "pk": [
+        "admin_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -17,7 +19,9 @@
     {
       "table": "admin_notification",
       "entity": "AdminNotification",
-      "pk": ["notification_id"],
+      "pk": [
+        "notification_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -31,7 +35,10 @@
     {
       "table": "admin_notification_read",
       "entity": "AdminNotificationRead",
-      "pk": ["notification_id", "user_id"],
+      "pk": [
+        "notification_id",
+        "user_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "request",
       "distributorColumn": null,
@@ -45,7 +52,9 @@
     {
       "table": "assistant_faq",
       "entity": "AssistantFaq",
-      "pk": ["faq_id"],
+      "pk": [
+        "faq_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -59,7 +68,9 @@
     {
       "table": "assistant_faq_template",
       "entity": "AssistantFaqTemplate",
-      "pk": ["template_id"],
+      "pk": [
+        "template_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "none",
       "distributorColumn": null,
@@ -73,7 +84,9 @@
     {
       "table": "assistant_knowledge_base",
       "entity": "AssistantKnowledgeBase",
-      "pk": ["knowledge_base_id"],
+      "pk": [
+        "knowledge_base_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -87,7 +100,9 @@
     {
       "table": "assistant_regression_case",
       "entity": "AssistantRegressionCase",
-      "pk": ["case_id"],
+      "pk": [
+        "case_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -101,7 +116,9 @@
     {
       "table": "assistant_regression_run",
       "entity": "AssistantRegressionRun",
-      "pk": ["run_id"],
+      "pk": [
+        "run_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -115,7 +132,9 @@
     {
       "table": "assistant_test_usage",
       "entity": "AssistantTestUsage",
-      "pk": ["usage_id"],
+      "pk": [
+        "usage_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -129,7 +148,9 @@
     {
       "table": "assistant_trace",
       "entity": "AssistantTrace",
-      "pk": ["trace_id"],
+      "pk": [
+        "trace_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -143,7 +164,9 @@
     {
       "table": "assistant_unanswered_resolution",
       "entity": "AssistantUnansweredResolution",
-      "pk": ["resolution_id"],
+      "pk": [
+        "resolution_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -157,7 +180,9 @@
     {
       "table": "attachment",
       "entity": "Attachment",
-      "pk": ["attachment_id"],
+      "pk": [
+        "attachment_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -171,7 +196,9 @@
     {
       "table": "car",
       "entity": "Car",
-      "pk": ["car_id"],
+      "pk": [
+        "car_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -185,7 +212,9 @@
     {
       "table": "cash_box",
       "entity": "CashBox",
-      "pk": ["cash_box_id"],
+      "pk": [
+        "cash_box_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -199,7 +228,9 @@
     {
       "table": "cash_category",
       "entity": "CashCategory",
-      "pk": ["category_id"],
+      "pk": [
+        "category_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -213,7 +244,9 @@
     {
       "table": "cash_collection_settings",
       "entity": "CashCollectionSettings",
-      "pk": ["distributor_id"],
+      "pk": [
+        "distributor_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -227,7 +260,9 @@
     {
       "table": "cash_movement",
       "entity": "CashMovement",
-      "pk": ["movement_id"],
+      "pk": [
+        "movement_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -241,7 +276,9 @@
     {
       "table": "cash_session",
       "entity": "CashSession",
-      "pk": ["session_id"],
+      "pk": [
+        "session_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -255,7 +292,10 @@
     {
       "table": "chat_agent_settings",
       "entity": "ChatAgentSettings",
-      "pk": ["distributor_id", "user_id"],
+      "pk": [
+        "distributor_id",
+        "user_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -269,7 +309,9 @@
     {
       "table": "chat_company_settings",
       "entity": "ChatCompanySettings",
-      "pk": ["distributor_id"],
+      "pk": [
+        "distributor_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -283,7 +325,9 @@
     {
       "table": "claims",
       "entity": "Claim",
-      "pk": ["claim_id"],
+      "pk": [
+        "claim_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -297,7 +341,9 @@
     {
       "table": "commission_entry",
       "entity": "CommissionEntry",
-      "pk": ["entry_id"],
+      "pk": [
+        "entry_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -311,7 +357,9 @@
     {
       "table": "commission_rule",
       "entity": "CommissionRule",
-      "pk": ["rule_id"],
+      "pk": [
+        "rule_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -325,7 +373,9 @@
     {
       "table": "company_status_history",
       "entity": "CompanyStatusHistory",
-      "pk": ["company_status_history_id"],
+      "pk": [
+        "company_status_history_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -339,7 +389,9 @@
     {
       "table": "conversation",
       "entity": "Conversation",
-      "pk": ["conversation_id"],
+      "pk": [
+        "conversation_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -353,7 +405,9 @@
     {
       "table": "conversation_label",
       "entity": "ConversationLabel",
-      "pk": ["label_id"],
+      "pk": [
+        "label_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -367,7 +421,9 @@
     {
       "table": "conversation_label_link",
       "entity": "ConversationLabelLink",
-      "pk": ["link_id"],
+      "pk": [
+        "link_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -381,7 +437,10 @@
     {
       "table": "conversation_party",
       "entity": "ConversationParty",
-      "pk": ["conversation_id", "party"],
+      "pk": [
+        "conversation_id",
+        "party"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -395,7 +454,9 @@
     {
       "table": "conversation_rating",
       "entity": "ConversationRating",
-      "pk": ["rating_id"],
+      "pk": [
+        "rating_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -409,7 +470,9 @@
     {
       "table": "coverage_zone",
       "entity": "CoverageZone",
-      "pk": ["coverage_zone_id"],
+      "pk": [
+        "coverage_zone_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -423,7 +486,9 @@
     {
       "table": "customer",
       "entity": "Customer",
-      "pk": ["customer_id"],
+      "pk": [
+        "customer_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "none",
       "distributorColumn": null,
@@ -437,7 +502,9 @@
     {
       "table": "customer_account",
       "entity": "CustomerAccount",
-      "pk": ["account_id"],
+      "pk": [
+        "account_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -451,7 +518,9 @@
     {
       "table": "customer_account_allocation",
       "entity": "CustomerAccountAllocation",
-      "pk": ["allocation_id"],
+      "pk": [
+        "allocation_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "parent",
       "distributorColumn": null,
@@ -465,7 +534,9 @@
     {
       "table": "customer_account_entry",
       "entity": "CustomerAccountEntry",
-      "pk": ["entry_id"],
+      "pk": [
+        "entry_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -479,7 +550,9 @@
     {
       "table": "customer_container_account",
       "entity": "CustomerContainerAccount",
-      "pk": ["account_id"],
+      "pk": [
+        "account_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -493,7 +566,9 @@
     {
       "table": "customer_container_movement",
       "entity": "CustomerContainerMovement",
-      "pk": ["movement_id"],
+      "pk": [
+        "movement_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -507,7 +582,10 @@
     {
       "table": "customer_distributor",
       "entity": "CustomerDistributor",
-      "pk": ["user_id", "distributor_id"],
+      "pk": [
+        "user_id",
+        "distributor_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -521,7 +599,9 @@
     {
       "table": "customer_recovery_score",
       "entity": "CustomerRecoveryScore",
-      "pk": ["score_id"],
+      "pk": [
+        "score_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -535,7 +615,9 @@
     {
       "table": "customer_veto",
       "entity": "CustomerVeto",
-      "pk": ["veto_id"],
+      "pk": [
+        "veto_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -549,7 +631,9 @@
     {
       "table": "cylinder",
       "entity": "Cylinder",
-      "pk": ["cylinder_id"],
+      "pk": [
+        "cylinder_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -563,7 +647,9 @@
     {
       "table": "cylinder_inspection",
       "entity": "CylinderInspection",
-      "pk": ["inspection_id"],
+      "pk": [
+        "inspection_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -577,7 +663,9 @@
     {
       "table": "cylinder_recovery_case",
       "entity": "CylinderRecoveryCase",
-      "pk": ["case_id"],
+      "pk": [
+        "case_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -591,7 +679,9 @@
     {
       "table": "cylinder_recovery_notice",
       "entity": "CylinderRecoveryNotice",
-      "pk": ["notice_id"],
+      "pk": [
+        "notice_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "request",
       "distributorColumn": null,
@@ -605,7 +695,9 @@
     {
       "table": "delivery",
       "entity": "Delivery",
-      "pk": ["delivery_id"],
+      "pk": [
+        "delivery_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -619,7 +711,9 @@
     {
       "table": "distributor",
       "entity": "Distributor",
-      "pk": ["distributor_id"],
+      "pk": [
+        "distributor_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "self",
       "distributorColumn": null,
@@ -633,7 +727,9 @@
     {
       "table": "distributor_mercadopago_credentials",
       "entity": "MercadoPagoCredentials",
-      "pk": ["credential_id"],
+      "pk": [
+        "credential_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -647,7 +743,10 @@
     {
       "table": "distributor_module",
       "entity": "DistributorModule",
-      "pk": ["distributor_id", "module_key"],
+      "pk": [
+        "distributor_id",
+        "module_key"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -661,7 +760,9 @@
     {
       "table": "distributor_subscription",
       "entity": "DistributorSubscription",
-      "pk": ["distributor_id"],
+      "pk": [
+        "distributor_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -675,7 +776,9 @@
     {
       "table": "distributor_theme",
       "entity": "DistributorTheme",
-      "pk": ["distributor_id"],
+      "pk": [
+        "distributor_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -689,7 +792,9 @@
     {
       "table": "document_reading",
       "entity": "DocumentReading",
-      "pk": ["reading_id"],
+      "pk": [
+        "reading_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -703,7 +808,9 @@
     {
       "table": "document_reading_example",
       "entity": "DocumentReadingExample",
-      "pk": ["example_id"],
+      "pk": [
+        "example_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -717,7 +824,9 @@
     {
       "table": "driver_liquidation",
       "entity": "DriverLiquidation",
-      "pk": ["liquidation_id"],
+      "pk": [
+        "liquidation_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -731,7 +840,9 @@
     {
       "table": "driver_settlement",
       "entity": "DriverSettlement",
-      "pk": ["settlement_id"],
+      "pk": [
+        "settlement_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -745,7 +856,9 @@
     {
       "table": "driver_settlement_collection",
       "entity": "DriverSettlementCollection",
-      "pk": ["collection_id"],
+      "pk": [
+        "collection_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "parent",
       "distributorColumn": null,
@@ -759,7 +872,9 @@
     {
       "table": "driver_settlement_expense",
       "entity": "DriverSettlementExpense",
-      "pk": ["expense_id"],
+      "pk": [
+        "expense_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "parent",
       "distributorColumn": null,
@@ -773,7 +888,9 @@
     {
       "table": "driver_settlement_order",
       "entity": "DriverSettlementOrder",
-      "pk": ["settlement_order_id"],
+      "pk": [
+        "settlement_order_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "parent",
       "distributorColumn": null,
@@ -787,7 +904,9 @@
     {
       "table": "employee",
       "entity": "Employee",
-      "pk": ["employee_id"],
+      "pk": [
+        "employee_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -801,7 +920,9 @@
     {
       "table": "employee_attendance",
       "entity": "EmployeeAttendance",
-      "pk": ["attendance_id"],
+      "pk": [
+        "attendance_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -815,7 +936,9 @@
     {
       "table": "employee_leave",
       "entity": "EmployeeLeave",
-      "pk": ["leave_id"],
+      "pk": [
+        "leave_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -829,7 +952,9 @@
     {
       "table": "fuel_load",
       "entity": "FuelLoad",
-      "pk": ["fuel_load_id"],
+      "pk": [
+        "fuel_load_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -843,7 +968,9 @@
     {
       "table": "gas_cylinder",
       "entity": "GasCylinder",
-      "pk": ["gas_cylinder_id"],
+      "pk": [
+        "gas_cylinder_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -857,7 +984,9 @@
     {
       "table": "gas_cylinder_promotion",
       "entity": "GasCylinderPromotion",
-      "pk": ["promotion_id"],
+      "pk": [
+        "promotion_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "request",
       "distributorColumn": null,
@@ -871,7 +1000,9 @@
     {
       "table": "incident",
       "entity": "Incident",
-      "pk": ["incident_id"],
+      "pk": [
+        "incident_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -885,7 +1016,9 @@
     {
       "table": "insurance_installment",
       "entity": "InsuranceInstallment",
-      "pk": ["installment_id"],
+      "pk": [
+        "installment_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -899,7 +1032,9 @@
     {
       "table": "insurance_policy",
       "entity": "InsurancePolicy",
-      "pk": ["policy_id"],
+      "pk": [
+        "policy_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -913,7 +1048,9 @@
     {
       "table": "insurer",
       "entity": "Insurer",
-      "pk": ["insurer_id"],
+      "pk": [
+        "insurer_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -927,7 +1064,9 @@
     {
       "table": "job_position",
       "entity": "JobPosition",
-      "pk": ["position_id"],
+      "pk": [
+        "position_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -941,7 +1080,9 @@
     {
       "table": "maintenance_plan",
       "entity": "MaintenancePlan",
-      "pk": ["plan_id"],
+      "pk": [
+        "plan_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -955,7 +1096,9 @@
     {
       "table": "maintenance_planning_case",
       "entity": "MaintenancePlanningCase",
-      "pk": ["case_id"],
+      "pk": [
+        "case_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -969,7 +1112,9 @@
     {
       "table": "maintenance_task",
       "entity": "MaintenanceTask",
-      "pk": ["task_id"],
+      "pk": [
+        "task_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -983,7 +1128,9 @@
     {
       "table": "maintenance_task_attachment",
       "entity": "MaintenanceTaskAttachment",
-      "pk": ["attachment_id"],
+      "pk": [
+        "attachment_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -997,7 +1144,9 @@
     {
       "table": "maintenance_window_proposal",
       "entity": "MaintenanceWindowProposal",
-      "pk": ["proposal_id"],
+      "pk": [
+        "proposal_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1011,7 +1160,9 @@
     {
       "table": "message",
       "entity": "Message",
-      "pk": ["message_id"],
+      "pk": [
+        "message_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1025,7 +1176,9 @@
     {
       "table": "message_edit",
       "entity": "MessageEdit",
-      "pk": ["edit_id"],
+      "pk": [
+        "edit_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1039,7 +1192,9 @@
     {
       "table": "message_mention",
       "entity": "MessageMention",
-      "pk": ["mention_id"],
+      "pk": [
+        "mention_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1053,7 +1208,9 @@
     {
       "table": "message_template",
       "entity": "MessageTemplate",
-      "pk": ["template_id"],
+      "pk": [
+        "template_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1067,7 +1224,9 @@
     {
       "table": "module_config",
       "entity": "ModuleConfig",
-      "pk": ["config_id"],
+      "pk": [
+        "config_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1081,7 +1240,9 @@
     {
       "table": "mp_reconciliation",
       "entity": "MpReconciliation",
-      "pk": ["reconciliation_id"],
+      "pk": [
+        "reconciliation_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1095,7 +1256,9 @@
     {
       "table": "mp_reconciliation_item",
       "entity": "MpReconciliationItem",
-      "pk": ["item_id"],
+      "pk": [
+        "item_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1109,7 +1272,9 @@
     {
       "table": "order",
       "entity": "Order",
-      "pk": ["order_id"],
+      "pk": [
+        "order_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1123,7 +1288,9 @@
     {
       "table": "order_address_change",
       "entity": "OrderAddressChange",
-      "pk": ["change_id"],
+      "pk": [
+        "change_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "request",
       "distributorColumn": null,
@@ -1137,7 +1304,9 @@
     {
       "table": "order_failed_visit",
       "entity": "OrderFailedVisit",
-      "pk": ["failed_visit_id"],
+      "pk": [
+        "failed_visit_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1151,7 +1320,9 @@
     {
       "table": "order_item",
       "entity": "OrderItem",
-      "pk": ["order_item_id"],
+      "pk": [
+        "order_item_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "request",
       "distributorColumn": null,
@@ -1165,7 +1336,9 @@
     {
       "table": "payment",
       "entity": "Payment",
-      "pk": ["payment_id"],
+      "pk": [
+        "payment_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1179,7 +1352,9 @@
     {
       "table": "payment_refund",
       "entity": "PaymentRefund",
-      "pk": ["refund_id"],
+      "pk": [
+        "refund_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1193,7 +1368,9 @@
     {
       "table": "platform_plan",
       "entity": "PlatformPlan",
-      "pk": ["plan_code"],
+      "pk": [
+        "plan_code"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "none",
       "distributorColumn": null,
@@ -1207,7 +1384,10 @@
     {
       "table": "platform_plan_module",
       "entity": "PlatformPlanModule",
-      "pk": ["plan_code", "module_key"],
+      "pk": [
+        "plan_code",
+        "module_key"
+      ],
       "deleteColumn": null,
       "distributorMode": "none",
       "distributorColumn": null,
@@ -1221,7 +1401,9 @@
     {
       "table": "platform_support_settings",
       "entity": "PlatformSupportSettings",
-      "pk": ["settings_id"],
+      "pk": [
+        "settings_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "none",
       "distributorColumn": null,
@@ -1235,7 +1417,9 @@
     {
       "table": "purchase_order",
       "entity": "PurchaseOrder",
-      "pk": ["purchase_order_id"],
+      "pk": [
+        "purchase_order_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1249,7 +1433,9 @@
     {
       "table": "purchase_order_item",
       "entity": "PurchaseOrderItem",
-      "pk": ["item_id"],
+      "pk": [
+        "item_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "parent",
       "distributorColumn": null,
@@ -1263,7 +1449,9 @@
     {
       "table": "purchase_receipt",
       "entity": "PurchaseReceipt",
-      "pk": ["receipt_id"],
+      "pk": [
+        "receipt_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1277,7 +1465,9 @@
     {
       "table": "purchase_receipt_item",
       "entity": "PurchaseReceiptItem",
-      "pk": ["item_id"],
+      "pk": [
+        "item_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "parent",
       "distributorColumn": null,
@@ -1291,7 +1481,9 @@
     {
       "table": "rating",
       "entity": "Rating",
-      "pk": ["rating_id"],
+      "pk": [
+        "rating_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1305,7 +1497,9 @@
     {
       "table": "repurchase_invitation",
       "entity": "RepurchaseInvitation",
-      "pk": ["invitation_id"],
+      "pk": [
+        "invitation_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1319,7 +1513,10 @@
     {
       "table": "repurchase_offset",
       "entity": "RepurchaseOffset",
-      "pk": ["user_id", "distributor_id"],
+      "pk": [
+        "user_id",
+        "distributor_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1333,7 +1530,9 @@
     {
       "table": "role",
       "entity": "Role",
-      "pk": ["role_id"],
+      "pk": [
+        "role_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "none",
       "distributorColumn": null,
@@ -1347,7 +1546,9 @@
     {
       "table": "route_batch",
       "entity": "RouteBatch",
-      "pk": ["batch_id"],
+      "pk": [
+        "batch_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1361,7 +1562,9 @@
     {
       "table": "route_batch_stop",
       "entity": "RouteBatchStop",
-      "pk": ["stop_id"],
+      "pk": [
+        "stop_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "request",
       "distributorColumn": null,
@@ -1375,7 +1578,9 @@
     {
       "table": "route_plan",
       "entity": "RoutePlan",
-      "pk": ["plan_id"],
+      "pk": [
+        "plan_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1389,7 +1594,9 @@
     {
       "table": "route_planning_holiday",
       "entity": "RoutePlanningHoliday",
-      "pk": ["holiday_id"],
+      "pk": [
+        "holiday_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1403,7 +1610,9 @@
     {
       "table": "route_service_time_stat",
       "entity": "RouteServiceTimeStat",
-      "pk": ["stat_id"],
+      "pk": [
+        "stat_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1417,7 +1626,9 @@
     {
       "table": "staff_role",
       "entity": "StaffRole",
-      "pk": ["staff_role_id"],
+      "pk": [
+        "staff_role_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1431,7 +1642,9 @@
     {
       "table": "stock_adjustment",
       "entity": "StockAdjustment",
-      "pk": ["adjustment_id"],
+      "pk": [
+        "adjustment_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1445,7 +1658,9 @@
     {
       "table": "stock_location",
       "entity": "StockLocation",
-      "pk": ["location_id"],
+      "pk": [
+        "location_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1459,7 +1674,9 @@
     {
       "table": "stock_threshold",
       "entity": "StockThreshold",
-      "pk": ["threshold_id"],
+      "pk": [
+        "threshold_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1473,7 +1690,9 @@
     {
       "table": "supplier",
       "entity": "Supplier",
-      "pk": ["supplier_id"],
+      "pk": [
+        "supplier_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1487,7 +1706,9 @@
     {
       "table": "support_session",
       "entity": "SupportSession",
-      "pk": ["support_session_id"],
+      "pk": [
+        "support_session_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1501,7 +1722,9 @@
     {
       "table": "support_ticket",
       "entity": "SupportTicket",
-      "pk": ["ticket_id"],
+      "pk": [
+        "ticket_id"
+      ],
       "deleteColumn": "deleted_at",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1515,7 +1738,10 @@
     {
       "table": "support_ticket_message_link",
       "entity": "SupportTicketMessageLink",
-      "pk": ["ticket_id", "message_id"],
+      "pk": [
+        "ticket_id",
+        "message_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1529,7 +1755,9 @@
     {
       "table": "time_slot",
       "entity": "TimeSlot",
-      "pk": ["time_slot_id"],
+      "pk": [
+        "time_slot_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1543,7 +1771,9 @@
     {
       "table": "tire",
       "entity": "Tire",
-      "pk": ["tire_id"],
+      "pk": [
+        "tire_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1557,7 +1787,9 @@
     {
       "table": "tire_event",
       "entity": "TireEvent",
-      "pk": ["event_id"],
+      "pk": [
+        "event_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1571,7 +1803,9 @@
     {
       "table": "traffic_fine",
       "entity": "TrafficFine",
-      "pk": ["fine_id"],
+      "pk": [
+        "fine_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1585,7 +1819,9 @@
     {
       "table": "truck_load",
       "entity": "TruckLoad",
-      "pk": ["load_id"],
+      "pk": [
+        "load_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1599,7 +1835,9 @@
     {
       "table": "truck_load_item",
       "entity": "TruckLoadItem",
-      "pk": ["item_id"],
+      "pk": [
+        "item_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "parent",
       "distributorColumn": null,
@@ -1613,7 +1851,9 @@
     {
       "table": "user",
       "entity": "User",
-      "pk": ["user_id"],
+      "pk": [
+        "user_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "none",
       "distributorColumn": null,
@@ -1627,7 +1867,9 @@
     {
       "table": "user_address",
       "entity": "UserAddress",
-      "pk": ["address_id"],
+      "pk": [
+        "address_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "none",
       "distributorColumn": null,
@@ -1641,7 +1883,9 @@
     {
       "table": "user_consent",
       "entity": "UserConsent",
-      "pk": ["consent_id"],
+      "pk": [
+        "consent_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "none",
       "distributorColumn": null,
@@ -1655,7 +1899,9 @@
     {
       "table": "vehicle_accident",
       "entity": "VehicleAccident",
-      "pk": ["accident_id"],
+      "pk": [
+        "accident_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1669,7 +1915,9 @@
     {
       "table": "vehicle_assignment",
       "entity": "VehicleAssignment",
-      "pk": ["assignment_id"],
+      "pk": [
+        "assignment_id"
+      ],
       "deleteColumn": null,
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -1683,7 +1931,9 @@
     {
       "table": "warehouse",
       "entity": "Warehouse",
-      "pk": ["warehouse_id"],
+      "pk": [
+        "warehouse_id"
+      ],
       "deleteColumn": "deletedAt",
       "distributorMode": "column",
       "distributorColumn": "distributor_id",
@@ -5114,19 +5364,11 @@
     },
     {
       "table": "delivery",
-      "column": "isActive",
-      "property": "isActive",
-      "secret": false,
-      "kind": "text",
-      "position": 8
-    },
-    {
-      "table": "delivery",
       "column": "notification_token",
       "property": "notificationToken",
       "secret": true,
       "kind": "text",
-      "position": 9
+      "position": 8
     },
     {
       "table": "delivery",
@@ -5134,7 +5376,7 @@
       "property": "balance",
       "secret": false,
       "kind": "text",
-      "position": 10
+      "position": 9
     },
     {
       "table": "delivery",
@@ -5142,7 +5384,7 @@
       "property": "deletedAt",
       "secret": false,
       "kind": "timestamp",
-      "position": 11
+      "position": 10
     },
     {
       "table": "distributor",

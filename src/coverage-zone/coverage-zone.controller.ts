@@ -41,7 +41,7 @@ import { ApiTotal, informarTotal } from '../common/http/total';
 import { Permiso } from '../common/decorators/permiso.decorator';
 
 const DATOS_INVALIDOS =
-  'Datos inválidos (p. ej.: Polígono: tiene que tener al menos 3 elementos; ' +
+  'Datos inválidos (p. ej.: Nombre: no puede quedar vacío; Prioridad: de 0 a 9999; Polígono: tiene que tener al menos 3 elementos; ' +
   'Valor del recargo: un recargo porcentual tiene que estar entre 0 y 100; ' +
   'Color: tiene que ser un hexadecimal de 6 dígitos, ej. #FF7A00)';
 

@@ -247,12 +247,14 @@ export class OrderController {
     summary: 'Get all orders with pagination',
     description:
       'Admite `term` (nombre/email/teléfono del cliente o los últimos ' +
-      'caracteres del id del pedido), `status` y rango `from`/`to` (fecha ' +
-      'local, `to` inclusivo).',
+      'caracteres del id del pedido), `status`, `paymentStatus`, rango `from`/`to` (fecha ' +
+      'local, `to` inclusivo) y `awaitingAdmin=true` (pedidos que salieron de una hoja de ruta ' +
+      'en la calle y esperan al admin).',
   })
   @ApiOkResponse({ type: PaginatedOrdersResponseDto })
   @ApiBadRequestResponse({
-    description: 'status, from o to inválidos, o from posterior a to',
+    description:
+      'status, awaitingAdmin, from o to inválidos, o from posterior a to',
   })
   async findAll(
     @Query() queryDto: QueryOrdersDto,
