@@ -43,7 +43,7 @@ describe('ExportsController', () => {
     await app.close();
   });
 
-  it('descarga el archivo con los encabezados de adjunto, solo en /api/v2', async () => {
+  it('descarga el archivo con los encabezados de adjunto, en /api/v2 y /api/v3 (no en la v1)', async () => {
     const res = await request(app.getHttpServer())
       .get('/api/v2/exports/pedidos?format=csv&status=pending')
       .expect(200);
@@ -59,6 +59,17 @@ describe('ExportsController', () => {
       { format: 'csv', status: 'pending' },
       'd1',
       expect.any(AbortSignal),
+      '2',
+    );
+    await request(app.getHttpServer())
+      .get('/api/v3/exports/pedidos?status=pending')
+      .expect(200);
+    expect(preparar).toHaveBeenLastCalledWith(
+      'pedidos',
+      { status: 'pending' },
+      'd1',
+      expect.any(AbortSignal),
+      '3',
     );
     await request(app.getHttpServer())
       .get('/api/v1/exports/pedidos')

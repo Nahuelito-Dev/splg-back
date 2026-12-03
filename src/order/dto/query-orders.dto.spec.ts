@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { QueryOrdersDto } from './query-orders.dto';
+import { QueryOrdersDto, QueryOrdersV1Dto } from './query-orders.dto';
 
 const consulta = (query: Record<string, string>) =>
   plainToInstance(QueryOrdersDto, query);
@@ -26,5 +26,26 @@ describe('QueryOrdersDto · awaitingAdmin', () => {
       const errores = await validate(consulta({ awaitingAdmin: valor }));
       expect(errores.map((e) => e.property)).toContain('awaitingAdmin');
     }
+  });
+});
+
+describe('QueryOrdersV1Dto · v1 congelada', () => {
+  it('rechaza awaitingAdmin: el filtro existe sólo desde la v3', async () => {
+    const dto = plainToInstance(QueryOrdersV1Dto, { awaitingAdmin: 'true' });
+    const errores = await validate(dto, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
+    expect(errores.map((e) => e.property)).toEqual(['awaitingAdmin']);
+  });
+
+  it('acepta los filtros que ya tenía', async () => {
+    const dto = plainToInstance(QueryOrdersV1Dto, {
+      status: 'pending',
+      from: '2026-12-01',
+    });
+    expect(
+      await validate(dto, { whitelist: true, forbidNonWhitelisted: true }),
+    ).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
@@ -151,3 +151,8 @@ export class QueryOrdersDto extends PaginationDto {
   @IsIn(SENTIDO_DE_ORDEN)
   order?: (typeof SENTIDO_DE_ORDEN)[number];
 }
+
+/** Filtros de `GET /v1/orders`, congelada el 24/10: lo de la versión actual sin lo que se sumó después. */
+export class QueryOrdersV1Dto extends OmitType(QueryOrdersDto, [
+  'awaitingAdmin',
+] as const) {}

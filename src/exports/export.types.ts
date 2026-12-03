@@ -57,15 +57,22 @@ export interface ConsultaDeExporte {
   leer: (desde: number, lote: number) => Promise<LoteDeFilas>;
 }
 
+/** Versión de la API por la que se pidió el exporte. */
+export type VersionDeExporte = '2' | '3';
+
 /** Un recurso exportable. */
 export interface FuenteDeExporte {
   recurso: string;
   descripcion: string;
   encabezados: Encabezado[];
-  /** Valida los filtros contra el DTO de consulta del listado y arma la lectura. */
+  /**
+   * Valida los filtros contra el DTO de consulta del listado y arma la lectura. `version` es la de la ruta
+   * del exporte: la v2 está congelada y valida con los filtros que tenía (ver `queryV2`).
+   */
   preparar: (
     filtros: Record<string, unknown>,
     distribuidoraId: string,
+    version?: VersionDeExporte,
   ) => Promise<ConsultaDeExporte>;
 }
 
@@ -82,6 +89,11 @@ export interface DefinicionDeFuente<Q extends object, F> {
   descripcion: string;
   /** DTO de consulta del listado: define y valida los filtros aceptados. */
   query: Type<Q>;
+  /**
+   * Filtros de la v2, congelada, cuando el listado sumó filtros después (sólo en la v3). Sin esto la v2 valida
+   * con `query`.
+   */
+  queryV2?: Type<Q>;
   columnas: Columna<F>[];
   /** Pone la página en los filtros. Sin esto, el listado de origen no pagina. */
   paginar?: (query: Q, pagina: Pagina) => void;

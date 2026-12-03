@@ -63,8 +63,13 @@ export function fuente<Q extends object, F>(
       tipo: c.tipo,
       ancho: c.ancho ?? ANCHO_POR_TIPO[c.tipo],
     })),
-    preparar: async (filtros, distribuidoraId): Promise<ConsultaDeExporte> => {
-      const query = await validarFiltros(def.query, filtros);
+    preparar: async (
+      filtros,
+      distribuidoraId,
+      version = '3',
+    ): Promise<ConsultaDeExporte> => {
+      const dto = version === '2' && def.queryV2 ? def.queryV2 : def.query;
+      const query = await validarFiltros(dto, filtros);
       const paginar = def.paginar;
       return {
         paginada: paginar !== undefined,

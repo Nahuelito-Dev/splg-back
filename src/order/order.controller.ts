@@ -61,7 +61,7 @@ import { UpdateLocationDto } from './dto/update-location.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
 import { OrderResponseDto } from './dto/order-response.dto';
 import { OrderStatusHistoryEntryDto } from './dto/order-status-history-response.dto';
-import { QueryOrdersDto } from './dto/query-orders.dto';
+import { QueryOrdersDto, QueryOrdersV1Dto } from './dto/query-orders.dto';
 import {
   CodigoDeEntregaResponseDto,
   AvailableOrdersResponseDto,
@@ -247,18 +247,46 @@ export class OrderController {
     summary: 'Get all orders with pagination',
     description:
       'Admite `term` (nombre/email/teléfono del cliente o los últimos ' +
-      'caracteres del id del pedido), `status`, `paymentStatus`, rango `from`/`to` (fecha ' +
-      'local, `to` inclusivo) y `awaitingAdmin=true` (pedidos que salieron de una hoja de ruta ' +
-      'en la calle y esperan al admin).',
+      'caracteres del id del pedido), `status` y rango `from`/`to` (fecha ' +
+      'local, `to` inclusivo).',
+  })
+  @ApiOkResponse({ type: PaginatedOrdersResponseDto })
+  @ApiBadRequestResponse({
+    description: 'status, from o to inválidos, o from posterior a to',
+  })
+  async findAll(
+    @Query() queryDto: QueryOrdersV1Dto,
+    @CurrentDistributor() distributorId: string | null,
+  ) {
+    return this.listarPedidos(queryDto, distributorId);
+  }
+
+  @Get()
+  @Version('3')
+  @Permiso('pedidos.ver')
+  @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
+  @ApiOperation({
+    summary: 'Listado paginado de pedidos',
+    description:
+      'Admite `term` (nombre/email/teléfono del cliente o los últimos caracteres del id del pedido), `status`, ' +
+      '`paymentStatus`, rango `from`/`to` (fecha local, `to` inclusivo) y `awaitingAdmin=true` (pedidos que ' +
+      'salieron de una hoja de ruta en la calle, siguen pendientes y sin chofer, y esperan al admin).',
   })
   @ApiOkResponse({ type: PaginatedOrdersResponseDto })
   @ApiBadRequestResponse({
     description:
       'status, awaitingAdmin, from o to inválidos, o from posterior a to',
   })
-  async findAll(
+  async listar(
     @Query() queryDto: QueryOrdersDto,
     @CurrentDistributor() distributorId: string | null,
+  ) {
+    return this.listarPedidos(queryDto, distributorId);
+  }
+
+  private async listarPedidos(
+    queryDto: QueryOrdersDto,
+    distributorId: string | null,
   ) {
     // Admin de distribuidora → sólo sus pedidos; super_admin sin header → todos.
     const result = await this.orderService.findAll(queryDto, distributorId);
