@@ -9,9 +9,11 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  HttpException,
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { asegurarUidVinculable } from '../firebase/vinculo-de-uid';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   Repository,
@@ -110,7 +112,8 @@ function codigoDeLaBase(error: unknown): string | undefined {
 export interface DatosDeUsuarioNuevo {
   email: string;
   fullName: string;
-  phoneNumber: string;
+  /** Sin teléfono sólo el primer admin del alta guiada: lo completa después. */
+  phoneNumber?: string;
   firebaseUid: string;
   roleId: string;
 }
@@ -179,11 +182,16 @@ export class UsersService {
     }
   }
 
-  /** La fila del usuario, dentro de la transacción del alta. */
-  crearEnTransaccion(
+  /**
+   * La fila del usuario, dentro de la transacción del alta. Con el lock del
+   * uid tomado (`asegurarUidVinculable`): si la limpieza del alta guiada borró
+   * esa cuenta mientras tanto, 409 y no se crea la fila.
+   */
+  async crearEnTransaccion(
     manager: EntityManager,
     datos: DatosDeUsuarioNuevo,
   ): Promise<User> {
+    await asegurarUidVinculable(manager, this.redisService, datos.firebaseUid);
     const repo = manager.getRepository(User);
     return repo.save(
       repo.create({
@@ -475,16 +483,31 @@ export class UsersService {
       const resultado = await auditContext.run(
         { userId, ip: null, distributorId: null },
         () =>
-          this.dataSource.transaction((manager) =>
-            manager.update(
+          this.dataSource.transaction(async (manager) => {
+            await asegurarUidVinculable(
+              manager,
+              this.redisService,
+              firebaseUid,
+            );
+            return manager.update(
               User,
               { userId, firebaseUid: IsNull() },
               { firebaseUid },
-            ),
-          ),
+            );
+          }),
       );
       return resultado.affected === 1;
     } catch (error) {
+      if (
+        error instanceof HttpException &&
+        (error.getResponse() as { code?: string }).code ===
+          CODIGOS_DE_ERROR.FIREBASE_ACCOUNT_DELETED
+      ) {
+        this.logger.warn(
+          `La cuenta de Firebase ${firebaseUid} se borró: no se vincula a ${userId}`,
+        );
+        return false;
+      }
       if (codigoDeLaBase(error) !== UNICO_VIOLADO) throw error;
       this.logger.warn(
         `El uid de Firebase ${firebaseUid} ya es de otra cuenta: no se vincula a ${userId}`,

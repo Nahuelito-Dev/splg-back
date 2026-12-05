@@ -34,6 +34,20 @@ import { sinIndefinidos } from '../common/utils/sin-indefinidos.util';
 export type CoverageResult = CoverageCheckResponseDto;
 
 /** Lo que devuelve la consulta de PostGIS de la zona ganadora. */
+/** Una zona ya validada, lista para guardar (sin prioridad: se le asigna la siguiente). */
+interface ZonaNueva {
+  name: string;
+  area: PoligonoGeoJson;
+  surchargeType: CoverageZoneSurchargeType;
+  surchargeValue: number;
+  label: string | null;
+  color: string | null;
+  priority: number | undefined;
+  validFrom: Date | null;
+  validUntil: Date | null;
+  isActive: boolean;
+}
+
 interface FilaZonaGanadora {
   coverage_zone_id: string;
   name: string;
@@ -173,6 +187,36 @@ export class CoverageZoneService {
     distributorId: string,
     conTopes = true,
   ): Promise<CoverageZone> {
+    const zona = await this.prepararAlta(dto, conTopes);
+    return this.repo.manager.transaction((manager) =>
+      this.guardarNueva(manager, zona, distributorId),
+    );
+  }
+
+  /**
+   * Las mismas reglas que `create` (las de la v3), dentro de la transacción de
+   * quien llama (el alta guiada copia las zonas de una plantilla junto con la
+   * empresa: todo o nada).
+   */
+  async crearEn(
+    manager: EntityManager,
+    dto: CreateCoverageZoneDto,
+    distributorId: string,
+  ): Promise<CoverageZone> {
+    const zona = await this.prepararAlta(dto, true);
+    return this.guardarNueva(manager, zona, distributorId);
+  }
+
+  /** 400 si el anillo no arma un polígono válido (lo usan las plantillas de zonas). */
+  async assertPoligonoValido(polygon: number[][]): Promise<void> {
+    await this.validarPoligono(this.toGeoJsonPolygon(polygon));
+  }
+
+  /** Lo que se valida sin tocar las zonas de la distribuidora. */
+  private async prepararAlta(
+    dto: CreateCoverageZoneDto | CreateCoverageZoneV1Dto,
+    conTopes: boolean,
+  ): Promise<ZonaNueva> {
     if (conTopes) this.validarNombre(dto.name);
     const area = this.toGeoJsonPolygon(dto.polygon);
     await this.validarPoligono(area);
@@ -187,38 +231,46 @@ export class CoverageZoneService {
     this.validarVigencia(validFrom, validUntil);
     this.validarNoVencida(validUntil, dto.isActive ?? true);
 
-    const activa = dto.isActive ?? true;
-    return this.repo.manager.transaction(async (manager) => {
-      await this.bloquearZonasDe(manager, distributorId);
-      // Sin prioridad en el alta: la zona queda por encima de las que ya hay.
-      const priority =
-        dto.priority ?? (await this.siguientePrioridad(manager, distributorId));
-      if (activa) {
-        await this.asegurarNombreYPrioridadLibres(manager, distributorId, {
-          id: null,
-          name: dto.name,
-          priority,
-        });
-      }
-      const zone = manager.create(CoverageZone, {
-        name: dto.name,
-        distributorId,
-        area,
-        surchargeType,
-        surchargeValue,
-        label: dto.label ?? null,
-        color: dto.color ?? null,
+    return {
+      name: dto.name,
+      area,
+      surchargeType,
+      surchargeValue,
+      label: dto.label ?? null,
+      color: dto.color ?? null,
+      priority: dto.priority,
+      validFrom,
+      validUntil,
+      isActive: dto.isActive ?? true,
+    };
+  }
+
+  private async guardarNueva(
+    manager: EntityManager,
+    zona: ZonaNueva,
+    distributorId: string,
+  ): Promise<CoverageZone> {
+    await this.bloquearZonasDe(manager, distributorId);
+    // Sin prioridad en el alta: la zona queda por encima de las que ya hay.
+    const priority =
+      zona.priority ?? (await this.siguientePrioridad(manager, distributorId));
+    if (zona.isActive) {
+      await this.asegurarNombreYPrioridadLibres(manager, distributorId, {
+        id: null,
+        name: zona.name,
         priority,
-        validFrom,
-        validUntil,
-        isActive: activa,
       });
-      try {
-        return await manager.save(zone);
-      } catch (error) {
-        return this.handleDBExceptions(error);
-      }
+    }
+    const zone = manager.create(CoverageZone, {
+      ...zona,
+      distributorId,
+      priority,
     });
+    try {
+      return await manager.save(zone);
+    } catch (error) {
+      return this.handleDBExceptions(error);
+    }
   }
 
   /**

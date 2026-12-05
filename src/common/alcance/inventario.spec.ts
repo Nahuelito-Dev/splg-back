@@ -115,6 +115,17 @@ const PLATAFORMA = [
   'POST /v2/platform/assistant/templates',
   'PATCH /v2/platform/assistant/templates/:id',
   'DELETE /v2/platform/assistant/templates/:id',
+  // Alta guiada de empresas y sus plantillas (P7).
+  'GET /v3/platform/onboarding',
+  'GET /v3/platform/onboarding/options',
+  'POST /v3/platform/onboarding',
+  'POST /v3/platform/onboarding/validate',
+  'GET /v3/platform/templates',
+  'POST /v3/platform/templates',
+  'GET /v3/platform/templates/:id',
+  'GET /v3/platform/templates/:id/preview',
+  'PATCH /v3/platform/templates/:id',
+  'DELETE /v3/platform/templates/:id',
   // Probador y preguntas sin respuesta del asistente del soporte (7b).
   'POST /v2/platform/assistant/preview',
   'GET /v2/platform/assistant/unanswered',

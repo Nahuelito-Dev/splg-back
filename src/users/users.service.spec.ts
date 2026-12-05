@@ -37,7 +37,7 @@ describe('UsersService', () => {
     countActiveByDelivery: jest.Mock;
     countActiveByCustomer: jest.Mock;
   };
-  let redis: { removeDriver: jest.Mock };
+  let redis: { removeDriver: jest.Mock; get: jest.Mock };
   let manager: {
     softRemove: jest.Mock;
     query: jest.Mock;
@@ -60,7 +60,10 @@ describe('UsersService', () => {
       revokeRefreshTokensSafe: jest.fn().mockResolvedValue(undefined),
     };
     eventos = { emitAsync: jest.fn().mockResolvedValue([]), emit: jest.fn() };
-    redis = { removeDriver: jest.fn().mockResolvedValue(undefined) };
+    redis = {
+      removeDriver: jest.fn().mockResolvedValue(undefined),
+      get: jest.fn().mockResolvedValue(null),
+    };
     orderLookup = {
       countActiveByDelivery: jest.fn().mockResolvedValue(0),
       countActiveByCustomer: jest.fn().mockResolvedValue(0),
@@ -1241,6 +1244,96 @@ describe('UsersService', () => {
       await expect(service.vincularFirebaseUid('u-1', 'uid-1')).rejects.toThrow(
         'connection terminated',
       );
+    });
+
+    it('vincularFirebaseUid: toma el lock del uid antes de escribirlo', async () => {
+      await service.vincularFirebaseUid('u-1', 'uid-1');
+
+      expect(manager.query).toHaveBeenCalledWith(
+        `SELECT pg_advisory_xact_lock(hashtext('firebase_uid:' || $1))`,
+        ['uid-1'],
+      );
+      expect(manager.query.mock.invocationCallOrder[0]).toBeLessThan(
+        actualizar.mock.invocationCallOrder[0],
+      );
+      expect(redis.get).toHaveBeenCalledWith('firebase:uid-borrado:uid-1');
+    });
+
+    it('vincularFirebaseUid: si la limpieza borró la cuenta, no vincula y devuelve false', async () => {
+      redis.get.mockResolvedValue('alta-1');
+
+      await expect(service.vincularFirebaseUid('u-1', 'uid-1')).resolves.toBe(
+        false,
+      );
+      expect(actualizar).not.toHaveBeenCalled();
+    });
+
+    it('crearEnTransaccion: con el lock del uid; si la cuenta se borró, 409 y no crea la fila', async () => {
+      const repo = {
+        create: jest.fn((d: object) => d),
+        save: jest.fn((d: object) => Promise.resolve({ ...d, userId: 'u-9' })),
+      };
+      const tx = {
+        query: jest.fn().mockResolvedValue([]),
+        getRepository: jest.fn(() => repo),
+      };
+      const datos = {
+        email: 'ana@gas.com',
+        fullName: 'Ana',
+        firebaseUid: 'uid-9',
+        roleId: 'r-1',
+      };
+
+      await expect(
+        service.crearEnTransaccion(tx as unknown as EntityManager, datos),
+      ).resolves.toMatchObject({ userId: 'u-9', firebaseUid: 'uid-9' });
+      expect(tx.query).toHaveBeenCalledWith(
+        `SELECT pg_advisory_xact_lock(hashtext('firebase_uid:' || $1))`,
+        ['uid-9'],
+      );
+      expect(tx.query.mock.invocationCallOrder[0]).toBeLessThan(
+        repo.save.mock.invocationCallOrder[0],
+      );
+
+      repo.save.mockClear();
+      redis.get.mockResolvedValue('alta-1');
+      await expect(
+        service.crearEnTransaccion(tx as unknown as EntityManager, datos),
+      ).rejects.toMatchObject({
+        response: { code: 'FIREBASE_ACCOUNT_DELETED' },
+        status: 409,
+      });
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('Redis caído: vincularFirebaseUid y crearEnTransaccion responden 503 FIREBASE_LINK_UNAVAILABLE sin escribir', async () => {
+      redis.get.mockRejectedValue(new Error('ECONNREFUSED'));
+
+      await expect(
+        service.vincularFirebaseUid('u-1', 'uid-1'),
+      ).rejects.toMatchObject({
+        status: 503,
+        response: { code: 'FIREBASE_LINK_UNAVAILABLE' },
+      });
+      expect(actualizar).not.toHaveBeenCalled();
+
+      const repo = { create: jest.fn((d: object) => d), save: jest.fn() };
+      const tx = {
+        query: jest.fn().mockResolvedValue([]),
+        getRepository: jest.fn(() => repo),
+      };
+      await expect(
+        service.crearEnTransaccion(tx as unknown as EntityManager, {
+          email: 'ana@gas.com',
+          fullName: 'Ana',
+          firebaseUid: 'uid-9',
+          roleId: 'r-1',
+        }),
+      ).rejects.toMatchObject({
+        status: 503,
+        response: { code: 'FIREBASE_LINK_UNAVAILABLE' },
+      });
+      expect(repo.save).not.toHaveBeenCalled();
     });
 
     it('vincularFirebaseUid: el cambio queda a nombre del propio usuario', async () => {

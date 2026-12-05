@@ -60,6 +60,7 @@ import { CashSessionV2Controller } from './presentation/cash-session-v2.controll
     CashMovementAttachmentOwnerResolver,
   ],
   exports: [
+    CashSeedListener, // el alta guiada crea la caja central en su transacción
     CashLedgerService,
     CashDocumentPaymentService,
     CashCategoryService,

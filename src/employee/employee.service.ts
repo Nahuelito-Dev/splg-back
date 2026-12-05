@@ -75,7 +75,7 @@ export interface EmpleadoParaUsuarioNuevo {
   distributorId: string;
   userId: string;
   fullName: string;
-  phoneNumber: string;
+  phoneNumber?: string;
   legajo?: DatosDeLegajoDeChofer;
 }
 
@@ -213,7 +213,7 @@ export class EmployeeService {
       documentNumber:
         documento ?? `${PREFIJO_DOCUMENTO_PENDIENTE}${fileNumber}`,
       cuil: legajo?.cuil ?? null,
-      phone: datos.phoneNumber,
+      phone: datos.phoneNumber ?? null,
       hireDate: legajo?.hireDate ?? diaArgentino(),
       employmentType: legajo?.employmentType ?? EmploymentType.PERMANENT,
       notes: documento ? null : NOTA_LEGAJO_AUTOMATICO,

@@ -98,6 +98,7 @@ import { WarehouseController } from './presentation/warehouse.controller';
     GarrafaCreadaListener,
   ],
   exports: [
+    WarehouseSeedListener, // el alta guiada crea el depósito en su transacción
     StockLedgerPort,
     StockDeliveryPort,
     WarehouseService,

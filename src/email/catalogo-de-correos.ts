@@ -34,6 +34,12 @@ export const CATALOGO_DE_CORREOS: Readonly<Record<string, DefinicionDeCorreo>> =
       vigenciaMs: 24 * HORA_MS,
       reenviable: true,
     },
+    COMPANY_ONBOARDING: {
+      etiqueta: 'Alta de la empresa',
+      prioridad: 0,
+      vigenciaMs: 24 * HORA_MS,
+      reenviable: true,
+    },
     WELCOME: {
       etiqueta: 'Bienvenida',
       prioridad: 1,

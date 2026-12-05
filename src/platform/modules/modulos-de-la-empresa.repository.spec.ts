@@ -1,4 +1,4 @@
-import type { DataSource } from 'typeorm';
+import type { DataSource, EntityManager } from 'typeorm';
 import { MODULOS } from './catalogo-de-modulos';
 import { ModulosDeLaEmpresaRepository } from './modulos-de-la-empresa.repository';
 
@@ -86,6 +86,32 @@ describe('ModulosDeLaEmpresaRepository', () => {
       true,
       'Prueba de quince días',
       vence,
+      'super-1',
+    ]);
+  });
+
+  it('guardarExcepcionEn: escribe con el manager de quien llama, sin abrir otra transacción', async () => {
+    const enLaTransaccion = jest.fn().mockResolvedValue([]);
+    await repo.guardarExcepcionEn(
+      { query: enLaTransaccion } as unknown as EntityManager,
+      {
+        distributorId: 'A',
+        moduleKey: 'chat',
+        enabled: false,
+        reason: 'Definido en el alta guiada de la empresa',
+        expiresAt: null,
+        actorUserId: 'super-1',
+      },
+    );
+    expect(query).not.toHaveBeenCalled();
+    const [sql, params] = enLaTransaccion.mock.calls[0] as [string, unknown[]];
+    expect(sql).toMatch(/INSERT INTO "distributor_module"/);
+    expect(params).toEqual([
+      'A',
+      'chat',
+      false,
+      'Definido en el alta guiada de la empresa',
+      null,
       'super-1',
     ]);
   });

@@ -1270,6 +1270,22 @@
       "orderColumn": null
     },
     {
+      "table": "onboarding_run",
+      "entity": "OnboardingRun",
+      "pk": [
+        "onboarding_id"
+      ],
+      "deleteColumn": null,
+      "distributorMode": "column",
+      "distributorColumn": "distributor_id",
+      "parentTable": null,
+      "parentFkColumn": null,
+      "parentPkColumn": null,
+      "parentDistributorColumn": null,
+      "orderProperty": null,
+      "orderColumn": null
+    },
+    {
       "table": "order",
       "entity": "Order",
       "pk": [
@@ -1405,6 +1421,22 @@
         "settings_id"
       ],
       "deleteColumn": null,
+      "distributorMode": "none",
+      "distributorColumn": null,
+      "parentTable": null,
+      "parentFkColumn": null,
+      "parentPkColumn": null,
+      "parentDistributorColumn": null,
+      "orderProperty": null,
+      "orderColumn": null
+    },
+    {
+      "table": "platform_template",
+      "entity": "PlatformTemplate",
+      "pk": [
+        "template_id"
+      ],
+      "deleteColumn": "deleted_at",
       "distributorMode": "none",
       "distributorColumn": null,
       "parentTable": null,
@@ -5683,6 +5715,14 @@
       "position": 4
     },
     {
+      "table": "distributor_subscription",
+      "column": "trial_ends_at",
+      "property": "trialEndsAt",
+      "secret": false,
+      "kind": "timestamp",
+      "position": 5
+    },
+    {
       "table": "distributor_theme",
       "column": "distributor_id",
       "property": "distributorId",
@@ -9043,6 +9083,94 @@
       "position": 23
     },
     {
+      "table": "onboarding_run",
+      "column": "onboarding_id",
+      "property": "onboardingId",
+      "secret": false,
+      "kind": "text",
+      "position": 0
+    },
+    {
+      "table": "onboarding_run",
+      "column": "distributor_id",
+      "property": "distributorId",
+      "secret": false,
+      "kind": "text",
+      "position": 1
+    },
+    {
+      "table": "onboarding_run",
+      "column": "idempotency_key",
+      "property": "idempotencyKey",
+      "secret": false,
+      "kind": "text",
+      "position": 2
+    },
+    {
+      "table": "onboarding_run",
+      "column": "request_hash",
+      "property": "requestHash",
+      "secret": true,
+      "kind": "text",
+      "position": 3
+    },
+    {
+      "table": "onboarding_run",
+      "column": "status",
+      "property": "status",
+      "secret": false,
+      "kind": "text",
+      "position": 4
+    },
+    {
+      "table": "onboarding_run",
+      "column": "request",
+      "property": "request",
+      "secret": false,
+      "kind": "json",
+      "position": 5
+    },
+    {
+      "table": "onboarding_run",
+      "column": "templates_applied",
+      "property": "templatesApplied",
+      "secret": false,
+      "kind": "json",
+      "position": 6
+    },
+    {
+      "table": "onboarding_run",
+      "column": "admin_user_id",
+      "property": "adminUserId",
+      "secret": false,
+      "kind": "text",
+      "position": 7
+    },
+    {
+      "table": "onboarding_run",
+      "column": "created_by",
+      "property": "createdBy",
+      "secret": false,
+      "kind": "text",
+      "position": 8
+    },
+    {
+      "table": "onboarding_run",
+      "column": "error",
+      "property": "error",
+      "secret": false,
+      "kind": "text",
+      "position": 9
+    },
+    {
+      "table": "onboarding_run",
+      "column": "orphan_firebase_uid",
+      "property": "orphanFirebaseUid",
+      "secret": false,
+      "kind": "text",
+      "position": 10
+    },
+    {
       "table": "order",
       "column": "order_id",
       "property": "orderId",
@@ -10337,6 +10465,86 @@
       "secret": false,
       "kind": "text",
       "position": 17
+    },
+    {
+      "table": "platform_template",
+      "column": "template_id",
+      "property": "templateId",
+      "secret": false,
+      "kind": "text",
+      "position": 0
+    },
+    {
+      "table": "platform_template",
+      "column": "kind",
+      "property": "kind",
+      "secret": false,
+      "kind": "text",
+      "position": 1
+    },
+    {
+      "table": "platform_template",
+      "column": "name",
+      "property": "name",
+      "secret": false,
+      "kind": "text",
+      "position": 2
+    },
+    {
+      "table": "platform_template",
+      "column": "region",
+      "property": "region",
+      "secret": false,
+      "kind": "text",
+      "position": 3
+    },
+    {
+      "table": "platform_template",
+      "column": "version",
+      "property": "version",
+      "secret": false,
+      "kind": "text",
+      "position": 4
+    },
+    {
+      "table": "platform_template",
+      "column": "payload",
+      "property": "payload",
+      "secret": false,
+      "kind": "json",
+      "position": 5
+    },
+    {
+      "table": "platform_template",
+      "column": "is_active",
+      "property": "isActive",
+      "secret": false,
+      "kind": "text",
+      "position": 6
+    },
+    {
+      "table": "platform_template",
+      "column": "created_by",
+      "property": "createdBy",
+      "secret": false,
+      "kind": "text",
+      "position": 7
+    },
+    {
+      "table": "platform_template",
+      "column": "updated_by",
+      "property": "updatedBy",
+      "secret": false,
+      "kind": "text",
+      "position": 8
+    },
+    {
+      "table": "platform_template",
+      "column": "deleted_at",
+      "property": "deletedAt",
+      "secret": false,
+      "kind": "timestamp",
+      "position": 9
     },
     {
       "table": "process_control",

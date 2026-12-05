@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
+import type { EntityManager } from 'typeorm';
 import { JobPositionService } from './job-position.service';
 import {
   DistribuidoraCreadaEvent,
@@ -19,8 +20,14 @@ export class JobPositionSeedListener {
 
   constructor(private readonly positions: JobPositionService) {}
 
+  /** Los puestos base, en la transacción de quien llama (el alta guiada). Devuelve cuántos creó. */
+  sembrar(manager: EntityManager, distributorId: string): Promise<number> {
+    return this.positions.sembrarBase(distributorId, manager);
+  }
+
   @OnEvent(EVENTO_DISTRIBUIDORA_CREADA)
   async handle(evento: DistribuidoraCreadaEvent): Promise<void> {
+    if (evento.datosBaseSembrados) return;
     const sembrados = await this.positions.sembrarBase(evento.distributorId);
     if (sembrados > 0) {
       this.logger.log(

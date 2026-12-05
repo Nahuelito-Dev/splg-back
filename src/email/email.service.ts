@@ -7,6 +7,7 @@ import {
 import { leerConfiguracionDePlataforma } from '../common/config/plataforma.config';
 import { auth } from 'firebase-admin';
 import { FirebaseAuthPort } from '../firebase/ports/firebase-auth.port';
+import type { EntityManager } from 'typeorm';
 import { UsersService } from '../users/users.service';
 import { RedisService } from '../redis/redis.service';
 import { EmailSenderPort } from './ports/email-sender.port';
@@ -26,6 +27,7 @@ import {
 import { enmascararCorreo } from '../notification-log/domain/aviso';
 import { EnlacesDeLaApp } from './enlaces-de-la-app';
 import { marcaDePlataforma } from './layout/marca-de-correo';
+import { esDatoDeCredencialValido } from './credencial-de-correo';
 
 /** `code` del error de `contenidoConCredencial` cuando la plantilla no existe: reintentar no lo arregla. */
 export const CODIGO_DE_PLANTILLA_INVALIDA = 'invalid_template';
@@ -279,6 +281,11 @@ export class EmailService {
      * estos datos (nunca el enlace) y lo regenera al enviar.
      */
     credencial?: { params: Record<string, unknown>; recipientUserId?: string };
+    /** La transacción del llamador: el correo se encola junto con el hecho que lo origina. */
+    manager?: EntityManager;
+    /** Tipo, empresa y clave propios del aviso (por omisión, el tipo sale de la plantilla). */
+    registro?: { type: string; distributorId?: string };
+    dedupeKey?: string;
   }): Promise<void> {
     try {
       const correo = this.templates.renderCorreo(
@@ -287,6 +294,7 @@ export class EmailService {
       );
       const registro = {
         type: emailData.template.toUpperCase().replace(/[^A-Z0-9]+/g, '_'),
+        ...emailData.registro,
         ...(emailData.credencial?.recipientUserId
           ? { recipientUserId: emailData.credencial.recipientUserId }
           : {}),
@@ -302,6 +310,8 @@ export class EmailService {
             params: emailData.credencial.params,
           },
           registro,
+          ...(emailData.manager ? { manager: emailData.manager } : {}),
+          ...(emailData.dedupeKey ? { dedupeKey: emailData.dedupeKey } : {}),
         });
         return;
       }
@@ -348,6 +358,47 @@ export class EmailService {
   }
 
   /**
+   * El correo al primer administrador de una empresa recién dada de alta, con
+   * el enlace para crear su contraseña (nunca una contraseña). Se encola con
+   * el `manager` del alta: si el alta no se confirma, el correo tampoco existe.
+   * Sólo se guardan el nombre, la empresa y el slug; el enlace lo genera la
+   * cola al enviar. Un nombre que la cola rechazaría (parece un token) no viaja:
+   * el correo sale igual, con el saludo genérico.
+   */
+  async encolarAltaDeEmpresa(
+    manager: EntityManager,
+    alta: {
+      to: string;
+      displayName: string;
+      companyName: string;
+      slug: string;
+      distributorId: string;
+      recipientUserId: string;
+    },
+  ): Promise<void> {
+    const params = Object.fromEntries(
+      Object.entries({
+        displayName: alta.displayName,
+        companyName: alta.companyName,
+        slug: alta.slug,
+      }).filter(([clave, valor]) => esDatoDeCredencialValido(clave, valor)),
+    );
+    await this.sendEmail({
+      to: alta.to,
+      template: 'company-onboarding',
+      data: { displayName: alta.displayName, companyName: alta.companyName },
+      sinDetalleDelError: true,
+      credencial: { params, recipientUserId: alta.recipientUserId },
+      manager,
+      registro: {
+        type: 'COMPANY_ONBOARDING',
+        distributorId: alta.distributorId,
+      },
+      dedupeKey: `company-onboarding:${alta.distributorId}`,
+    });
+  }
+
+  /**
    * El correo de un envío con credencial, armado en el momento de enviar: genera
    * el enlace con Firebase (el de reseteo reusa el caché de 30 min) y renderiza
    * la plantilla. Lo usa el trabajador de la cola; el enlace nunca se guarda.
@@ -368,6 +419,25 @@ export class EmailService {
         verificationLink: await this.firebaseAuth.generateEmailVerificationLink(
           email,
           { url: this.enlaces.accionDeCuenta, handleCodeInApp: true },
+        ),
+      };
+    } else if (template === 'company-onboarding') {
+      // El enlace es el de reseteo de Firebase (la cuenta nace sin contraseña)
+      // y vuelve al ingreso de la empresa. No se cachea: cada envío trae el suyo.
+      const loginUrl =
+        typeof params.slug === 'string'
+          ? this.enlaces.panel(`d/${params.slug}/ingresar`)
+          : this.enlaces.inicio;
+      data = {
+        displayName,
+        companyName:
+          typeof params.companyName === 'string'
+            ? params.companyName
+            : undefined,
+        loginUrl,
+        setPasswordLink: await this.firebaseAuth.generatePasswordResetLink(
+          email,
+          { url: loginUrl },
         ),
       };
     } else {

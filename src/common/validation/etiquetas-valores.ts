@@ -20,6 +20,9 @@ export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
   'priority:normal': 'Normal',
   'priority:high': 'Alta',
   'priority:urgent': 'Urgente',
+  'kind:catalog': 'Catálogo',
+  'kind:coverage_zones': 'Zonas de cobertura',
+  'kind:process_params': 'Parámetros de procesos',
   'status:new': 'Nuevo',
   'status:waiting_company': 'Esperando a la empresa',
   // Monitor de procesos: qué pasó con una empresa en una corrida.
@@ -322,6 +325,7 @@ export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
   payment_external_refund: 'Devolución de Mercado Pago',
   payment_fee: 'Comisión de Mercado Pago',
   email_outbox_process: 'Envío de correos de la cola',
+  onboarding_cleanup: 'Limpieza de cuentas del alta guiada',
   payment_inbox_process: 'Procesamiento de pagos recibidos',
   payment_inbox_purge: 'Limpieza de pagos recibidos',
   payment_refund: 'Devolución a cliente',

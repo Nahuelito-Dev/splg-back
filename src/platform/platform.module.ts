@@ -27,17 +27,54 @@ import { PublicFeaturesController } from './modules/public-features.controller';
 import { CompanyStatusController } from './company-status.controller';
 import { CompanyStatusService } from './application/company-status.service';
 import { CompanyStatusHistory } from './entities/company-status-history.entity';
+import { AdminModule } from '../admin/admin.module';
+import { CashModule } from '../cash/cash.module';
+import { CoverageZoneModule } from '../coverage-zone/coverage-zone.module';
+import { EmailModule } from '../email/email.module';
+import { EmployeeModule } from '../employee/employee.module';
+import { FleetModule } from '../fleet/fleet.module';
+import { GasCylinderModule } from '../gascylinder/gascylinder.module';
+import { RoleModule } from '../role/role.module';
+import { StockModule } from '../stock/stock.module';
+import { UsersModule } from '../users/users.module';
+import { OnboardingRun } from './onboarding/entities/onboarding-run.entity';
+import { OnboardingCleanupCron } from './onboarding/onboarding-cleanup.cron';
+import { OnboardingCleanupService } from './onboarding/onboarding-cleanup.service';
+import { OnboardingController } from './onboarding/onboarding.controller';
+import { OnboardingService } from './onboarding/onboarding.service';
+import { PlatformTemplate } from './templates/entities/platform-template.entity';
+import { PlatformTemplatesController } from './templates/platform-templates.controller';
+import { PlatformTemplatesService } from './templates/platform-templates.service';
 
 /**
  * Lo de la plataforma dueña del sistema: nombre y contacto (E0, público) y el
  * panel de plataforma (E3, sólo el administrador general): tablero, empresas,
  * procesos, uso del lector, actividad y frecuencia de las tareas programadas;
  * y los módulos por distribuidora (P1): los que cambia la plataforma, los que
- * ve la empresa y los que leen las apps.
+ * ve la empresa y los que leen las apps; y el alta guiada con sus plantillas
+ * (P7), que crea la empresa con los servicios dueños de cada recurso.
  * `DistributorModule` y `ProcessRunModule` son globales.
  */
 @Module({
-  imports: [S3Module, TypeOrmModule.forFeature([CompanyStatusHistory])],
+  imports: [
+    S3Module,
+    TypeOrmModule.forFeature([
+      CompanyStatusHistory,
+      PlatformTemplate,
+      OnboardingRun,
+    ]),
+    // El alta guiada: cada recurso lo crea su servicio, en una transacción.
+    RoleModule,
+    UsersModule,
+    AdminModule,
+    EmployeeModule,
+    GasCylinderModule,
+    CoverageZoneModule,
+    CashModule,
+    StockModule,
+    FleetModule,
+    EmailModule,
+  ],
   controllers: [
     PlatformController,
     PlatformConsoleController,
@@ -50,6 +87,8 @@ import { CompanyStatusHistory } from './entities/company-status-history.entity';
     PlatformProcessListV3Controller,
     PlatformModulesV3Controller,
     CompanyModulesV3Controller,
+    PlatformTemplatesController,
+    OnboardingController,
   ],
   providers: [
     PlatformMetricsRepository,
@@ -62,6 +101,10 @@ import { CompanyStatusHistory } from './entities/company-status-history.entity';
     CompanyModulesService,
     EstadoDeLosModulos,
     CompanyStatusService,
+    PlatformTemplatesService,
+    OnboardingService,
+    OnboardingCleanupService,
+    OnboardingCleanupCron,
   ],
 })
 export class PlatformModule {}

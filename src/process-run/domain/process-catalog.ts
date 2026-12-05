@@ -51,6 +51,7 @@ export enum ProcessName {
   CHAT_AUTO_ASSIGN = 'chat_auto_assign',
   USER_SESSION_EXPIRY = 'user_session_expiry',
   EMAIL_OUTBOX_PROCESS = 'email_outbox_process',
+  ONBOARDING_CLEANUP = 'onboarding_cleanup',
 }
 
 export enum ProcessRunStatus {
@@ -337,6 +338,11 @@ export const CATALOGO: Readonly<Record<ProcessName, ProcessCatalogEntry>> = {
     title:
       'Chat: asignación automática de las conversaciones que esperan a una persona',
     periodSeconds: MIN,
+  },
+  [ProcessName.ONBOARDING_CLEANUP]: {
+    module: null,
+    title: 'Alta guiada: limpieza de cuentas de altas fallidas o abandonadas',
+    periodSeconds: 10 * MIN,
   },
   [ProcessName.PROCESS_RUN_PURGE]: {
     module: null,

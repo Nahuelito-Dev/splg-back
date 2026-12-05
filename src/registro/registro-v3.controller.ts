@@ -16,6 +16,7 @@ import {
   ApiCreatedResponse,
   ApiOperation,
   ApiTags,
+  ApiServiceUnavailableResponse,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -89,9 +90,13 @@ export class RegistroV3Controller {
   })
   @ApiConflictResponse({
     description:
-      'Email o teléfono ya en uso; la versión aceptada no es la vigente (`TERMS_VERSION_OUTDATED`, `PRIVACY_VERSION_OUTDATED`; el cuerpo trae `currentVersion`)',
+      'Email o teléfono ya en uso; la versión aceptada no es la vigente (`TERMS_VERSION_OUTDATED`, `PRIVACY_VERSION_OUTDATED`; el cuerpo trae `currentVersion`); la cuenta de acceso recién creada la borró la limpieza del alta guiada antes de guardarse (`FIREBASE_ACCOUNT_DELETED`, muy raro; no se guardó nada)',
   })
   @ApiTooManyRequestsResponse({ description: 'Demasiadas altas seguidas' })
+  @ApiServiceUnavailableResponse({
+    description:
+      '`FIREBASE_LINK_UNAVAILABLE`: no se pudo confirmar que la cuenta de acceso siga vigente (Redis no respondió); no se guardó nada. Se puede reintentar',
+  })
   async registrarCliente(
     @Body() dto: RegistrarClienteV3Dto,
     @Req() req: Request,
@@ -147,9 +152,14 @@ export class RegistroV3Controller {
     description:
       'La cuenta de Google ya está registrada (`ALREADY_REGISTERED`); el correo ya tiene una cuenta, con contraseña o ' +
       'dada de baja (`EMAIL_ALREADY_REGISTERED`); teléfono ya en uso; versión de los legales que no es la vigente ' +
-      '(`TERMS_VERSION_OUTDATED`, `PRIVACY_VERSION_OUTDATED`)',
+      '(`TERMS_VERSION_OUTDATED`, `PRIVACY_VERSION_OUTDATED`); la cuenta de Google la borró la limpieza del alta ' +
+      'guiada antes de guardarse (`FIREBASE_ACCOUNT_DELETED`, muy raro; no se guardó nada)',
   })
   @ApiTooManyRequestsResponse({ description: 'Demasiadas altas seguidas' })
+  @ApiServiceUnavailableResponse({
+    description:
+      '`FIREBASE_LINK_UNAVAILABLE`: no se pudo confirmar que la cuenta de acceso siga vigente (Redis no respondió); no se guardó nada. Se puede reintentar',
+  })
   async registrarConGoogle(
     @Body() dto: RegistrarClienteGoogleDto,
     @Req() req: Request,

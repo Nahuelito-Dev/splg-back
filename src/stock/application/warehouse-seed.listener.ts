@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
+import type { EntityManager } from 'typeorm';
 import {
   DistribuidoraCreadaEvent,
   EVENTO_DISTRIBUIDORA_CREADA,
@@ -18,8 +19,14 @@ export class WarehouseSeedListener {
 
   constructor(private readonly warehouses: WarehouseService) {}
 
+  /** El depósito predeterminado, en la transacción de quien llama (el alta guiada). */
+  async sembrar(manager: EntityManager, distributorId: string): Promise<void> {
+    await this.warehouses.asegurarPredeterminado(distributorId, manager);
+  }
+
   @OnEvent(EVENTO_DISTRIBUIDORA_CREADA)
   async handle(evento: DistribuidoraCreadaEvent): Promise<void> {
+    if (evento.datosBaseSembrados) return;
     await this.warehouses.asegurarPredeterminado(evento.distributorId);
     this.logger.log(
       `Depósito predeterminado asegurado para la distribuidora ${evento.distributorId}`,

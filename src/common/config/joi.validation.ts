@@ -33,6 +33,12 @@ export const JoiValidationSchema = Joi.object({
   PROCESS_RUN_RETENTION_DAYS: Joi.number().integer().min(1).default(30),
   // Correos: cuántos se mandan por segundo (el tope depende del plan del proveedor).
   EMAIL_SEND_RATE_PER_SECOND: Joi.number().min(0.1).max(10).default(2),
+  // Alta guiada: minutos tras los que un intento sin terminar se da por abandonado y se limpia su cuenta.
+  ONBOARDING_PENDING_STALE_MINUTES: Joi.number()
+    .integer()
+    .min(5)
+    .max(1440)
+    .default(15),
   // Minutos que una corrida puede seguir en curso antes de darla por colgada.
   PROCESS_RUN_STUCK_MINUTES: Joi.number().integer().min(1).default(30),
   // Umbral de RSS de /health (H-53): 300 MB era el de un proceso recién
