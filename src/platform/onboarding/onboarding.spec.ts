@@ -586,6 +586,9 @@ describe('OnboardingService', () => {
       expect(consultas[intento][0]).toContain(
         `AND "onboarding_run"."request_hash" = EXCLUDED."request_hash"`,
       );
+      // El reintento de una fallida toma su propia fecha: la limpieza sólo adopta
+      // por correo cuentas creadas desde el reintento, no desde el primer intento.
+      expect(consultas[intento][0]).toMatch(/"created_at" = now\(\)/);
       expect(dataSource.query.mock.invocationCallOrder[intento]).toBeLessThan(
         firebase.createUser.mock.invocationCallOrder[0],
       );

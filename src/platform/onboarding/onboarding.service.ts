@@ -648,7 +648,8 @@ export class OnboardingService {
   /**
    * Registra el intento `pending` antes de crear la cuenta y devuelve su id.
    * Una fallida con la misma clave y el mismo cuerpo (y sin cuenta pendiente
-   * de borrar) se reusa; cualquier otra fila con la clave es 409.
+   * de borrar) se reusa y su fecha pasa a ser la del reintento: la limpieza
+   * sólo adopta por correo cuentas creadas desde ahí; cualquier otra fila con la clave es 409.
    */
   private async registrarIntento(
     clave: string,
@@ -664,7 +665,8 @@ export class OnboardingService {
        VALUES ($1, $2, 'pending', $3::jsonb, $4)
        ON CONFLICT ("idempotency_key") DO UPDATE
          SET "status" = 'pending', "request" = EXCLUDED."request",
-             "created_by" = EXCLUDED."created_by", "error" = NULL, "updated_at" = now()
+             "created_by" = EXCLUDED."created_by", "error" = NULL,
+             "created_at" = now(), "updated_at" = now()
          WHERE "onboarding_run"."status" = 'failed'
            AND "onboarding_run"."request_hash" = EXCLUDED."request_hash"
            AND "onboarding_run"."orphan_firebase_uid" IS NULL
