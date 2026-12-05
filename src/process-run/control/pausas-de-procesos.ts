@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { errorMessage } from '../../common/errors/error-message';
 import { ProcessName } from '../domain/process-catalog';
 import { ProcessControl } from './entities/process-control.entity';
@@ -102,7 +102,7 @@ export class PausasDeProcesos {
   }
 
   /**
-   * Si la empresa tiene el proceso en pausa, leído de la base en el momento
+   * Si la empresa tiene el proceso en pausa (la suya o la del proceso entero), leído de la base en el momento
    * (sin la memoria de `VIGENCIA_MS`). Si la base no responde, se toma como
    * pausada: la pausa es un control de contención y no puede fallar abierta
    * (sin base, además, la empresa tampoco podría procesarse). Es la lectura que
@@ -114,13 +114,17 @@ export class PausasDeProcesos {
     ahora: Date = new Date(),
   ): Promise<boolean> {
     try {
-      const fila = await this.controles.findOne({
-        where: { paused: true, process: proceso, distributorId },
+      // La de la empresa y la del proceso entero: cualquiera de las dos vigente
+      // frena a la empresa.
+      const filas = await this.controles.find({
+        where: [
+          { paused: true, process: proceso, distributorId },
+          { paused: true, process: proceso, distributorId: IsNull() },
+        ],
       });
-      return (
-        fila !== null &&
-        (fila.pausedUntil === null ||
-          fila.pausedUntil.getTime() > ahora.getTime())
+      return filas.some(
+        (f) =>
+          f.pausedUntil === null || f.pausedUntil.getTime() > ahora.getTime(),
       );
     } catch (error) {
       this.logger.warn(

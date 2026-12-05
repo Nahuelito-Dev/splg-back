@@ -1,4 +1,4 @@
-import type { Repository } from 'typeorm';
+import { IsNull, type Repository } from 'typeorm';
 import { ProcessName } from '../domain/process-catalog';
 import type { ProcessControl } from './entities/process-control.entity';
 import { PausasDeProcesos } from './pausas-de-procesos';
@@ -93,21 +93,22 @@ describe('PausasDeProcesos (DISENO-OBSERVABILIDAD §5.3)', () => {
   });
 
   describe('empresaEnPausaEnLaBase: la pausa de una empresa sin la memoria', () => {
+    /**
+     * La primera lectura (`find` de la memoria) no trae nada; la relectura por
+     * empresa devuelve `fila`.
+     */
     function conFila(fila: ProcessControl | null | Error) {
-      const findOne =
-        fila instanceof Error
-          ? jest.fn().mockRejectedValue(fila)
-          : jest.fn().mockResolvedValue(fila);
-      const find = jest.fn().mockResolvedValue([]);
+      const find = jest.fn();
+      if (fila instanceof Error) find.mockRejectedValue(fila);
+      else find.mockResolvedValueOnce([]).mockResolvedValue(fila ? [fila] : []);
       const pausas = new PausasDeProcesos({
         find,
-        findOne,
       } as unknown as Repository<ProcessControl>);
-      return { pausas, find, findOne };
+      return { pausas, find };
     }
 
     it('va a la base aunque la memoria diga que no hay pausa', async () => {
-      const { pausas, findOne } = conFila(
+      const { pausas, find } = conFila(
         control(ProcessName.CYLINDER_RECOVERY, 'A'),
       );
       expect(
@@ -120,13 +121,34 @@ describe('PausasDeProcesos (DISENO-OBSERVABILIDAD §5.3)', () => {
           AHORA,
         ),
       ).toBe(true);
-      expect(findOne).toHaveBeenCalledWith({
-        where: {
-          paused: true,
-          process: ProcessName.CYLINDER_RECOVERY,
-          distributorId: 'A',
-        },
+      expect(find).toHaveBeenLastCalledWith({
+        where: [
+          {
+            paused: true,
+            process: ProcessName.CYLINDER_RECOVERY,
+            distributorId: 'A',
+          },
+          {
+            paused: true,
+            process: ProcessName.CYLINDER_RECOVERY,
+            distributorId: IsNull(),
+          },
+        ],
       });
+    });
+
+    it('la pausa del proceso entero también frena a la empresa, aunque la memoria no la tenga', async () => {
+      const { pausas } = conFila(control(ProcessName.CYLINDER_RECOVERY, null));
+      expect(
+        await pausas.delProceso(ProcessName.CYLINDER_RECOVERY, AHORA),
+      ).toBeNull();
+      expect(
+        await pausas.empresaEnPausaEnLaBase(
+          ProcessName.CYLINDER_RECOVERY,
+          'A',
+          AHORA,
+        ),
+      ).toBe(true);
     });
 
     it('sin fila, o con la pausa vencida, no hay pausa', async () => {
