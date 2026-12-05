@@ -10,6 +10,7 @@ import type {
   EstadoDeProceso,
   ProcessRunService,
 } from '../../process-run/process-run.service';
+import type { MonitorDeProcesos } from '../../process-run/por-empresa/monitor-de-procesos.service';
 import { PlatformProcessesService } from './platform-processes.service';
 
 const AHORA = new Date('2026-11-14T13:00:00Z');
@@ -56,13 +57,24 @@ function armar(
       { process: ProcessName.FLEET_ALERTS, distributorId: null, failures: 4 },
     ]),
   };
+  const control = {
+    pausados: new Set<ProcessName>(),
+    empresasEnPausa: new Map<ProcessName, number>(),
+    circuitosAbiertos: new Map<ProcessName, number>(),
+  };
+  const monitor = {
+    medidas: jest.fn().mockResolvedValue(new Map()),
+    porDia: jest.fn().mockResolvedValue(new Map()),
+    control: jest.fn().mockResolvedValue(control),
+  };
   const service = new PlatformProcessesService(
     runs as unknown as ProcessRunService,
     {
       findAll: jest.fn().mockResolvedValue(empresas),
     } as unknown as DistributorService,
+    monitor as unknown as MonitorDeProcesos,
   );
-  return { service, runs };
+  return { service, runs, monitor, control };
 }
 
 describe('PlatformProcessesService', () => {
@@ -142,6 +154,67 @@ describe('PlatformProcessesService', () => {
     expect(r.alerts).toBe(3);
     expect(r.items).toHaveLength(Object.values(ProcessName).length);
     expect(r.generatedAt).toBe(AHORA);
+  });
+
+  it('v3: suma lo del monitor: módulo, corrida manual, pausas, cortacircuitos, SLO y tendencia de 7 días', async () => {
+    const { service, monitor, control } = armar([
+      estado(ProcessName.CYLINDER_RECOVERY, 'a', ProcessHealth.FAILED),
+      estado(ProcessName.FLEET_ALERTS, null, ProcessHealth.LATE),
+    ]);
+    control.pausados.add(ProcessName.FLEET_ALERTS);
+    control.empresasEnPausa.set(ProcessName.CYLINDER_RECOVERY, 2);
+    control.circuitosAbiertos.set(ProcessName.CYLINDER_RECOVERY, 1);
+    const hace7 = new Date(AHORA.getTime() - 7 * 24 * 3600_000);
+    monitor.medidas.mockResolvedValue(
+      new Map([
+        [
+          ProcessName.CYLINDER_RECOVERY,
+          { ok: 150, failed: 50, missed: 0, first: hace7, last: AHORA },
+        ],
+      ]),
+    );
+    // La v2 no consulta el monitor ni cambia su contrato.
+    const v2 = await service.resumen(AHORA);
+    expect(monitor.medidas).not.toHaveBeenCalled();
+    expect(
+      v2.items.find((i) => i.process === ProcessName.FLEET_ALERTS),
+    ).toMatchObject({ alerts: 1 });
+    expect(v2.items[0]).not.toHaveProperty('paused');
+    expect(v2.items[0]).not.toHaveProperty('slo');
+    const r = await service.resumenV3(AHORA);
+    expect(monitor.medidas).toHaveBeenCalledWith(hace7);
+    expect(monitor.porDia).toHaveBeenCalledWith(hace7);
+    const recupero = r.items.find(
+      (i) => i.process === ProcessName.CYLINDER_RECOVERY,
+    );
+    expect(recupero).toMatchObject({
+      moduleKey: 'cylinder_recovery',
+      manualRun: 'empresa',
+      paused: false,
+      pausedCompanies: 2,
+      openCircuits: 1,
+      alerts: 1,
+      slo: {
+        success7d: 0.75,
+        target: { success: 0.99, punctuality: 0.98 },
+        budgetLeft: 0,
+      },
+    });
+    expect(recupero?.trend7d).toHaveLength(7);
+    expect(recupero?.trend7d.at(-1)).toEqual({
+      day: '2026-11-14',
+      ok: 0,
+      failed: 0,
+    });
+    // En pausa no es atraso: no cuenta como alerta.
+    const flota = r.items.find((i) => i.process === ProcessName.FLEET_ALERTS);
+    expect(flota).toMatchObject({
+      moduleKey: null,
+      manualRun: 'global',
+      paused: true,
+      alerts: 0,
+      slo: { success7d: null, punctuality7d: null, budgetLeft: null },
+    });
   });
 
   it('un proceso sin corridas no es global ni tiene última corrida', async () => {

@@ -314,6 +314,31 @@ export class ProcessRunService {
   }
 
   /**
+   * Si hay una corrida del proceso en curso (de cualquier disparo). Una
+   * `running` más vieja que el plazo de cuelgue no cuenta: quedó trabada y no
+   * tiene que impedir que se pida otra.
+   */
+  async estaCorriendo(
+    proceso: ProcessName,
+    ahora: Date = new Date(),
+  ): Promise<boolean> {
+    const desde = new Date(ahora.getTime() - this.cuelgaMinutos * 60_000);
+    const n = await this.runs
+      .createQueryBuilder('r')
+      .where('r.process = :proceso AND r.status = :corriendo', {
+        proceso,
+        corriendo: ProcessRunStatus.RUNNING,
+      })
+      .andWhere('r.startedAt >= :desde', { desde })
+      .getCount();
+    return n > 0;
+  }
+
+  async existe(runId: string): Promise<boolean> {
+    return (await this.runs.count({ where: { runId } })) > 0;
+  }
+
+  /**
    * Una corrida con todo su detalle (DISENO-OBSERVABILIDAD §7.1) y los avisos
    * de la bandeja que salieron de su misma traza. 404 `PROCESS_RUN_NOT_FOUND`
    * si no existe (o ya se purgó).

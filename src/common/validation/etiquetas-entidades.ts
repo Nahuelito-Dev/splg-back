@@ -12,6 +12,8 @@ export const ETIQUETAS_ENTIDADES: Readonly<Record<string, string>> = {
   MpReconciliationItem: 'Renglón de conciliación con Mercado Pago',
   MaintenancePlanningCase: 'Caso de planificación de flota',
   RoutePlan: 'Plan de ruta',
+  // No sale de un trigger: la escribe `ControlDeProcesos` al pedir una corrida manual.
+  ProcessRun: 'Corrida manual de un proceso automático',
   Admin: 'Administrador',
   Attachment: 'Adjunto',
   Car: 'Vehículo',
@@ -87,6 +89,7 @@ export const ETIQUETAS_ENTIDADES: Readonly<Record<string, string>> = {
   CustomerVeto: 'Veto de un cliente',
   CompanyStatusHistory: 'Cambio de estado de la empresa',
   VehicleAssignment: 'Asignación de vehículo',
+  ProcessControl: 'Pausa de un proceso automático',
   AdminNotification: 'Notificación del panel',
   AdminNotificationRead: 'Lectura de notificación',
   CashBox: 'Caja',

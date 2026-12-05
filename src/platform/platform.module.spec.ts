@@ -12,6 +12,11 @@ import { CompanyModulesService } from './modules/company-modules.service';
 import { PlatformModulesController } from './modules/platform-modules.controller';
 import { PublicFeaturesController } from './modules/public-features.controller';
 import { CompanyStatusController } from './company-status.controller';
+import {
+  CompanyModulesV3Controller,
+  PlatformModulesV3Controller,
+  PlatformProcessListV3Controller,
+} from './presentation/platform-monitor-v3.controller';
 
 describe('PlatformModule', () => {
   it('registra los controllers público, de E3, de empresa propia y de módulos con su lado de lectura', () => {
@@ -32,6 +37,9 @@ describe('PlatformModule', () => {
       MeFeaturesController,
       PublicFeaturesController,
       CompanyStatusController,
+      PlatformProcessListV3Controller,
+      PlatformModulesV3Controller,
+      CompanyModulesV3Controller,
     ]);
     expect(providers).toEqual(
       expect.arrayContaining([

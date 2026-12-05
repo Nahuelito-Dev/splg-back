@@ -1415,6 +1415,22 @@
       "orderColumn": null
     },
     {
+      "table": "process_control",
+      "entity": "ProcessControl",
+      "pk": [
+        "control_id"
+      ],
+      "deleteColumn": "deleted_at",
+      "distributorMode": "column",
+      "distributorColumn": "distributor_id",
+      "parentTable": null,
+      "parentFkColumn": null,
+      "parentPkColumn": null,
+      "parentDistributorColumn": null,
+      "orderProperty": null,
+      "orderColumn": null
+    },
+    {
       "table": "purchase_order",
       "entity": "PurchaseOrder",
       "pk": [
@@ -10321,6 +10337,78 @@
       "secret": false,
       "kind": "text",
       "position": 17
+    },
+    {
+      "table": "process_control",
+      "column": "control_id",
+      "property": "controlId",
+      "secret": false,
+      "kind": "text",
+      "position": 0
+    },
+    {
+      "table": "process_control",
+      "column": "process",
+      "property": "process",
+      "secret": false,
+      "kind": "text",
+      "position": 1
+    },
+    {
+      "table": "process_control",
+      "column": "distributor_id",
+      "property": "distributorId",
+      "secret": false,
+      "kind": "text",
+      "position": 2
+    },
+    {
+      "table": "process_control",
+      "column": "paused",
+      "property": "paused",
+      "secret": false,
+      "kind": "text",
+      "position": 3
+    },
+    {
+      "table": "process_control",
+      "column": "reason",
+      "property": "reason",
+      "secret": true,
+      "kind": "text",
+      "position": 4
+    },
+    {
+      "table": "process_control",
+      "column": "public_message",
+      "property": "publicMessage",
+      "secret": false,
+      "kind": "text",
+      "position": 5
+    },
+    {
+      "table": "process_control",
+      "column": "paused_until",
+      "property": "pausedUntil",
+      "secret": false,
+      "kind": "timestamp",
+      "position": 6
+    },
+    {
+      "table": "process_control",
+      "column": "updated_by",
+      "property": "updatedBy",
+      "secret": false,
+      "kind": "text",
+      "position": 7
+    },
+    {
+      "table": "process_control",
+      "column": "deleted_at",
+      "property": "deletedAt",
+      "secret": false,
+      "kind": "timestamp",
+      "position": 8
     },
     {
       "table": "purchase_order",

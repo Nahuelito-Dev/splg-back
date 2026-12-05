@@ -473,6 +473,9 @@ export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
   radiusStepsKm: 'Escalones de radio (km)',
   reason: 'Motivo',
   expiresAt: 'Vencimiento',
+  // Pausa de un proceso automático (monitor O3).
+  publicMessage: 'Mensaje para la empresa',
+  until: 'Vencimiento',
   // Planes y módulos de la plataforma (auditoría).
   planCode: 'Plan',
   planSnapshot: 'Condiciones del plan',

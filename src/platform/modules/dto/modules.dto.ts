@@ -8,7 +8,103 @@ import {
   Length,
   ValidateIf,
 } from 'class-validator';
+import { ProcessName } from '../../../process-run/domain/process-catalog';
 import { MODULOS, type ModuloKey } from '../catalogo-de-modulos';
+
+/** Salud de un módulo en una empresa, como la ve la plataforma. */
+export const SALUDES_DE_MODULO = [
+  'ok',
+  'partial',
+  'failed',
+  'paused',
+  'circuit_open',
+  'never',
+] as const;
+export type ModuleOperationHealth = (typeof SALUDES_DE_MODULO)[number];
+
+/** Estado de un módulo, como lo ve la propia empresa. */
+export const ESTADOS_DE_MODULO = [
+  'working',
+  'delayed',
+  'paused',
+  'off',
+  'not_in_plan',
+] as const;
+export type ModuleState = (typeof ESTADOS_DE_MODULO)[number];
+
+export class ModuleProcessHealthDto {
+  @ApiProperty({ enum: ProcessName })
+  process!: ProcessName;
+
+  @ApiProperty({ enum: SALUDES_DE_MODULO })
+  health!: ModuleOperationHealth;
+}
+
+/** Cómo vienen corriendo los procesos del módulo en la empresa (plataforma). */
+export class ModuleOperationDto {
+  @ApiProperty({
+    enum: SALUDES_DE_MODULO,
+    description:
+      'La peor salud de los procesos del módulo en esta empresa: `failed` (última corrida con error o fuera de tiempo), `circuit_open` (salteada por fallas seguidas), `paused`, `partial`, `ok` o `never` (todavía no corrió)',
+  })
+  health!: ModuleOperationHealth;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  lastRunAt!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  lastOkAt!: string | null;
+
+  @ApiProperty({ type: [ModuleProcessHealthDto] })
+  processes!: ModuleProcessHealthDto[];
+}
+
+export class ModuleLastActivityDto {
+  @ApiProperty({ type: String, format: 'date-time' })
+  at!: string;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '12 invitaciones enviadas',
+    description:
+      'Qué hizo, en palabras del negocio; `null` si sólo se sabe la hora',
+  })
+  summary!: string | null;
+}
+
+/** El estado del módulo para la propia empresa: sin datos técnicos. */
+export class ModuleStatusDto {
+  @ApiProperty({
+    enum: ESTADOS_DE_MODULO,
+    description:
+      '`working` (funcionando), `delayed` (demorado: la plataforma ya está al tanto), `paused` (en pausa), `off` (apagado por la empresa) o `not_in_plan` (no incluido en su plan)',
+  })
+  state!: ModuleState;
+
+  @ApiProperty({
+    type: ModuleLastActivityDto,
+    nullable: true,
+    description: 'La última vez que el módulo hizo algo para la empresa',
+  })
+  lastActivity!: ModuleLastActivityDto | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'Cuándo vuelve a correr (sólo los módulos de una vez por día); `null` si no aplica',
+  })
+  nextAt!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Mensaje de la plataforma mientras dura una pausa',
+  })
+  message!: string | null;
+}
 
 const recortar = () =>
   Transform(({ value }: { value: unknown }) =>
@@ -120,6 +216,17 @@ export class CompanyModuleDto {
   impact!: CompanyModuleImpactDto;
 }
 
+/** Lo mismo más la operación del módulo en la empresa (API v3). */
+export class CompanyModuleV3Dto extends CompanyModuleDto {
+  @ApiProperty({
+    type: ModuleOperationDto,
+    nullable: true,
+    description:
+      'Cómo vienen corriendo los procesos automáticos del módulo en esta empresa; `null` si el módulo no tiene procesos por empresa',
+  })
+  operation!: ModuleOperationDto | null;
+}
+
 /** Un módulo como lo ve la propia empresa. */
 export class OwnModuleDto {
   @ApiProperty({ enum: MODULOS, example: 'repurchase' })
@@ -133,6 +240,12 @@ export class OwnModuleDto {
 
   @ApiProperty({ description: 'Habilitado y encendido por la empresa' })
   effective!: boolean;
+}
+
+/** Lo mismo más el estado del módulo, sin datos técnicos (API v3). */
+export class OwnModuleV3Dto extends OwnModuleDto {
+  @ApiProperty({ type: ModuleStatusDto })
+  status!: ModuleStatusDto;
 }
 
 export class FeaturesDto {

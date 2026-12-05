@@ -20,6 +20,8 @@ const EXENTOS: Readonly<Record<string, string>> = {
     'Marcar como leído un aviso propio no depende de ningún módulo.',
   'platform/modules/company-modules.controller.ts#CompanyModulesController.list':
     'Los módulos de su empresa: cualquier administrador los ve (DISENO-PLATAFORMA-ORIXTECH §5.3); con eso el panel arma el menú',
+  'platform/presentation/platform-monitor-v3.controller.ts#CompanyModulesV3Controller.list':
+    'Los módulos de su empresa con su estado de funcionamiento: cualquier administrador los ve, igual que en la v2 (DISENO-OBSERVABILIDAD §O4)',
   'platform/modules/company-modules.controller.ts#MeFeaturesController.features':
     'Qué módulos están en uso en la distribuidora de la sesión: lo leen el panel y las apps al iniciar (§5.3)',
   'distributor/distributor.controller.ts#DistributorController.findCurrent':

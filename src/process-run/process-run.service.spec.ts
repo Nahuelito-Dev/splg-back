@@ -53,18 +53,53 @@ function armar(respuestas: ProcessRun[][]) {
       .fn()
       .mockImplementation(() => Promise.resolve(respuestas.shift() ?? [])),
     getManyAndCount: jest.fn().mockResolvedValue([[corrida({})], 1]),
+    getCount: jest.fn().mockResolvedValue(0),
   };
-  const repo = { createQueryBuilder: jest.fn().mockReturnValue(qb) };
+  const repo = {
+    createQueryBuilder: jest.fn().mockReturnValue(qb),
+    count: jest.fn().mockResolvedValue(0),
+  };
   const config = { get: jest.fn((_k: string, d: number) => d) };
   const service = new ProcessRunService(
     repo as unknown as Repository<ProcessRun>,
     config as unknown as ConfigService,
     {} as Repository<AdminNotification>,
   );
-  return { service, qb };
+  return { service, qb, repo };
 }
 
 describe('ProcessRunService', () => {
+  it('estaCorriendo: hay una corrida running reciente; una colgada hace más del plazo no cuenta', async () => {
+    const { service, qb } = armar([]);
+    expect(
+      await service.estaCorriendo(ProcessName.REPURCHASE_ANTICIPATE, AHORA),
+    ).toBe(false);
+    qb.getCount.mockResolvedValue(1);
+    expect(
+      await service.estaCorriendo(ProcessName.REPURCHASE_ANTICIPATE, AHORA),
+    ).toBe(true);
+    expect(qb.where).toHaveBeenCalledWith(
+      'r.process = :proceso AND r.status = :corriendo',
+      {
+        proceso: ProcessName.REPURCHASE_ANTICIPATE,
+        corriendo: ProcessRunStatus.RUNNING,
+      },
+    );
+    const [, { desde }] = qb.andWhere.mock.calls.at(-1) as [
+      string,
+      { desde: Date },
+    ];
+    expect(desde.getTime()).toBeLessThan(AHORA.getTime());
+  });
+
+  it('existe: si la corrida ya quedó registrada', async () => {
+    const { service, repo } = armar([]);
+    expect(await service.existe('run-1')).toBe(false);
+    repo.count.mockResolvedValue(1);
+    expect(await service.existe('run-1')).toBe(true);
+    expect(repo.count).toHaveBeenCalledWith({ where: { runId: 'run-1' } });
+  });
+
   it('estados: los procesos sin corridas son never y los demás toman su salud', async () => {
     const vieja = corrida({
       startedAt: new Date(AHORA.getTime() - 3 * 3600_000),

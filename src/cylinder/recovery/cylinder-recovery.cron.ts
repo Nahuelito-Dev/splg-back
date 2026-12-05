@@ -11,6 +11,7 @@ import {
 } from '../../common/utils/corrida-diaria';
 import { ConRegistro } from '../../process-run/process-run.recorder';
 import {
+  esCorridaManual,
   marcarSaltada,
   registrarErrorAtrapado,
 } from '../../process-run/process-run.context';
@@ -77,7 +78,7 @@ export class CylinderRecoveryCron {
         const params = await this.recovery.parametros(distributorId);
         if (
           !params.enabled ||
-          !tocaCorrerHoy(
+          !this.leToca(
             ahora,
             params.runHour,
             await ultimaCorridaDeLaEmpresa(
@@ -91,6 +92,11 @@ export class CylinderRecoveryCron {
         // Sin caché, justo antes de abrir casos y ofertas (§6.3).
         if (!(await empresa.sigueHabilitada())) return false;
         const r = await this.recovery.ejecutar(distributorId, ahora);
+        empresa.contar({
+          opened: r.abiertos,
+          notices: r.avisos,
+          offers: r.ofertas,
+        });
         await marcarCorridaDeHoy(
           this.redis,
           ProcessName.CYLINDER_RECOVERY,
@@ -104,5 +110,18 @@ export class CylinderRecoveryCron {
       },
     );
     return empresas.filter((e) => e.valor === true).length;
+  }
+
+  /**
+   * Si a la empresa le toca correr ahora. Una corrida pedida a mano desde la
+   * plataforma no mira la hora ni si ya corrió hoy: quien la pide quiere que
+   * corra ahora (la corrida es idempotente).
+   */
+  private leToca(
+    ahora: Date,
+    hora: number,
+    ultimaCorridaDelDia: string | null,
+  ): boolean {
+    return esCorridaManual() || tocaCorrerHoy(ahora, hora, ultimaCorridaDelDia);
   }
 }

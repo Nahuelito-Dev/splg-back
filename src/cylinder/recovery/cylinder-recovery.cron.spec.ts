@@ -3,6 +3,11 @@ import { CylinderRecoveryCron } from './cylinder-recovery.cron';
 import { CylinderRecoveryService } from './cylinder-recovery.service';
 import { PARAMETROS } from './recovery-test-kit';
 import { empresasDePrueba } from '../../process-run/testing/empresas-de-prueba';
+import {
+  conCorridaManual,
+  dentroDeCorrida,
+  nuevaCorrida,
+} from '../../process-run/process-run.context';
 
 const memoriaRedis = () => {
   const m = new Map<string, string>();
@@ -84,6 +89,31 @@ describe('CylinderRecoveryCron', () => {
     expect(await cron.recuperarLasQueTocan(A_LAS_4)).toBe(1);
     expect(recovery.ejecutar).toHaveBeenCalledTimes(1);
     expect(recovery.ejecutar).toHaveBeenCalledWith('d2', A_LAS_4);
+  });
+
+  it('pedida a mano desde la plataforma corre aunque no sea la hora, y sólo la empresa pedida', async () => {
+    recovery.parametros.mockResolvedValue({ ...PARAMETROS, runHour: 9 });
+    const fueraDeHora = new Date('2026-10-31T07:00:00Z');
+    expect(await cron.recuperarLasQueTocan(fueraDeHora)).toBe(0);
+    const n = await conCorridaManual(
+      { runId: 'run-1', requestedBy: 'super-1', distributorId: 'd2' },
+      () => cron.recuperarLasQueTocan(fueraDeHora),
+    );
+    expect(n).toBe(1);
+    expect(recovery.ejecutar).toHaveBeenCalledTimes(1);
+    expect(recovery.ejecutar).toHaveBeenCalledWith('d2', fueraDeHora);
+  });
+
+  it('deja anotado en la corrida lo que hizo para cada empresa', async () => {
+    recovery.parametros.mockResolvedValue({ ...PARAMETROS, runHour: 4 });
+    recovery.ejecutar.mockResolvedValue({ abiertos: 1, avisos: 2, ofertas: 0 });
+    const corrida = nuevaCorrida();
+    await dentroDeCorrida(corrida, () => cron.recuperarLasQueTocan(A_LAS_4));
+    expect(corrida.porEmpresa[0]).toMatchObject({
+      estado: 'ok',
+      counters: { opened: 1, notices: 2, offers: 0 },
+      actividad: true,
+    });
   });
 
   it('una distribuidora que falla no frena a la siguiente', async () => {

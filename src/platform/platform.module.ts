@@ -15,6 +15,12 @@ import {
   MeFeaturesController,
 } from './modules/company-modules.controller';
 import { CompanyModulesService } from './modules/company-modules.service';
+import {
+  CompanyModulesV3Controller,
+  PlatformModulesV3Controller,
+  PlatformProcessListV3Controller,
+} from './presentation/platform-monitor-v3.controller';
+import { EstadoDeLosModulos } from './modules/estado-de-los-modulos.service';
 import { ModulosDeLaEmpresaRepository } from './modules/modulos-de-la-empresa.repository';
 import { PlatformModulesController } from './modules/platform-modules.controller';
 import { PublicFeaturesController } from './modules/public-features.controller';
@@ -41,6 +47,9 @@ import { CompanyStatusHistory } from './entities/company-status-history.entity';
     MeFeaturesController,
     PublicFeaturesController,
     CompanyStatusController,
+    PlatformProcessListV3Controller,
+    PlatformModulesV3Controller,
+    CompanyModulesV3Controller,
   ],
   providers: [
     PlatformMetricsRepository,
@@ -51,6 +60,7 @@ import { CompanyStatusHistory } from './entities/company-status-history.entity';
     PlatformScheduleService,
     ModulosDeLaEmpresaRepository,
     CompanyModulesService,
+    EstadoDeLosModulos,
     CompanyStatusService,
   ],
 })

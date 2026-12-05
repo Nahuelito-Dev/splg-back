@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Cron } from '@nestjs/schedule';
@@ -19,6 +19,7 @@ import { FACTOR_DE_ATRASO, SALUD_CON_ALERTA } from './domain/process-health';
 import { ProcessRun } from './entities/process-run.entity';
 import { ConRegistro } from './process-run.recorder';
 import { ProcessRunService } from './process-run.service';
+import { PausasDeProcesos } from './control/pausas-de-procesos';
 import { sanitizarError } from './domain/sanitizar-error';
 
 export const RETENCION_POR_DEFECTO_DIAS = 30;
@@ -50,6 +51,7 @@ export class ProcessRunWatchCron {
     private readonly distributors: DistributorService,
     private readonly events: EventEmitter2,
     private readonly config: ConfigService,
+    @Optional() private readonly pausas?: PausasDeProcesos,
   ) {}
 
   @Cron('0 */5 * * * *')
@@ -63,12 +65,23 @@ export class ProcessRunWatchCron {
     const nombres = new Map(
       (await this.distributors.findAll()).map((d) => [d.distributorId, d]),
     );
+    const pausas = (await this.pausas?.vigentes(ahora)) ?? [];
+    const enPausa = new Set(
+      pausas.map((p) => `${p.process}:${p.distributorId ?? ''}`),
+    );
     const dia = diaArgentino(ahora);
     const desde = await this.primeraCorrida();
     let alerts = 0;
     for (const e of estados) {
       // La vigilancia no se avisa a sí misma: si no corre, nadie la ve.
       if (e.proceso === ProcessName.PROCESS_RUN_WATCH) continue;
+      // En pausa (el proceso entero o esa empresa) no es atraso ni falla: se pidió.
+      if (
+        enPausa.has(`${e.proceso}:`) ||
+        (e.distributorId && enPausa.has(`${e.proceso}:${e.distributorId}`))
+      ) {
+        continue;
+      }
       if (!this.merecedoDeAviso(e.salud, e.proceso, desde, ahora)) continue;
       // El monitoreo es de la plataforma: un proceso atrasado, fallido o
       // trabado es un problema técnico, que se avisa a la bandeja de la

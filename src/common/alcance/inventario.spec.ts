@@ -69,24 +69,30 @@ function inventario(): Ruta[] {
           ROLES_KEY,
           [handler as () => void, exportado as () => void],
         );
-        rutas.push({
-          ruta: `${RequestMethod[metodo as RequestMethod]} ${unir(
-            typeof version === 'string' ? `v${version}` : '',
-            camino(base),
-            camino(subruta),
-          )}`,
-          alcance: resolverAlcance(reflector, [handler, exportado]),
-          publica: Boolean(
-            reflector.getAllAndOverride<boolean | undefined>('isPublic', [
-              handler as () => void,
-              exportado as () => void,
-            ]),
-          ),
-          conSuperAdmin:
-            !roles ||
-            roles.length === 0 ||
-            roles.includes(RoleType.SUPER_ADMIN),
-        });
+        // Una ruta publicada en varias versiones cuenta una vez por cada una.
+        const versiones: string[] = Array.isArray(version)
+          ? version.map((v) => `v${String(v)}`)
+          : [typeof version === 'string' ? `v${version}` : ''];
+        for (const prefijo of versiones) {
+          rutas.push({
+            ruta: `${RequestMethod[metodo as RequestMethod]} ${unir(
+              prefijo,
+              camino(base),
+              camino(subruta),
+            )}`,
+            alcance: resolverAlcance(reflector, [handler, exportado]),
+            publica: Boolean(
+              reflector.getAllAndOverride<boolean | undefined>('isPublic', [
+                handler as () => void,
+                exportado as () => void,
+              ]),
+            ),
+            conSuperAdmin:
+              !roles ||
+              roles.length === 0 ||
+              roles.includes(RoleType.SUPER_ADMIN),
+          });
+        }
       }
     }
   }
@@ -136,8 +142,22 @@ const PLATAFORMA = [
   'GET /v2/process-runs',
   'GET /v2/process-runs/:runId',
   'GET /v2/process-runs/summary',
+  'GET /v3/platform/traces/:traceId',
+  'GET /v3/process-runs',
+  'GET /v3/process-runs/:runId',
+  'GET /v3/process-runs/summary',
   // Monitor O1: la traza de punta a punta (DISENO-OBSERVABILIDAD §7.5).
   'GET /v2/platform/traces/:traceId',
+  // Monitor O2 a O4 (API v3): listado, estado por empresa y control de los procesos.
+  'GET /v3/platform/processes',
+  'GET /v3/platform/processes/:process',
+  'GET /v3/platform/processes/:process/companies',
+  'GET /v3/process-runs/:runId/companies',
+  'POST /v3/platform/processes/:process/run',
+  'PUT /v3/platform/processes/:process/pause',
+  'DELETE /v3/platform/processes/:process/pause',
+  'POST /v3/platform/processes/:process/companies/:distributorId/circuit/reset',
+  'GET /v3/platform/companies/:id/modules',
   // TEMPORAL: prueba de Sentry, fuera de producción (se borra con observability/debug).
   'PUT /v2/platform/companies/:id/scheduled-tasks',
   'GET /v2/support-sessions',

@@ -22,6 +22,11 @@ export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
   'priority:urgent': 'Urgente',
   'status:new': 'Nuevo',
   'status:waiting_company': 'Esperando a la empresa',
+  // Monitor de procesos: qué pasó con una empresa en una corrida.
+  'status:timeout': 'Tardó demasiado',
+  'status:locked': 'Ocupada por otra instancia',
+  'status:circuit_open': 'Pausa automática',
+  'status:paused': 'En pausa',
   'scope:platform_reply': 'Respuesta rápida del soporte',
   'scope:auto_reply': 'Respuesta automática',
   // Bandeja de la empresa (CH3).

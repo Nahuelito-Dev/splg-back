@@ -20,6 +20,10 @@ export const TABLAS_EXCLUIDAS: ReadonlySet<string> = new Set([
   // con retención; lo que cada proceso hace sobre el negocio se audita en sus propias tablas.
   // Es telemetría del sistema y la excepción a la auditoría por triggers está aprobada.
   'process_run',
+  // Lo que pasó con cada empresa en cada corrida y su estado vigente (monitor O2): la misma
+  // telemetría, por empresa. Las pausas (`process_control`) son configuración y sí se auditan.
+  'process_run_company',
+  'process_company_state',
   // Cola técnica de archivos a limpiar en el storage.
   'storage_orphan',
   // Bandeja de entrada de los avisos de Mercado Pago que no se reintentan (alerta de
@@ -124,6 +128,10 @@ export const CAMPOS_OCULTOS: Readonly<Record<string, readonly string[]>> = {
   MessageEdit: ['previousBody'],
   // El asunto lo escribe la empresa y puede traer datos personales (D-C11).
   SupportTicket: ['subject'],
+  // El motivo de una pausa es interno de la plataforma (D-O11) y el asiento de
+  // la pausa de una empresa lo ve esa empresa en su auditoría: a ella sólo le
+  // llega `publicMessage`. El motivo queda en la propia fila, que no se borra.
+  ProcessControl: ['reason'],
 };
 
 /** Campos que se guardan como `[oculto]`: credenciales y claves de acceso. */

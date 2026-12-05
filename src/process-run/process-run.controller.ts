@@ -31,7 +31,7 @@ import { ProcessRunService } from './process-run.service';
 @ApiTags('Procesos automáticos · Monitoreo')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'process-runs', version: '2' })
+@Controller({ path: 'process-runs', version: ['2', '3'] })
 export class ProcessRunController {
   constructor(private readonly service: ProcessRunService) {}
 

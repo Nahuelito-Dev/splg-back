@@ -10,6 +10,7 @@ import {
 import { ProcessHealth, ProcessName } from './domain/process-catalog';
 import { ProcessRun } from './entities/process-run.entity';
 import { ProcessRunService } from './process-run.service';
+import type { PausasDeProcesos } from './control/pausas-de-procesos';
 import { ProcessRunWatchCron } from './process-run-watch.cron';
 
 const AHORA = new Date('2026-11-03T15:00:00Z'); // 12:00 en Argentina
@@ -23,6 +24,7 @@ function armar(
     salud: ProcessHealth;
     error?: string;
   }>,
+  pausas: Array<{ process: ProcessName; distributorId: string | null }> = [],
 ) {
   const qb = {
     update: jest.fn().mockReturnThis(),
@@ -77,6 +79,9 @@ function armar(
     distributors as unknown as DistributorService,
     events as unknown as EventEmitter2,
     config as unknown as ConfigService,
+    {
+      vigentes: () => Promise.resolve(pausas),
+    } as unknown as PausasDeProcesos,
   );
   return { cron, repo, events, qb };
 }
@@ -251,6 +256,37 @@ describe('ProcessRunWatchCron', () => {
       expect(events.emit).not.toHaveBeenCalled();
     },
   );
+
+  it('en pausa no es atraso ni falla: no avisa del proceso pausado ni de la empresa pausada, y sí de lo demás', async () => {
+    const { cron, events } = armar(
+      [
+        {
+          proceso: ProcessName.REPURCHASE_ANTICIPATE,
+          distributorId: null,
+          salud: ProcessHealth.LATE,
+        },
+        {
+          proceso: ProcessName.CYLINDER_RECOVERY,
+          distributorId: 'd1',
+          salud: ProcessHealth.FAILED,
+        },
+        {
+          proceso: ProcessName.CYLINDER_RECOVERY,
+          distributorId: 'd2',
+          salud: ProcessHealth.FAILED,
+        },
+      ],
+      [
+        { process: ProcessName.REPURCHASE_ANTICIPATE, distributorId: null },
+        { process: ProcessName.CYLINDER_RECOVERY, distributorId: 'd1' },
+      ],
+    );
+    const r = await cron.vigilar(AHORA);
+    expect(r.alerts).toBe(1);
+    expect(emitidos(events).map(([, , clave]) => clave)).toEqual([
+      expect.stringContaining('cylinder_recovery:d2'),
+    ]);
+  });
 
   it('no se avisa a sí misma', async () => {
     const { cron, events } = armar([
