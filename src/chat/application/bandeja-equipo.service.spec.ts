@@ -149,13 +149,27 @@ describe('BandejaEquipoService: a quién se le puede asignar', () => {
         persona('otra', { fullName: 'Ana', permisos: ['mensajes.clientes'] }),
       ],
     });
-    const r = await servicio.paraAsignar(personal, 'conv-1');
+    const r = await servicio.paraAsignar(personal, 'conv-1', true);
     expect(r.map((p) => [p.userId, p.email])).toEqual([
       ['clientes', 'lucia1@empresa.com'],
       ['sistema', 'lucia2@empresa.com'],
       ['otra', undefined],
     ]);
     expect(r[2]).not.toHaveProperty('email');
+  });
+
+  it('sin pedir el correo (v2), nadie trae `email`', async () => {
+    const { servicio } = armar({
+      equipo: [
+        persona('clientes', {
+          email: 'lucia1@empresa.com',
+          permisos: ['mensajes.clientes'],
+        }),
+      ],
+    });
+    const r = await servicio.paraAsignar(personal, 'conv-1');
+    expect(r).toHaveLength(1);
+    expect(r[0]).not.toHaveProperty('email');
   });
 
   it('una conversación que no existe, de otra empresa o de un canal que no atiende → 404, sin mirar al equipo', async () => {

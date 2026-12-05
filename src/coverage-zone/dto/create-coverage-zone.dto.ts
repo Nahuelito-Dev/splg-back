@@ -14,10 +14,13 @@ import {
   Max,
   MaxLength,
 } from 'class-validator';
-import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
+import { ApiPropertyOptional, ApiProperty, OmitType } from '@nestjs/swagger';
 import { TextoNoVacio } from '../../common/decorators/texto-no-vacio.decorator';
 import { EsAnilloGeografico } from '../../common/validators/es-anillo-geografico.validator';
-import { EsRecargoValido } from '../validators/es-recargo-valido.validator';
+import {
+  EsRecargoValido,
+  EsRecargoValidoV1,
+} from '../validators/es-recargo-valido.validator';
 import { EsPosteriorA } from '../validators/es-posterior-a.validator';
 import { CoverageZoneSurchargeType } from '../entities/coverage-zone.entity';
 
@@ -143,4 +146,42 @@ export class CreateCoverageZoneDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+}
+
+/**
+ * Alta de `POST /v1/coverage-zones`, congelada: lo de la versión actual sin los
+ * topes que se sumaron después (nombre no vacío, prioridad hasta 9999, recargo
+ * con dos decimales y con el máximo de la columna).
+ */
+export class CreateCoverageZoneV1Dto extends OmitType(CreateCoverageZoneDto, [
+  'name',
+  'surchargeValue',
+  'priority',
+] as const) {
+  @ApiProperty({ example: 'Villa Lanús' })
+  @IsString()
+  @MaxLength(120)
+  name!: string;
+
+  @ApiPropertyOptional({
+    example: 10,
+    default: 0,
+    description:
+      'Monto (fixed) o porcentaje 0-100 (percentage) del recargo de esta zona.',
+  })
+  @ValidateIf((_, valor) => valor !== undefined)
+  @IsNumber()
+  @EsRecargoValidoV1()
+  surchargeValue?: number;
+
+  @ApiPropertyOptional({
+    default: 0,
+    description:
+      'Desempate entre zonas superpuestas: gana la de mayor prioridad (y, a ' +
+      'igual prioridad, la de menor área).',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  priority?: number;
 }

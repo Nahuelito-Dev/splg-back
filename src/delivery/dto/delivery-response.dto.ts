@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { UserResponseDto } from '../../users/dto/user-response.dto';
 
 /**
@@ -32,6 +32,14 @@ export class DeliveryResponseDto {
     description: 'Presencia: true mientras el chofer está en línea en su app',
   })
   isAvailable!: boolean;
+  @ApiProperty({
+    deprecated: true,
+    description:
+      'Deprecado, se mantiene por compatibilidad con paneles existentes: ' +
+      'alias de `isEnabled` (NO de `isAvailable`). Usar `isEnabled` para la ' +
+      'habilitación e `isAvailable` para si está en línea.',
+  })
+  isActive!: boolean;
   @ApiProperty() balance!: number;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   createdAt!: Date | null;
@@ -45,3 +53,8 @@ export class DeliveryResponseDto {
   })
   user?: UserResponseDto;
 }
+
+/** El perfil de chofer de la v3: sin `isActive`, que quedó sólo en las versiones congeladas. */
+export class DeliveryResponseV3Dto extends OmitType(DeliveryResponseDto, [
+  'isActive',
+] as const) {}

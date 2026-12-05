@@ -2,9 +2,15 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateCoverageZoneDto } from '../dto/create-coverage-zone.dto';
 import { UpdateCoverageZoneDto } from '../dto/update-coverage-zone.dto';
+import { CreateCoverageZoneV1Dto } from '../dto/create-coverage-zone.dto';
+import { UpdateCoverageZoneV1Dto } from '../dto/update-coverage-zone.dto';
 
 async function erroresDeRecargo(
-  clase: typeof CreateCoverageZoneDto | typeof UpdateCoverageZoneDto,
+  clase:
+    | typeof CreateCoverageZoneDto
+    | typeof UpdateCoverageZoneDto
+    | typeof CreateCoverageZoneV1Dto
+    | typeof UpdateCoverageZoneV1Dto,
   body: object,
 ): Promise<string[]> {
   const errores = await validate(plainToInstance(clase, body));
@@ -96,5 +102,55 @@ describe('CreateCoverageZoneDto · nombre y prioridad', () => {
     );
     expect(await erroresDe({ priority: -1 }, 'priority')).not.toEqual([]);
     expect(await erroresDe({ priority: 9999 }, 'priority')).toEqual([]);
+  });
+});
+
+describe('DTOs de la v1 (congelados): sin los topes de la v3', () => {
+  it.each([CreateCoverageZoneV1Dto, UpdateCoverageZoneV1Dto])(
+    'el recargo acepta más decimales y un monto sin tope, pero no negativos',
+    async (clase) => {
+      expect(await erroresDeRecargo(clase, { surchargeValue: 1e9 })).toEqual(
+        [],
+      );
+      expect(await erroresDeRecargo(clase, { surchargeValue: -1 })).toEqual([
+        'surchargeValue: un recargo no puede ser negativo',
+      ]);
+    },
+  );
+
+  it('el alta acepta prioridad 10000 y nombre en blanco, y no recorta el nombre', async () => {
+    const dto = plainToInstance(CreateCoverageZoneV1Dto, {
+      name: '  ',
+      polygon: [
+        [-55.9, -27.36],
+        [-55.88, -27.36],
+        [-55.88, -27.38],
+      ],
+      priority: 10000,
+    });
+    expect(dto.name).toBe('  ');
+    expect(await validate(dto)).toEqual([]);
+  });
+
+  it('la edición acepta prioridad 10000 y mantiene la vigencia con null', async () => {
+    const dto = plainToInstance(UpdateCoverageZoneV1Dto, {
+      priority: 10000,
+      validFrom: null,
+    });
+    expect(await validate(dto)).toEqual([]);
+  });
+
+  it('la edición v1 sigue validando lo común: prioridad negativa y vigencia', async () => {
+    const errores = await validate(
+      plainToInstance(UpdateCoverageZoneV1Dto, {
+        priority: -1,
+        validFrom: '2026-10-01T00:00:00Z',
+        validUntil: '2026-09-01T00:00:00Z',
+      }),
+    );
+    expect(errores.map((e) => e.property).sort()).toEqual([
+      'priority',
+      'validUntil',
+    ]);
   });
 });

@@ -304,8 +304,9 @@ describe('Bandeja de la empresa: matriz HTTP (v2)', () => {
     ruta: string,
     rol: RoleType | null,
     body?: object,
+    version: 'v2' | 'v3' = 'v2',
   ) => {
-    const r = request(app.getHttpServer())[metodo](`/api/v2${ruta}`);
+    const r = request(app.getHttpServer())[metodo](`/api/${version}${ruta}`);
     if (rol) r.set('Authorization', 'Bearer x').set('x-rol', rol);
     return body ? r.send(body) : r;
   };
@@ -595,6 +596,61 @@ describe('Bandeja de la empresa: matriz HTTP (v2)', () => {
       permisos = ['mensajes.clientes'];
       chatHabilitado = false;
       expect(await resultado(llamar('get', ruta, ADMIN))).toEqual([
+        403,
+        'MODULE_DISABLED',
+      ]);
+    });
+
+    it('GET /v3/conversations/:id/assignees: 200 con el correo, 400, 401, 403 (rol, permiso, módulo), 404', async () => {
+      const ruta = `/conversations/${ID}/assignees`;
+      const v3 = (r: string, rol: RoleType | null) =>
+        llamar('get', r, rol, undefined, 'v3');
+      equipo.paraAsignar.mockResolvedValueOnce([
+        {
+          userId: UUID,
+          fullName: 'Lucía Gómez',
+          email: 'lucia@empresa.com',
+          photoUrl: 'https://f/1',
+        },
+      ]);
+      const ok = await v3(ruta, ADMIN);
+      expect([ok.status, ok.body]).toEqual([
+        200,
+        {
+          items: [
+            {
+              userId: UUID,
+              fullName: 'Lucía Gómez',
+              email: 'lucia@empresa.com',
+              photoUrl: 'https://f/1',
+            },
+          ],
+        },
+      ]);
+      expect(equipo.paraAsignar).toHaveBeenLastCalledWith(
+        expect.objectContaining({ distributorId: 'dist-a' }),
+        ID,
+        true,
+      );
+      expect(
+        await resultado(v3('/conversations/abc/assignees', ADMIN)),
+      ).toEqual([400, 'INVALID_ID']);
+      equipo.paraAsignar.mockRejectedValueOnce(
+        new ConversacionNoEncontradaError(),
+      );
+      expect(await resultado(v3(ruta, ADMIN))).toEqual([404, null]);
+      expect(await resultado(v3(ruta, null))).toEqual([401, null]);
+      for (const rol of [CLIENTE, CHOFER, SUPER]) {
+        expect(await resultado(v3(ruta, rol))).toEqual([403, null]);
+      }
+      permisos = ['mensajes.configurar'];
+      expect(await resultado(v3(ruta, ADMIN))).toEqual([
+        403,
+        'PERMISSION_DENIED',
+      ]);
+      permisos = ['mensajes.clientes'];
+      chatHabilitado = false;
+      expect(await resultado(v3(ruta, ADMIN))).toEqual([
         403,
         'MODULE_DISABLED',
       ]);

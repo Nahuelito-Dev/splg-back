@@ -1,6 +1,15 @@
 import { IsOptional, IsISO8601 } from 'class-validator';
-import { ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
-import { CreateCoverageZoneDto } from './create-coverage-zone.dto';
+import {
+  ApiPropertyOptional,
+  IntersectionType,
+  OmitType,
+  PartialType,
+  PickType,
+} from '@nestjs/swagger';
+import {
+  CreateCoverageZoneDto,
+  CreateCoverageZoneV1Dto,
+} from './create-coverage-zone.dto';
 import { EsPosteriorA } from '../validators/es-posterior-a.validator';
 
 /**
@@ -43,3 +52,22 @@ export class UpdateCoverageZoneDto extends PartialType(
   @EsPosteriorA('validFrom')
   validUntil?: string | null;
 }
+
+/**
+ * Edición de `PATCH /v1/coverage-zones/:id`, congelada: lo de la versión actual
+ * con el nombre, el recargo y la prioridad de la alta v1 (sin los topes nuevos).
+ */
+export class UpdateCoverageZoneV1Dto extends IntersectionType(
+  OmitType(UpdateCoverageZoneDto, [
+    'name',
+    'surchargeValue',
+    'priority',
+  ] as const),
+  PartialType(
+    PickType(CreateCoverageZoneV1Dto, [
+      'name',
+      'surchargeValue',
+      'priority',
+    ] as const),
+  ),
+) {}

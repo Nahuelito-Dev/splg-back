@@ -30,6 +30,15 @@ function tipoDe(objeto: unknown): CoverageZoneSurchargeType | undefined {
  * validador a medida.
  */
 export function EsRecargoValido(opciones?: ValidationOptions) {
+  return recargoValido(true, opciones);
+}
+
+/** Como `EsRecargoValido`, sin el tope de la columna: la validación de la v1, congelada. */
+export function EsRecargoValidoV1(opciones?: ValidationOptions) {
+  return recargoValido(false, opciones);
+}
+
+function recargoValido(conTope: boolean, opciones?: ValidationOptions) {
   return function (objeto: object, propiedad: string) {
     registerDecorator({
       name: 'esRecargoValido',
@@ -39,7 +48,7 @@ export function EsRecargoValido(opciones?: ValidationOptions) {
       validator: {
         validate: (valor: unknown, args: ValidationArguments) => {
           if (typeof valor !== 'number' || Number.isNaN(valor)) return false;
-          if (valor < 0 || valor > RECARGO_MAXIMO) return false;
+          if (valor < 0 || (conTope && valor > RECARGO_MAXIMO)) return false;
           if (tipoDe(args.object) === CoverageZoneSurchargeType.PERCENTAGE) {
             return valor <= 100;
           }
@@ -49,6 +58,11 @@ export function EsRecargoValido(opciones?: ValidationOptions) {
           const tipo = tipoDe(args.object);
           if (tipo === CoverageZoneSurchargeType.PERCENTAGE) {
             return 'surchargeValue: un recargo porcentual tiene que estar entre 0 y 100';
+          }
+          if (!conTope) {
+            return tipo === CoverageZoneSurchargeType.FIXED
+              ? 'surchargeValue: un recargo fijo no puede ser negativo'
+              : 'surchargeValue: un recargo no puede ser negativo';
           }
           return tipo === CoverageZoneSurchargeType.FIXED
             ? `surchargeValue: un recargo fijo tiene que estar entre 0 y ${RECARGO_MAXIMO}`

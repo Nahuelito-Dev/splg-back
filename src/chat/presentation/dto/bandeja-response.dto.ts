@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import {
   Channel,
   ConversationClosedReason,
@@ -553,6 +553,19 @@ export class InboxAssigneeListResponseDto {
     description: 'Ordenadas por nombre',
   })
   items!: InboxAssigneeOptionDto[];
+}
+
+/** Opción de asignación de la v2, congelada: sin el correo que sumó la v3. */
+export class InboxAssigneeOptionV2Dto extends OmitType(InboxAssigneeOptionDto, [
+  'email',
+] as const) {}
+
+export class InboxAssigneeListResponseV2Dto {
+  @ApiProperty({
+    type: [InboxAssigneeOptionV2Dto],
+    description: 'Ordenadas por nombre',
+  })
+  items!: InboxAssigneeOptionV2Dto[];
 }
 
 export class InboxListResponseDto {

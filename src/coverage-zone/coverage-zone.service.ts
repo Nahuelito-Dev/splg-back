@@ -12,8 +12,14 @@ import {
   CoverageZoneSurchargeType,
   PoligonoGeoJson,
 } from './entities/coverage-zone.entity';
-import { CreateCoverageZoneDto } from './dto/create-coverage-zone.dto';
-import { UpdateCoverageZoneDto } from './dto/update-coverage-zone.dto';
+import {
+  CreateCoverageZoneDto,
+  CreateCoverageZoneV1Dto,
+} from './dto/create-coverage-zone.dto';
+import {
+  UpdateCoverageZoneDto,
+  UpdateCoverageZoneV1Dto,
+} from './dto/update-coverage-zone.dto';
 import {
   CoverageCheckResponseDto,
   CoverageZoneResumenDto,
@@ -98,10 +104,19 @@ export class CoverageZoneService {
   }
 
   /** `percentage` sólo admite 0-100; `fixed` sólo no puede ser negativo. */
-  private validarRecargo(type: CoverageZoneSurchargeType, value: number): void {
-    if (value < 0 || value > RECARGO_MAXIMO) {
+  private validarRecargo(
+    type: CoverageZoneSurchargeType,
+    value: number,
+    conTopes: boolean,
+  ): void {
+    if (conTopes && (value < 0 || value > RECARGO_MAXIMO)) {
       throw new BadRequestException(
         `Valor del recargo: un recargo tiene que estar entre 0 y ${RECARGO_MAXIMO}`,
+      );
+    }
+    if (!conTopes && value < 0) {
+      throw new BadRequestException(
+        'Valor del recargo: un recargo no puede ser negativo',
       );
     }
     if (type === CoverageZoneSurchargeType.PERCENTAGE && value > 100) {
@@ -148,18 +163,24 @@ export class CoverageZoneService {
     }
   }
 
+  /**
+   * `conTopes` (por omisión) aplica las reglas de la v3: nombre no vacío y
+   * recargo hasta el máximo de la columna. `POST /v1/coverage-zones`, congelada,
+   * pasa `false` y deja que la base resuelva lo que antes resolvía ella.
+   */
   async create(
-    dto: CreateCoverageZoneDto,
+    dto: CreateCoverageZoneDto | CreateCoverageZoneV1Dto,
     distributorId: string,
+    conTopes = true,
   ): Promise<CoverageZone> {
-    this.validarNombre(dto.name);
+    if (conTopes) this.validarNombre(dto.name);
     const area = this.toGeoJsonPolygon(dto.polygon);
     await this.validarPoligono(area);
 
     const surchargeType =
       dto.surchargeType ?? CoverageZoneSurchargeType.PERCENTAGE;
     const surchargeValue = dto.surchargeValue ?? 0;
-    this.validarRecargo(surchargeType, surchargeValue);
+    this.validarRecargo(surchargeType, surchargeValue, conTopes);
 
     const validFrom = this.parseFechaVigencia(dto.validFrom, 'desde');
     const validUntil = this.parseFechaVigencia(dto.validUntil, 'hasta');
@@ -290,13 +311,14 @@ export class CoverageZoneService {
 
   async update(
     id: string,
-    dto: UpdateCoverageZoneDto,
+    dto: UpdateCoverageZoneDto | UpdateCoverageZoneV1Dto,
     distributorId: string,
+    conTopes = true,
   ): Promise<CoverageZone> {
     // Pertenencia al tenant: de otra distribuidora, no existe (404).
     const actual = await this.findOne(id, distributorId);
 
-    if (dto.name !== undefined) this.validarNombre(dto.name);
+    if (conTopes && dto.name !== undefined) this.validarNombre(dto.name);
     const area = dto.polygon ? this.toGeoJsonPolygon(dto.polygon) : undefined;
     if (area) await this.validarPoligono(area);
 
@@ -313,7 +335,7 @@ export class CoverageZoneService {
     // seguir respetando el rango 0-100.
     const surchargeType = dto.surchargeType ?? actual.surchargeType;
     const surchargeValue = dto.surchargeValue ?? actual.surchargeValue;
-    this.validarRecargo(surchargeType, surchargeValue);
+    this.validarRecargo(surchargeType, surchargeValue, conTopes);
 
     const validFrom =
       dto.validFrom !== undefined

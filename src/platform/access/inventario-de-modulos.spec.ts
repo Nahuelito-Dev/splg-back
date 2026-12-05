@@ -238,6 +238,7 @@ const ATADAS: Record<string, string> = {
   'GET /v2/conversations/summary': 'chat',
   'GET /v2/conversations/:id': 'chat',
   'GET /v2/conversations/:id/assignees': 'chat',
+  'GET /v3/conversations/:id/assignees': 'chat',
   'GET /v2/conversations/:id/messages': 'chat',
   'GET /v2/conversations/:id/suggestions': 'chat',
   'POST /v2/conversations/:id/mentions/read': 'chat',
