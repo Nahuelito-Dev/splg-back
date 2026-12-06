@@ -10,6 +10,7 @@ import {
 import { ProcessRun } from './entities/process-run.entity';
 import { ProcessRunService } from './process-run.service';
 import type { AdminNotification } from '../admin-notifications/entities/admin-notification.entity';
+import type { User } from '../users/entities/user.entity';
 
 const AHORA = new Date('2026-11-03T12:00:00Z');
 
@@ -64,6 +65,7 @@ function armar(respuestas: ProcessRun[][]) {
     repo as unknown as Repository<ProcessRun>,
     config as unknown as ConfigService,
     {} as Repository<AdminNotification>,
+    {} as Repository<User>,
   );
   return { service, qb, repo };
 }
@@ -363,16 +365,78 @@ describe('ProcessRunService', () => {
 describe('ProcessRunService.detalle (monitor O1)', () => {
   const RUN = '6b1e2a40-9c3d-4e5f-8a7b-1c2d3e4f5a6b';
 
-  function conDetalle(run: ProcessRun | null, avisos: AdminNotification[]) {
+  function conDetalle(
+    run: ProcessRun | null,
+    avisos: AdminNotification[],
+    usuario: User | null = null,
+  ) {
     const runs = { findOne: jest.fn().mockResolvedValue(run) };
     const repoAvisos = { find: jest.fn().mockResolvedValue(avisos) };
+    const usuarios = { findOne: jest.fn().mockResolvedValue(usuario) };
     const service = new ProcessRunService(
       runs as unknown as Repository<ProcessRun>,
       { get: jest.fn() } as unknown as ConfigService,
       repoAvisos as unknown as Repository<AdminNotification>,
+      usuarios as unknown as Repository<User>,
     );
-    return { service, runs, repoAvisos };
+    return { service, runs, repoAvisos, usuarios };
   }
+
+  const manual = () =>
+    corrida({ runId: RUN, trigger: RunTrigger.MANUAL, requestedBy: 'u-ana' });
+
+  it('quién la pidió: nombre y correo en una sola consulta, incluidas las bajas', async () => {
+    const { service, usuarios } = conDetalle(manual(), [], {
+      userId: 'u-ana',
+      fullName: 'Ana Plataforma',
+      email: 'ana@splg.com',
+      firebaseUid: 'secreto',
+      deletedAt: new Date('2026-11-01T00:00:00Z'),
+    } as User);
+    const dto = await service.detalle(RUN);
+    expect(dto.requestedBy).toBe('u-ana');
+    expect(dto.requestedByUser).toEqual({
+      userId: 'u-ana',
+      fullName: 'Ana Plataforma',
+      email: 'ana@splg.com',
+    });
+    expect(usuarios.findOne).toHaveBeenCalledTimes(1);
+    expect(usuarios.findOne).toHaveBeenCalledWith({
+      where: { userId: 'u-ana' },
+      select: { userId: true, fullName: true, email: true },
+      withDeleted: true,
+    });
+  });
+
+  it('cuenta sin nombre ni correo: los dos van en null', async () => {
+    const { service } = conDetalle(manual(), [], { userId: 'u-ana' } as User);
+    expect((await service.detalle(RUN)).requestedByUser).toEqual({
+      userId: 'u-ana',
+      fullName: null,
+      email: null,
+    });
+  });
+
+  it('usuario eliminado: queda el id y `requestedByUser` en null', async () => {
+    const { service } = conDetalle(manual(), []);
+    const dto = await service.detalle(RUN);
+    expect(dto.requestedBy).toBe('u-ana');
+    expect(dto.requestedByUser).toBeNull();
+  });
+
+  it('sin quien la pidiera no consulta usuarios', async () => {
+    const { service, usuarios } = conDetalle(corrida({ runId: RUN }), []);
+    expect((await service.detalle(RUN)).requestedByUser).toBeNull();
+    expect(usuarios.findOne).not.toHaveBeenCalled();
+  });
+
+  it('el detalle de la v2 no cambia: sin `requestedByUser` ni consulta de usuarios', async () => {
+    const { service, usuarios } = conDetalle(manual(), []);
+    const dto = await service.detalleV2(RUN);
+    expect(dto.requestedBy).toBe('u-ana');
+    expect(dto).not.toHaveProperty('requestedByUser');
+    expect(usuarios.findOne).not.toHaveBeenCalled();
+  });
 
   it('devuelve la corrida completa con los avisos de su traza', async () => {
     const run = corrida({
@@ -408,6 +472,7 @@ describe('ProcessRunService.detalle (monitor O1)', () => {
       status: 'partial',
       trigger: 'webhook',
       requestedBy: null,
+      requestedByUser: null,
       instance: 'h:1',
       durationMs: 1000,
       counters: { processed: 2, errors: 1 },

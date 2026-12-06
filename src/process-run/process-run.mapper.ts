@@ -2,10 +2,13 @@ import { CATALOGO } from './domain/process-catalog';
 import { AdminNotification } from '../admin-notifications/entities/admin-notification.entity';
 import {
   ProcessRunDetailResponseDto,
+  ProcessRunDetailV2ResponseDto,
+  ProcessRunRequesterDto,
   ProcessRunResponseDto,
 } from './dto/process-run-response.dto';
 import { ProcessRun } from './entities/process-run.entity';
 import { sanitizarError } from './domain/sanitizar-error';
+import { User } from '../users/entities/user.entity';
 
 export class ProcessRunMapper {
   /**
@@ -34,12 +37,12 @@ export class ProcessRunMapper {
   }
 
   /** El detalle completo: sólo lo ve el administrador general. */
-  static toDetailDto(
+  static toDetailV2Dto(
     run: ProcessRun,
     avisos: AdminNotification[],
-  ): ProcessRunDetailResponseDto {
+  ): ProcessRunDetailV2ResponseDto {
     const dto = Object.assign(
-      new ProcessRunDetailResponseDto(),
+      new ProcessRunDetailV2ResponseDto(),
       ProcessRunMapper.toDto(run, true),
     );
     dto.durationMs = run.durationMs ?? dto.durationMs;
@@ -55,6 +58,30 @@ export class ProcessRunMapper {
       distributorId: a.distributorId,
       createdAt: a.createdAt,
     }));
+    return dto;
+  }
+
+  static toDetailDto(
+    run: ProcessRun,
+    avisos: AdminNotification[],
+    solicitante: User | null,
+  ): ProcessRunDetailResponseDto {
+    return Object.assign(
+      new ProcessRunDetailResponseDto(),
+      ProcessRunMapper.toDetailV2Dto(run, avisos),
+      {
+        requestedByUser: solicitante
+          ? ProcessRunMapper.toRequesterDto(solicitante)
+          : null,
+      },
+    );
+  }
+
+  private static toRequesterDto(user: User): ProcessRunRequesterDto {
+    const dto = new ProcessRunRequesterDto();
+    dto.userId = user.userId;
+    dto.fullName = user.fullName ?? null;
+    dto.email = user.email ?? null;
     return dto;
   }
 }

@@ -21,6 +21,7 @@ import {
 } from './domain/process-health';
 import {
   ProcessRunDetailResponseDto,
+  ProcessRunDetailV2ResponseDto,
   ProcessRunListResponseDto,
   ProcessSummaryItemDto,
   ProcessSummaryResponseDto,
@@ -30,6 +31,7 @@ import { ProcessRun } from './entities/process-run.entity';
 import { ProcessRunMapper } from './process-run.mapper';
 import { AdminNotification } from '../admin-notifications/entities/admin-notification.entity';
 import { conCodigo } from '../common/errors/con-codigo';
+import { User } from '../users/entities/user.entity';
 
 /** Cuántos avisos de la misma traza trae el detalle de una corrida. */
 export const AVISOS_DEL_DETALLE = 50;
@@ -53,6 +55,8 @@ export class ProcessRunService {
     private readonly config: ConfigService,
     @InjectRepository(AdminNotification)
     private readonly avisos: Repository<AdminNotification>,
+    @InjectRepository(User)
+    private readonly usuarios: Repository<User>,
   ) {}
 
   get cuelgaMinutos(): number {
@@ -339,11 +343,32 @@ export class ProcessRunService {
   }
 
   /**
-   * Una corrida con todo su detalle (DISENO-OBSERVABILIDAD §7.1) y los avisos
-   * de la bandeja que salieron de su misma traza. 404 `PROCESS_RUN_NOT_FOUND`
-   * si no existe (o ya se purgó).
+   * Una corrida con todo su detalle (DISENO-OBSERVABILIDAD §7.1), los avisos
+   * de la bandeja que salieron de su misma traza y quién la pidió. 404
+   * `PROCESS_RUN_NOT_FOUND` si no existe (o ya se purgó).
    */
   async detalle(runId: string): Promise<ProcessRunDetailResponseDto> {
+    const { run, avisos } = await this.corridaConAvisos(runId);
+    // `withDeleted`: una cuenta dada de baja sigue siendo quien la pidió.
+    const solicitante = run.requestedBy
+      ? await this.usuarios.findOne({
+          where: { userId: run.requestedBy },
+          select: { userId: true, fullName: true, email: true },
+          withDeleted: true,
+        })
+      : null;
+    return ProcessRunMapper.toDetailDto(run, avisos, solicitante);
+  }
+
+  /** El detalle de la v2 (congelada): sin los datos de quien la pidió. */
+  async detalleV2(runId: string): Promise<ProcessRunDetailV2ResponseDto> {
+    const { run, avisos } = await this.corridaConAvisos(runId);
+    return ProcessRunMapper.toDetailV2Dto(run, avisos);
+  }
+
+  private async corridaConAvisos(
+    runId: string,
+  ): Promise<{ run: ProcessRun; avisos: AdminNotification[] }> {
     const run = await this.runs.findOne({ where: { runId } });
     if (!run) {
       throw conCodigo(
@@ -360,6 +385,6 @@ export class ProcessRunService {
           take: AVISOS_DEL_DETALLE,
         })
       : [];
-    return ProcessRunMapper.toDetailDto(run, avisos);
+    return { run, avisos };
   }
 }

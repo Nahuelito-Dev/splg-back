@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, OmitType } from '@nestjs/swagger';
 import {
   ProcessHealth,
   ProcessName,
@@ -148,6 +148,23 @@ export class ProcessRunNotificationDto {
   createdAt!: Date;
 }
 
+/** Quién pidió una corrida manual, aunque la cuenta esté dada de baja. */
+export class ProcessRunRequesterDto {
+  @ApiProperty({ format: 'uuid' })
+  userId!: string;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'Ana Plataforma',
+    description: '`null` si la cuenta no tiene nombre cargado',
+  })
+  fullName!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, example: 'ana@splg.com' })
+  email!: string | null;
+}
+
 /** Detalle de una corrida (DISENO-OBSERVABILIDAD §7.1). */
 export class ProcessRunDetailResponseDto extends ProcessRunResponseDto {
   @ApiProperty({
@@ -213,4 +230,18 @@ export class ProcessRunDetailResponseDto extends ProcessRunResponseDto {
     description: 'Avisos de la bandeja con la misma traza',
   })
   notifications!: ProcessRunNotificationDto[];
+
+  @ApiProperty({
+    type: ProcessRunRequesterDto,
+    nullable: true,
+    description:
+      'Los datos de `requestedBy`, también si la cuenta está dada de baja. `null` si la corrida no la pidió nadie (`requestedBy` nulo) o si esa cuenta ya no existe',
+  })
+  requestedByUser!: ProcessRunRequesterDto | null;
 }
+
+/** El detalle que sirve la v2 (congelada): sin `requestedByUser`. */
+export class ProcessRunDetailV2ResponseDto extends OmitType(
+  ProcessRunDetailResponseDto,
+  ['requestedByUser'] as const,
+) {}
