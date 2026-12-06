@@ -16,6 +16,7 @@ import { AdminModule } from '../admin/admin.module';
 import { EmployeeModule } from '../employee/employee.module';
 import { RepurchaseModule } from '../repurchase/repurchase.module';
 import { DistributorModule } from '../distributor/distributor.module';
+import { EmailModule } from '../email/email.module';
 
 /**
  * El alta de usuarios y el alta de cuenta de un empleado. Depende de los dueños de cada tabla (usuario y los
@@ -31,6 +32,7 @@ import { DistributorModule } from '../distributor/distributor.module';
     DeliveryModule,
     AdminModule,
     DistributorModule,
+    EmailModule,
     EmployeeModule,
     RepurchaseModule, // CU-143: consumo declarado al registrarse
   ],

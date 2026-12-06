@@ -16,8 +16,6 @@ import { EmailOutbox } from './outbox/entities/email-outbox.entity';
 import { NotificationLog } from '../notification-log/entities/notification-log.entity';
 import { EmailTemplateProvider } from './email-template.provider';
 import { EnlacesDeLaApp } from './enlaces-de-la-app';
-import { BienvenidaListener } from './bienvenida.listener';
-import { VerificacionDeCorreoListener } from './verificacion-de-correo.listener';
 import { MarcasDeCorreo } from './marcas-de-correo.service';
 
 @Module({
@@ -32,8 +30,6 @@ import { MarcasDeCorreo } from './marcas-de-correo.service';
     EmailService,
     EmailTemplateProvider,
     EnlacesDeLaApp,
-    BienvenidaListener,
-    VerificacionDeCorreoListener,
     MarcasDeCorreo,
     EmailOutboxService,
     EmailOutboxWorker,

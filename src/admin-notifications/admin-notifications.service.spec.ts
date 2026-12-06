@@ -1,6 +1,11 @@
 import { ContextoDeTraza } from '../common/traza/contexto-de-traza';
 import { NotFoundException } from '@nestjs/common';
-import { EntityManager, IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
+import { AdminService } from '../admin/admin.service';
+import { EmailSenderPort } from '../email/ports/email-sender.port';
+import { EnlacesDeLaApp } from '../email/enlaces-de-la-app';
+import { MarcasDeCorreo } from '../email/marcas-de-correo.service';
+import { marcaDeDistribuidora } from '../email/layout/marca-de-correo';
 import { NotificarAdminEvent } from '../common/events/notificar-admin.event';
 import { AdminNotificationsService } from './admin-notifications.service';
 import { AdminNotification } from './entities/admin-notification.entity';
@@ -90,6 +95,11 @@ describe('AdminNotificationsService', () => {
     insert: jest.Mock;
   };
   let service: AdminNotificationsService;
+  let emailSender: { send: jest.Mock };
+  let admins: { emailsDeAdminsActivos: jest.Mock };
+  let manager: EntityManager;
+  let savepoints: jest.Mock;
+  let orden: string[];
 
   beforeEach(() => {
     avisos = {
@@ -108,9 +118,41 @@ describe('AdminNotificationsService', () => {
       save: jest.fn((x: unknown) => Promise.resolve(x)),
       insert: jest.fn().mockResolvedValue({}),
     };
+    orden = [];
+    savepoints = jest.fn((fn: (tx: EntityManager) => Promise<unknown>) =>
+      fn(manager),
+    );
+    manager = {
+      getRepository: jest.fn(() => avisos),
+      transaction: savepoints,
+    } as unknown as EntityManager;
+    const dataSource = {
+      transaction: (fn: (tx: EntityManager) => Promise<unknown>) => {
+        orden.push('transaccion');
+        return fn(manager);
+      },
+    } as unknown as DataSource;
+    admins = {
+      emailsDeAdminsActivos: jest.fn(() => {
+        orden.push('admins');
+        return Promise.resolve([]);
+      }),
+    };
+    emailSender = { send: jest.fn().mockResolvedValue(undefined) };
     service = new AdminNotificationsService(
+      dataSource,
       avisos as unknown as Repository<AdminNotification>,
       lecturas as unknown as Repository<AdminNotificationRead>,
+      admins as unknown as AdminService,
+      emailSender as unknown as EmailSenderPort,
+      {
+        panel: (ruta: string) => `https://panel.test/${ruta}`,
+      } as unknown as EnlacesDeLaApp,
+      {
+        deDistribuidora: jest
+          .fn()
+          .mockResolvedValue(marcaDeDistribuidora('Gas del Sur', {})),
+      } as unknown as MarcasDeCorreo,
     );
   });
 
@@ -168,6 +210,92 @@ describe('AdminNotificationsService', () => {
       expect(transaccion).toHaveBeenCalledTimes(1);
     });
 
+    it('encola un correo por admin con la transacción del aviso, sin marcar emailed_at (lo marca la cola al enviar)', async () => {
+      admins.emailsDeAdminsActivos.mockResolvedValue(['A@x.com', 'b@x.com']);
+
+      const guardado = await service.registrar(evento({ email: true }));
+
+      expect(emailSender.send).toHaveBeenCalledTimes(2);
+      expect(emailSender.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          manager,
+          adminNotificationId: 'n-1',
+          dedupeKey: 'admin-notification:n-1:a@x.com',
+        }),
+      );
+      expect(avisos.save).toHaveBeenCalledTimes(1);
+      expect(guardado?.emailedAt).toBeNull();
+    });
+
+    it('lee los admins antes de abrir la transacción (dentro, otra conexión del pool podría no llegar nunca)', async () => {
+      admins.emailsDeAdminsActivos.mockImplementation(() => {
+        orden.push('admins');
+        return Promise.resolve(['a@x.com']);
+      });
+
+      await service.registrar(evento({ email: true }));
+
+      expect(orden).toEqual(['admins', 'transaccion']);
+    });
+
+    it('si encolar falla, el aviso queda en la bandeja igual (sin correo) y no se propaga', async () => {
+      admins.emailsDeAdminsActivos.mockResolvedValue(['a@x.com']);
+      emailSender.send.mockRejectedValue(new Error('cola caída'));
+
+      const guardado = await service.registrar(evento({ email: true }));
+
+      expect(guardado?.notificationId).toBe('n-1');
+      // El encolado fue en su savepoint: deshacerlo no deshace el aviso.
+      expect(savepoints).toHaveBeenCalledTimes(1);
+    });
+
+    it('el correo lleva el enlace al panel; sin destino, sin enlace', async () => {
+      admins.emailsDeAdminsActivos.mockResolvedValue(['a@x.com']);
+      await service.registrar(evento({ email: true }));
+      await service.registrar(evento({ email: true, link: null }));
+
+      const [conDestino, sinDestino] = emailSender.send.mock.calls.map(
+        ([correo]: [{ text: string }]) => correo.text,
+      );
+      expect(conDestino).toContain('https://panel.test/');
+      expect(sinDestino).not.toContain('https://panel.test/');
+    });
+
+    it('un fallo al encolar que no es un Error también se registra sin romper', async () => {
+      admins.emailsDeAdminsActivos.mockResolvedValue(['a@x.com']);
+      emailSender.send.mockRejectedValue('cola caída');
+
+      await expect(service.registrar(evento({ email: true }))).resolves.toEqual(
+        expect.objectContaining({ notificationId: 'n-1' }),
+      );
+    });
+
+    it('si no se pueden leer los admins, el aviso se guarda igual, sin correo', async () => {
+      admins.emailsDeAdminsActivos.mockRejectedValue(new Error('base caída'));
+
+      const guardado = await service.registrar(evento({ email: true }));
+
+      expect(guardado?.notificationId).toBe('n-1');
+      expect(emailSender.send).not.toHaveBeenCalled();
+    });
+
+    it('un aviso sin correo, para una persona o de la plataforma no busca admins ni encola', async () => {
+      await service.registrar(evento());
+      await service.registrar(evento({ email: true, recipientUserId: 'u2' }));
+      await service.registrar(evento({ email: true, distributorId: null }));
+
+      expect(admins.emailsDeAdminsActivos).not.toHaveBeenCalled();
+      expect(emailSender.send).not.toHaveBeenCalled();
+    });
+
+    it('un aviso repetido no lee admins ni abre transacción', async () => {
+      avisos.findOne.mockResolvedValue({ notificationId: 'previo' });
+
+      await service.registrar(evento({ email: true }));
+
+      expect(admins.emailsDeAdminsActivos).not.toHaveBeenCalled();
+      expect(orden).toEqual([]);
+    });
     it('guarda el aviso con save (así lo audita la base) y devuelve la fila', async () => {
       const guardado = await service.registrar(evento());
 
@@ -282,17 +410,6 @@ describe('AdminNotificationsService', () => {
 
       const [guardado] = avisos.save.mock.calls[0] as [AdminNotification];
       expect(guardado.title).toHaveLength(160);
-    });
-  });
-
-  describe('marcarCorreoEnviado', () => {
-    it('guarda emailedAt con save', async () => {
-      const a = fila('n-1');
-      await service.marcarCorreoEnviado(a);
-
-      expect(avisos.save).toHaveBeenCalledWith(
-        expect.objectContaining({ emailedAt: expect.any(Date) as unknown }),
-      );
     });
   });
 

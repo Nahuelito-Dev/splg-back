@@ -22,6 +22,7 @@ import type { Solicitante } from './politica-de-registro';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { ConsentimientoService } from './consentimiento/consentimiento.service';
 import { TopesDelPlanService } from '../platform/access/topes-del-plan.service';
+import { EmailService } from '../email/email.service';
 import { EVENTO_USUARIO_REGISTRADO } from './events/usuario-registrado.event';
 
 /**
@@ -65,6 +66,7 @@ describe('RegistroService', () => {
   let consumption: { calcularDeclaracion: jest.Mock };
   let consentimientos: { resolver: jest.Mock; registrar: jest.Mock };
   let topes: { asegurarLugar: jest.Mock };
+  let email: { sendWelcomeEmail: jest.Mock; sendVerificationEmail: jest.Mock };
   let service: RegistroService;
 
   beforeEach(() => {
@@ -102,6 +104,10 @@ describe('RegistroService', () => {
       registrar: jest.fn().mockResolvedValue(undefined),
     };
     topes = { asegurarLugar: jest.fn().mockResolvedValue(undefined) };
+    email = {
+      sendWelcomeEmail: jest.fn().mockResolvedValue(undefined),
+      sendVerificationEmail: jest.fn().mockResolvedValue(undefined),
+    };
     const dataSource = {
       transaction: (fn: (m: EntityManager) => Promise<unknown>) => fn(manager),
     };
@@ -120,6 +126,7 @@ describe('RegistroService', () => {
       consumption as unknown as ConsumptionService,
       consentimientos as unknown as ConsentimientoService,
       topes as unknown as TopesDelPlanService,
+      email as unknown as EmailService,
     );
   });
 
@@ -141,6 +148,30 @@ describe('RegistroService', () => {
     expect(eventos.emit).toHaveBeenCalledWith(
       EVENTO_USUARIO_REGISTRADO,
       expect.objectContaining({ userId: 'u1', rol: RoleType.CUSTOMER }),
+    );
+    expect(email.sendWelcomeEmail).toHaveBeenCalledWith(
+      'ana@correo.com',
+      'Ana',
+      manager,
+    );
+    expect(email.sendVerificationEmail).toHaveBeenCalledWith(
+      'ana@correo.com',
+      'Ana',
+      manager,
+      'u1',
+    );
+  });
+
+  it('si falla el encolado, el alta se rechaza y compensa Firebase', async () => {
+    email.sendVerificationEmail.mockRejectedValue(new Error('cola caída'));
+
+    await expect(
+      service.registrar(alta(), { tipo: 'anonimo' }),
+    ).rejects.toBeDefined();
+
+    expect(firebase.deleteUserSafe).toHaveBeenCalledWith(
+      'uid-nuevo',
+      expect.anything(),
     );
   });
 

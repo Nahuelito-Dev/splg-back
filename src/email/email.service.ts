@@ -321,6 +321,8 @@ export class EmailService {
         html: correo.html,
         text: correo.text,
         registro,
+        ...(emailData.manager ? { manager: emailData.manager } : {}),
+        ...(emailData.dedupeKey ? { dedupeKey: emailData.dedupeKey } : {}),
       });
     } catch (error) {
       // Encolar sólo falla si la base falla: ahí el correo no quedó guardado y
@@ -337,23 +339,24 @@ export class EmailService {
 
   /**
    * El correo con el link de verificación de Firebase, para quien acaba de
-   * registrarse. Lo llama un listener posterior al commit del alta: si no se
-   * puede encolar lanza (el emisor de eventos lo deja en el log de errores) y,
-   * como el alta ya está confirmada, el correo se pierde: es el límite de los
-   * listeners post-commit, que cierra T2 encolando dentro de la transacción del
-   * alta. Se encola con la plantilla y el nombre (el link es una credencial de un solo uso y no se guarda: lo
-   * genera la cola al enviar, con reintentos si Firebase o el envío fallan).
+   * registrarse. El alta le pasa su `manager`: así la fila de la cola sólo
+   * existe si también confirmó el usuario. Se encola con la plantilla y el
+   * nombre (el link es una credencial de un solo uso y no se guarda: lo genera
+   * la cola al enviar, con reintentos si Firebase o el envío fallan).
    */
   async sendVerificationEmail(
     email: string,
     displayName: string,
+    manager?: EntityManager,
+    recipientUserId?: string,
   ): Promise<void> {
     await this.sendEmail({
       to: email,
       template: 'email-verification',
       data: { displayName },
       sinDetalleDelError: true,
-      credencial: { params: { displayName } },
+      credencial: { params: { displayName }, recipientUserId },
+      manager,
     });
   }
 
@@ -449,8 +452,12 @@ export class EmailService {
     return this.templates.renderCorreo(template, data);
   }
 
-  /** Lo llama un listener posterior al commit del alta (mismo límite que `sendVerificationEmail`). */
-  async sendWelcomeEmail(email: string, displayName: string): Promise<void> {
+  /** Se encola dentro de la transacción del alta cuando recibe su `manager`. */
+  async sendWelcomeEmail(
+    email: string,
+    displayName: string,
+    manager?: EntityManager,
+  ): Promise<void> {
     await this.sendEmail({
       to: email,
       template: 'welcome',
@@ -459,6 +466,7 @@ export class EmailService {
         supportEmail:
           leerConfiguracionDePlataforma(process.env).supportEmail ?? undefined,
       },
+      manager,
     });
   }
 
