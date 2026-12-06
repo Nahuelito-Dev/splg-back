@@ -31,6 +31,7 @@ import { AdminModule } from '../admin/admin.module';
 import { CashModule } from '../cash/cash.module';
 import { CoverageZoneModule } from '../coverage-zone/coverage-zone.module';
 import { EmailModule } from '../email/email.module';
+import { LeadModule } from '../lead/lead.module';
 import { EmployeeModule } from '../employee/employee.module';
 import { FleetModule } from '../fleet/fleet.module';
 import { GasCylinderModule } from '../gascylinder/gascylinder.module';
@@ -74,6 +75,7 @@ import { PlatformTemplatesService } from './templates/platform-templates.service
     StockModule,
     FleetModule,
     EmailModule,
+    LeadModule,
   ],
   controllers: [
     PlatformController,

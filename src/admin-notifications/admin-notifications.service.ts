@@ -1,6 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Repository, SelectQueryBuilder } from 'typeorm';
+import {
+  EntityManager,
+  In,
+  IsNull,
+  Repository,
+  SelectQueryBuilder,
+} from 'typeorm';
 import { codigoSqlDelError } from '../common/errors/db-exceptions';
 import { NotificarAdminEvent } from '../common/events/notificar-admin.event';
 import { AdminNotificationMapper } from './admin-notifications.mapper';
@@ -39,11 +45,17 @@ export class AdminNotificationsService {
    * `(distributor_id, dedupe_key)` de la base (y el parcial de la plataforma)
    * cubre a dos emisores simultáneos: el segundo `save` falla con 23505 y se
    * toma como repetido. Se usa `save` para que la auditoría de datos lo registre.
+   * Con `manager` se guarda en la transacción de quien llama (el aviso queda o
+   * se deshace junto con el hecho que avisa).
    */
   async registrar(
     evento: NotificarAdminEvent,
+    manager?: EntityManager,
   ): Promise<AdminNotification | null> {
-    const existente = await this.avisos.findOne({
+    const avisos = manager
+      ? manager.getRepository(AdminNotification)
+      : this.avisos;
+    const existente = await avisos.findOne({
       where: {
         // Con `null` TypeORM no filtra la columna: hay que pedir `IS NULL` explícito.
         distributorId: evento.distributorId ?? IsNull(),
@@ -53,7 +65,7 @@ export class AdminNotificationsService {
     });
     if (existente) return null;
 
-    const aviso = this.avisos.create({
+    const aviso = avisos.create({
       distributorId: evento.distributorId,
       kind: evento.kind,
       title: evento.title.slice(0, TITULO_MAX),
@@ -67,7 +79,15 @@ export class AdminNotificationsService {
       recipientUserId: evento.recipientUserId,
     });
     try {
-      return await this.avisos.save(aviso);
+      // Dentro de la transacción de quien llama, el guardado va en un savepoint:
+      // un 23505 (otro aviso con la misma clave) deshace sólo el aviso y no
+      // aborta la transacción del llamador.
+      if (manager) {
+        return await manager.transaction((tx) =>
+          tx.getRepository(AdminNotification).save(aviso),
+        );
+      }
+      return await avisos.save(aviso);
     } catch (error) {
       if (codigoSqlDelError(error) === UNICO_VIOLADO) return null;
       throw error;

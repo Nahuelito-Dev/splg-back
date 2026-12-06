@@ -14,6 +14,7 @@ export const ETIQUETAS_ENTIDADES: Readonly<Record<string, string>> = {
   RoutePlan: 'Plan de ruta',
   // No sale de un trigger: la escribe `ControlDeProcesos` al pedir una corrida manual.
   ProcessRun: 'Corrida manual de un proceso automático',
+  Lead: 'Lead (distribuidora interesada)',
   Admin: 'Administrador',
   Attachment: 'Adjunto',
   Car: 'Vehículo',

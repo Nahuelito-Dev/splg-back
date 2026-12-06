@@ -6,6 +6,19 @@
  * (`etiquetas.spec.ts`) falla si un DTO valida un campo que no figura acá.
  */
 export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
+  // Leads de OrixTech.
+  companyName: 'Empresa',
+  discardNote: 'Explicación del descarte',
+  discardReason: 'Motivo del descarte',
+  driversCount: 'Cantidad de choferes',
+  message: 'Mensaje',
+  ordersPerDay: 'Pedidos por día',
+  referrer: 'Sitio de origen',
+  source: 'Origen',
+  utm: 'Datos de la visita',
+  utmCampaign: 'Campaña',
+  utmMedium: 'Medio',
+  utmSource: 'Fuente',
   // Mensajería: chat con la plataforma y tickets (CH1).
   active: 'Activa',
   afterId: 'Tarjeta anterior',
@@ -376,6 +389,7 @@ export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
   latitude: 'Latitud',
   accuracyMeters: 'Precisión del GPS',
   agreed: 'Acuerdo con el cliente',
+  leadId: 'Lead',
   leadTimeDays: 'Días de anticipación',
   legajo: 'Legajo',
   legal_name: 'Razón social',

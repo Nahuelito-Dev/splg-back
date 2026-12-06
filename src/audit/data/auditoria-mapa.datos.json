@@ -1078,6 +1078,22 @@
       "orderColumn": null
     },
     {
+      "table": "lead",
+      "entity": "Lead",
+      "pk": [
+        "lead_id"
+      ],
+      "deleteColumn": "deleted_at",
+      "distributorMode": "none",
+      "distributorColumn": null,
+      "parentTable": null,
+      "parentFkColumn": null,
+      "parentPkColumn": null,
+      "parentDistributorColumn": null,
+      "orderProperty": null,
+      "orderColumn": null
+    },
+    {
       "table": "maintenance_plan",
       "entity": "MaintenancePlan",
       "pk": [
@@ -7745,6 +7761,158 @@
       "secret": false,
       "kind": "timestamp",
       "position": 5
+    },
+    {
+      "table": "lead",
+      "column": "lead_id",
+      "property": "leadId",
+      "secret": false,
+      "kind": "text",
+      "position": 0
+    },
+    {
+      "table": "lead",
+      "column": "source",
+      "property": "source",
+      "secret": false,
+      "kind": "text",
+      "position": 1
+    },
+    {
+      "table": "lead",
+      "column": "status",
+      "property": "status",
+      "secret": false,
+      "kind": "text",
+      "position": 2
+    },
+    {
+      "table": "lead",
+      "column": "contact_name",
+      "property": "contactName",
+      "secret": false,
+      "kind": "text",
+      "position": 3
+    },
+    {
+      "table": "lead",
+      "column": "company_name",
+      "property": "companyName",
+      "secret": false,
+      "kind": "text",
+      "position": 4
+    },
+    {
+      "table": "lead",
+      "column": "city",
+      "property": "city",
+      "secret": false,
+      "kind": "text",
+      "position": 5
+    },
+    {
+      "table": "lead",
+      "column": "drivers_count",
+      "property": "driversCount",
+      "secret": false,
+      "kind": "text",
+      "position": 6
+    },
+    {
+      "table": "lead",
+      "column": "orders_per_day",
+      "property": "ordersPerDay",
+      "secret": false,
+      "kind": "text",
+      "position": 7
+    },
+    {
+      "table": "lead",
+      "column": "email",
+      "property": "email",
+      "secret": true,
+      "kind": "text",
+      "position": 8
+    },
+    {
+      "table": "lead",
+      "column": "phone",
+      "property": "phone",
+      "secret": true,
+      "kind": "text",
+      "position": 9
+    },
+    {
+      "table": "lead",
+      "column": "message",
+      "property": "message",
+      "secret": true,
+      "kind": "text",
+      "position": 10
+    },
+    {
+      "table": "lead",
+      "column": "assigned_to",
+      "property": "assignedTo",
+      "secret": false,
+      "kind": "text",
+      "position": 11
+    },
+    {
+      "table": "lead",
+      "column": "discard_reason",
+      "property": "discardReason",
+      "secret": false,
+      "kind": "text",
+      "position": 12
+    },
+    {
+      "table": "lead",
+      "column": "discard_note",
+      "property": "discardNote",
+      "secret": false,
+      "kind": "text",
+      "position": 13
+    },
+    {
+      "table": "lead",
+      "column": "distributor_id",
+      "property": "convertedDistributorId",
+      "secret": false,
+      "kind": "text",
+      "position": 14
+    },
+    {
+      "table": "lead",
+      "column": "onboarding_id",
+      "property": "onboardingId",
+      "secret": false,
+      "kind": "text",
+      "position": 15
+    },
+    {
+      "table": "lead",
+      "column": "dedupe_key",
+      "property": "dedupeKey",
+      "secret": false,
+      "kind": "text",
+      "position": 16
+    },
+    {
+      "table": "lead",
+      "column": "last_activity_at",
+      "property": "lastActivityAt",
+      "secret": false,
+      "kind": "timestamp",
+      "position": 17
+    },
+    {
+      "table": "lead",
+      "column": "deleted_at",
+      "property": "deletedAt",
+      "secret": false,
+      "kind": "timestamp",
+      "position": 18
     },
     {
       "table": "maintenance_plan",

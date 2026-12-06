@@ -1658,4 +1658,66 @@ describe('UsersService', () => {
       expect(restaurados).toEqual([]);
     });
   });
+
+  describe('administradores generales (avisos de leads)', () => {
+    function conConsulta(resultado: { many?: unknown[]; count?: number }) {
+      const qb: Record<string, jest.Mock> = {};
+      for (const m of [
+        'innerJoin',
+        'where',
+        'andWhere',
+        'orderBy',
+        'addOrderBy',
+      ]) {
+        qb[m] = jest.fn().mockReturnValue(qb);
+      }
+      qb.getMany = jest.fn().mockResolvedValue(resultado.many ?? []);
+      qb.getCount = jest.fn().mockResolvedValue(resultado.count ?? 0);
+      (
+        users as unknown as { createQueryBuilder: jest.Mock }
+      ).createQueryBuilder = jest.fn().mockReturnValue(qb);
+      return qb;
+    }
+
+    it('emailsDeSuperAdmins: sólo los activos, sin repetidos ni vacíos', async () => {
+      const qb = conConsulta({
+        many: [
+          { email: 'a@orix.com' },
+          { email: 'a@orix.com' },
+          { email: null },
+          { email: 'b@orix.com' },
+        ],
+      });
+      await expect(service.emailsDeSuperAdmins()).resolves.toEqual([
+        'a@orix.com',
+        'b@orix.com',
+      ]);
+      expect(qb.where).toHaveBeenCalledWith('r.type = :tipo', {
+        tipo: RoleType.SUPER_ADMIN,
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('u.blocked = false');
+    });
+
+    it('superAdminsActivos: sólo administradores generales sin bloquear, por nombre', async () => {
+      const qb = conConsulta({ many: [{ userId: 'u1' }] });
+      await expect(service.superAdminsActivos()).resolves.toEqual([
+        { userId: 'u1' },
+      ]);
+      expect(qb.where).toHaveBeenCalledWith('r.type = :tipo', {
+        tipo: RoleType.SUPER_ADMIN,
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('u.blocked = false');
+      expect(qb.orderBy).toHaveBeenCalledWith('u.fullName', 'ASC');
+    });
+
+    it('esSuperAdminActivo: true con uno, false sin ninguno', async () => {
+      const qb = conConsulta({ count: 1 });
+      await expect(service.esSuperAdminActivo('u1')).resolves.toBe(true);
+      expect(qb.where).toHaveBeenCalledWith('u.userId = :userId', {
+        userId: 'u1',
+      });
+      conConsulta({ count: 0 });
+      await expect(service.esSuperAdminActivo('u2')).resolves.toBe(false);
+    });
+  });
 });

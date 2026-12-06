@@ -72,7 +72,7 @@ export class OnboardingController {
   })
   @ApiConflictResponse({
     description:
-      'Ya hay una empresa con ese slug, vigente o dada de baja (`DISTRIBUTOR_SLUG_TAKEN`); el correo del primer administrador ya tiene una cuenta (`EMAIL_ALREADY_REGISTERED`); la clave ya se usó con otro cuerpo, aunque esa alta haya fallado (`IDEMPOTENCY_KEY_REUSED`); hay otro intento en curso con la misma clave, o uno que quedó sin terminar y todavía no cerró la limpieza programada (`IDEMPOTENCY_IN_PROGRESS`); la limpieza programada borró la cuenta del primer administrador antes de que el alta terminara (`FIREBASE_ACCOUNT_DELETED`). En todos los casos no se creó nada',
+      'Ya hay una empresa con ese slug, vigente o dada de baja (`DISTRIBUTOR_SLUG_TAKEN`); el correo del primer administrador ya tiene una cuenta (`EMAIL_ALREADY_REGISTERED`); el lead está descartado (`LEAD_NOT_CONVERTIBLE`) o ya es cliente (`LEAD_CUSTOMER_IS_FINAL`); la clave ya se usó con otro cuerpo, aunque esa alta haya fallado (`IDEMPOTENCY_KEY_REUSED`); hay otro intento en curso con la misma clave, o uno que quedó sin terminar y todavía no cerró la limpieza programada (`IDEMPOTENCY_IN_PROGRESS`); la limpieza programada borró la cuenta del primer administrador antes de que el alta terminara (`FIREBASE_ACCOUNT_DELETED`). En todos los casos no se creó nada',
   })
   @ApiServiceUnavailableResponse({
     description:
@@ -97,7 +97,7 @@ export class OnboardingController {
   @ApiOperation({
     summary: 'Validar un alta sin crear nada',
     description:
-      'El mismo cuerpo del alta, con todas las secciones opcionales: valida lo que venga y devuelve los conflictos por campo (slug o correo tomados, plan, plantillas, módulos, contraste del tema). El asistente lo llama al pasar de paso. No crea ni reserva nada: el alta vuelve a controlar todo.',
+      'El mismo cuerpo del alta, con todas las secciones opcionales: valida lo que venga y devuelve los conflictos por campo (slug o correo tomados, plan, plantillas, módulos, contraste del tema). Si trae `leadId`, comprueba que exista y se pueda convertir. El asistente lo llama al pasar de paso. No crea ni reserva nada: el alta vuelve a controlar todo.',
   })
   @ApiOkResponse({ type: OnboardingValidationDto })
   @ApiBadRequestResponse({ description: VALIDACION_DEL_CUERPO })

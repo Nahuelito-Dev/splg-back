@@ -70,6 +70,11 @@ export const TABLAS_EXCLUIDAS: ReadonlySet<string> = new Set([
   // latido de uso (`last_seen_at`). El hecho que importa ya queda asentado en
   // la auditoría de sesión, con `Ingreso` y `Salida` (`SesionAuditService`).
   'user_session',
+  // Historial de un lead: sólo se agrega (un trigger impide UPDATE y DELETE) y ya es el
+  // registro de cada cambio del lead, con su actor.
+  'lead_event',
+  // Claves de idempotencia del alta pública de leads: registro técnico del alta firmada.
+  'lead_ingest',
 ]);
 
 /**
@@ -87,6 +92,9 @@ export const PROPIEDADES_EXCLUIDAS: Readonly<
   // se anulan al vencer el plazo de reclamo; la auditoría es inmutable, así que
   // ni el documento ni el nombre ni la relación pueden entrar.
   Order: ['receiverName', 'receiverDocument', 'receiverRelationship'],
+  // Lead: lo que escribió la persona interesada (el cuerpo completo del formulario y
+  // las UTM) es dato personal de un tercero y la auditoría es inmutable; quedan en la propia fila.
+  Lead: ['formPayload', 'utm'],
   MercadoPagoCredentials: [
     'accessTokenEncrypted',
     'publicKeyEncrypted',
@@ -132,6 +140,8 @@ export const CAMPOS_OCULTOS: Readonly<Record<string, readonly string[]>> = {
   // la pausa de una empresa lo ve esa empresa en su auditoría: a ella sólo le
   // llega `publicMessage`. El motivo queda en la propia fila, que no se borra.
   ProcessControl: ['reason'],
+  // Lead: el mensaje, el correo y el teléfono de un tercero (misma razón que los mensajes del chat).
+  Lead: ['message', 'email', 'phone'],
 };
 
 /** Campos que se guardan como `[oculto]`: credenciales y claves de acceso. */

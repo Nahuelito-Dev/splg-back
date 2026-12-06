@@ -177,6 +177,10 @@ describe('OnboardingService', () => {
   const planesDeFlota = siembra();
   const eventos = { emit: jest.fn() };
   const limpieza = { limpiar: jest.fn() };
+  const leads = {
+    validarConvertible: jest.fn(),
+    convertirDesdeAlta: jest.fn(),
+  };
 
   const servicio = new OnboardingService(
     dataSource as unknown as DataSource,
@@ -198,6 +202,7 @@ describe('OnboardingService', () => {
     planesDeFlota as never,
     eventos as unknown as EventEmitter2,
     limpieza as never,
+    leads as never,
   );
 
   const sqlDe = (
@@ -225,6 +230,8 @@ describe('OnboardingService', () => {
     firebase.createUser.mockResolvedValue({ uid: 'fb-1' });
     firebase.deleteUser.mockResolvedValue(undefined);
     limpieza.limpiar.mockResolvedValue('deleted');
+    leads.validarConvertible.mockResolvedValue(undefined);
+    leads.convertirDesdeAlta.mockResolvedValue(undefined);
     firebase.getUserByEmail.mockRejectedValue({ code: 'auth/user-not-found' });
   });
 
@@ -245,6 +252,16 @@ describe('OnboardingService', () => {
       });
       expect(firebase.getUserByEmail).toHaveBeenCalledWith('ana@gasdelsur.com');
       expect(firebase.createUser).not.toHaveBeenCalled();
+    });
+
+    it('con leadId valida que el lead sea convertible sin escribir nada', async () => {
+      await servicio.validar({
+        leadId: '70822358-a68b-44a9-90c6-049d0f0b3318',
+      });
+      expect(leads.validarConvertible).toHaveBeenCalledWith(
+        '70822358-a68b-44a9-90c6-049d0f0b3318',
+      );
+      expect(leads.convertirDesdeAlta).not.toHaveBeenCalled();
     });
 
     it('junta todos los conflictos, cada uno con su campo y su código', async () => {
@@ -377,6 +394,29 @@ describe('OnboardingService', () => {
       ];
       expect(
         await respuestaDe(servicio.crear(pedido(), CLAVE, 'super-1')),
+      ).toMatchObject({
+        status: 409,
+        cuerpo: { code: 'IDEMPOTENCY_KEY_REUSED' },
+      });
+    });
+
+    it('leadId forma parte de la huella de idempotencia', async () => {
+      const sinLead = pedido();
+      filas['"idempotency_key" = $1'] = [
+        {
+          status: 'completed',
+          request_hash: hashDeBody(sinLead),
+          request: sinLead,
+        },
+      ];
+      expect(
+        await respuestaDe(
+          servicio.crear(
+            pedido({ leadId: '70822358-a68b-44a9-90c6-049d0f0b3318' }),
+            CLAVE,
+            'super-1',
+          ),
+        ),
       ).toMatchObject({
         status: 409,
         cuerpo: { code: 'IDEMPOTENCY_KEY_REUSED' },
@@ -619,6 +659,20 @@ describe('OnboardingService', () => {
       expect(firebase.deleteUser).not.toHaveBeenCalled();
     });
 
+    it('con leadId convierte el lead dentro de la transacción del alta', async () => {
+      const leadId = '70822358-a68b-44a9-90c6-049d0f0b3318';
+      await servicio.crear(pedido({ leadId }), CLAVE, 'super-1');
+      expect(leads.convertirDesdeAlta).toHaveBeenCalledWith(manager, {
+        leadId,
+        distributorId: 'emp-1',
+        onboardingId: 'alta-1',
+        actorUserId: 'super-1',
+      });
+      expect(leads.convertirDesdeAlta.mock.invocationCallOrder[0]).toBeLessThan(
+        users.crearEnTransaccion.mock.invocationCallOrder[0],
+      );
+    });
+
     it('lo mínimo: sin plantillas, módulos ni tema; la prueba dura lo del plan', async () => {
       await servicio.crear(pedido(), CLAVE, 'super-1');
       expect(empresas.create).toHaveBeenCalledWith(
@@ -736,6 +790,46 @@ describe('OnboardingService', () => {
     it('sin el rol de administrador sembrado: 500 y nada creado', async () => {
       roles.findByType.mockResolvedValue(null);
       expect((await rechazo(pedido())).status).toBe(500);
+    });
+
+    it('lead descartado: 409 y no crea la empresa', async () => {
+      leads.validarConvertible.mockRejectedValueOnce(
+        new ConflictException({ code: 'LEAD_NOT_CONVERTIBLE' }),
+      );
+      expect(
+        await respuestaDe(
+          servicio.crear(
+            pedido({ leadId: '70822358-a68b-44a9-90c6-049d0f0b3318' }),
+            CLAVE,
+            'super-1',
+          ),
+        ),
+      ).toMatchObject({
+        status: 409,
+        cuerpo: { code: 'LEAD_NOT_CONVERTIBLE' },
+      });
+      expect(firebase.createUser).not.toHaveBeenCalled();
+      expect(empresas.save).not.toHaveBeenCalled();
+    });
+
+    it('lead ya cliente: 409 y no crea la empresa', async () => {
+      leads.validarConvertible.mockRejectedValueOnce(
+        new ConflictException({ code: 'LEAD_CUSTOMER_IS_FINAL' }),
+      );
+      expect(
+        await respuestaDe(
+          servicio.crear(
+            pedido({ leadId: '70822358-a68b-44a9-90c6-049d0f0b3318' }),
+            CLAVE,
+            'super-1',
+          ),
+        ),
+      ).toMatchObject({
+        status: 409,
+        cuerpo: { code: 'LEAD_CUSTOMER_IS_FINAL' },
+      });
+      expect(firebase.createUser).not.toHaveBeenCalled();
+      expect(empresas.save).not.toHaveBeenCalled();
     });
   });
 
@@ -1137,6 +1231,7 @@ describe('OnboardingService', () => {
       planesDeFlota as never,
       eventos as unknown as EventEmitter2,
       limpiezaReal,
+      leads as never,
     );
     /** Lo que hacen `crearEnTransaccion` y `vincularFirebaseUid` con el uid. */
     const vincular = (uid: string) =>
@@ -1396,6 +1491,7 @@ describe('DTO del alta guiada', () => {
     ).toEqual(['modules']);
     expect(
       await rutas(CreateOnboardingDto, {
+        leadId: 'no-es-uuid',
         company: { name: 'x', slug: 'Con Mayus', taxId: '123', phone: '1' },
         firstAdmin: { fullName: '<b>', email: 'no' },
         plan: { code: 'TRIAL', trialDays: 0 },
@@ -1404,6 +1500,7 @@ describe('DTO del alta guiada', () => {
       }),
     ).toEqual([
       'extra',
+      'leadId',
       'company.name',
       'company.taxId',
       'company.slug',

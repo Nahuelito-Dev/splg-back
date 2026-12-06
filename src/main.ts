@@ -4,6 +4,7 @@ import './instrument';
 import { Logger, VersioningType, VERSION_NEUTRAL } from '@nestjs/common';
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { limiteDelCuerpoDeLeads } from './lead/presentation/limite-del-cuerpo';
 import { AppModule } from './app.module';
 import { montarDocumentacion } from './common/config/documentacion';
 
@@ -22,8 +23,10 @@ import type { Request, Response } from 'express';
 async function bootstrap() {
   // El logger antepone la traza en curso (`[t:<8>]`) a cada línea: los logs de
   // un request y de la corrida que dispara se encuentran por el mismo id.
+  // `rawBody`: el alta pública de leads se firma sobre el cuerpo tal como llegó.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: new LoggerConTraza(),
+    rawBody: true,
   });
   const logger = new Logger('Bootstrap');
 
@@ -67,6 +70,9 @@ async function bootstrap() {
   // de morgan, la validación y cualquier interceptor) para que todo lo
   // demás pueda leer req.requestId / req.startTime.
   app.use(requestIdMiddleware);
+
+  // El alta pública de leads lee su cuerpo con tope de 32 KB antes del parser global.
+  app.use(limiteDelCuerpoDeLeads());
 
   // Cabeceras de seguridad (helmet), antes de cualquier ruta.
   montarCabecerasDeSeguridad(app);

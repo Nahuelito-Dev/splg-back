@@ -1,6 +1,6 @@
 import { ContextoDeTraza } from '../common/traza/contexto-de-traza';
 import { NotFoundException } from '@nestjs/common';
-import { IsNull, Repository } from 'typeorm';
+import { EntityManager, IsNull, Repository } from 'typeorm';
 import { NotificarAdminEvent } from '../common/events/notificar-admin.event';
 import { AdminNotificationsService } from './admin-notifications.service';
 import { AdminNotification } from './entities/admin-notification.entity';
@@ -115,6 +115,59 @@ describe('AdminNotificationsService', () => {
   });
 
   describe('registrar', () => {
+    it('con un manager guarda en la transacción de quien llama, no con el repositorio propio', async () => {
+      const enLaTransaccion = {
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn((x: Partial<AdminNotification>) => x),
+        save: jest.fn((x: Partial<AdminNotification>) =>
+          Promise.resolve({ ...x, notificationId: 'n-tx' }),
+        ),
+      };
+      const savepoint = { getRepository: jest.fn(() => enLaTransaccion) };
+      const transaccion = jest.fn(
+        (fn: (m: typeof savepoint) => Promise<unknown>) => fn(savepoint),
+      );
+      const manager = {
+        getRepository: jest.fn(() => enLaTransaccion),
+        transaction: transaccion,
+      } as unknown as EntityManager;
+
+      const guardado = await service.registrar(evento(), manager);
+
+      expect(guardado?.notificationId).toBe('n-tx');
+      expect(enLaTransaccion.save).toHaveBeenCalledTimes(1);
+      expect(transaccion).toHaveBeenCalledTimes(1);
+      expect(avisos.save).not.toHaveBeenCalled();
+      expect(avisos.findOne).not.toHaveBeenCalled();
+    });
+
+    it('con un manager, un aviso repetido (23505) se descarta en su savepoint y no rompe la transacción de quien llama', async () => {
+      const duplicado = Object.assign(new Error('duplicate key'), {
+        driverError: { code: '23505' },
+        code: '23505',
+      });
+      const enLaTransaccion = {
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn((x: Partial<AdminNotification>) => x),
+        save: jest.fn().mockRejectedValue(duplicado),
+      };
+      const transaccion = jest.fn(
+        (
+          fn: (m: {
+            getRepository: () => typeof enLaTransaccion;
+          }) => Promise<unknown>,
+        ) => fn({ getRepository: () => enLaTransaccion }),
+      );
+      const manager = {
+        getRepository: jest.fn(() => enLaTransaccion),
+        transaction: transaccion,
+      } as unknown as EntityManager;
+
+      await expect(service.registrar(evento(), manager)).resolves.toBeNull();
+      // El guardado fue dentro del savepoint, no directo sobre la transacción de quien llama.
+      expect(transaccion).toHaveBeenCalledTimes(1);
+    });
+
     it('guarda el aviso con save (así lo audita la base) y devuelve la fila', async () => {
       const guardado = await service.registrar(evento());
 

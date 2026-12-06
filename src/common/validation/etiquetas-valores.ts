@@ -9,6 +9,16 @@ import {
  * ya se muestra ahí. Una clave `campo:valor` pisa a la del valor suelto.
  */
 export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
+  // Leads de OrixTech.
+  'status:in_review': 'En revisión',
+  'status:contacted': 'Contactado',
+  'status:won': 'Ganado',
+  'source:landing_form': 'Formulario de la landing',
+  'source:whatsapp': 'WhatsApp',
+  'discardReason:not_interested': 'No le interesa',
+  'discardReason:no_budget': 'Sin presupuesto',
+  'discardReason:unreachable': 'No se pudo contactar',
+  'discardReason:out_of_scope': 'Fuera de alcance',
   // Mensajería: tickets de soporte (CH1).
   'category:billing': 'Facturación',
   'category:technical': 'Técnico',
@@ -444,6 +454,7 @@ export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
   'minutes:120': '120 minutos',
   support_session_expiry: 'Vencimiento de sesiones de soporte',
   user_session_expiry: 'Cierre de sesiones de usuario vencidas',
+  lead_reminder: 'Leads nuevos sin tocar',
   support_housekeeping: 'Mantenimiento del soporte (chats y tickets)',
   assistant_ai_sweep: 'Asistente con IA: mensajes sin atender',
   'scope:personal_data': 'Datos personales',

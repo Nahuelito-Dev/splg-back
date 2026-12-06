@@ -14,6 +14,9 @@ import {
   THROTTLER_ALTA_POR_IP,
   THROTTLER_CUENTA,
   esAltaDeCuenta,
+  esAltaDeLeadFirmada,
+  THROTTLER_LEADS_GLOBAL,
+  THROTTLER_LEADS_POR_IP,
   esRutaDeAcceso,
   esRutaDeSubida,
   THROTTLER_SUBIDAS,
@@ -87,6 +90,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { enteroPositivoDeEnv } from './common/config/entero-positivo';
 import { EnvConfiguration } from './common/config/env.config';
 import { plataformaConfig } from './common/config/plataforma.config';
+import { leadsConfig } from './common/config/leads.config';
+import { LeadModule } from './lead/lead.module';
 import { consentimientoConfig } from './common/config/consentimiento.config';
 import { JoiValidationSchema } from './common/config/joi.validation';
 import { RedisModule } from './redis/redis.module';
@@ -115,7 +120,12 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
     // `SENTRY_DSN` el SDK no se inicializa y esto no manda nada.
     SentryModule.forRoot(),
     ConfigModule.forRoot({
-      load: [EnvConfiguration, plataformaConfig, consentimientoConfig],
+      load: [
+        EnvConfiguration,
+        plataformaConfig,
+        consentimientoConfig,
+        leadsConfig,
+      ],
       validationSchema: JoiValidationSchema,
       isGlobal: true,
       // Los tests de integración reciben el entorno de sus contenedores: el
@@ -160,6 +170,20 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
           ttl: 60_000,
           limit: 10,
           skipIf: (context) => !esAltaDeCuenta(context),
+        },
+        // Quinto y sexto cupo, SOLO en el alta pública de leads con firma
+        // válida: por IP del visitante (5/min) y global (60/min).
+        {
+          name: THROTTLER_LEADS_POR_IP,
+          ttl: 60_000,
+          limit: 5,
+          skipIf: (context) => !esAltaDeLeadFirmada(context),
+        },
+        {
+          name: THROTTLER_LEADS_GLOBAL,
+          ttl: 60_000,
+          limit: 60,
+          skipIf: (context) => !esAltaDeLeadFirmada(context),
         },
       ],
       // Storage en Redis: con más de una instancia, el rate-limit se cuenta de
@@ -326,6 +350,7 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
     PlatformAccessModule,
     ChatModule,
     PlatformModule,
+    LeadModule,
     ObservabilityModule,
     // TEMPORAL: ruta de prueba de Sentry, sólo en development y test.
     AssistantModule,

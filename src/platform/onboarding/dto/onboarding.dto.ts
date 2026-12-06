@@ -160,6 +160,15 @@ export class OnboardingTemplatesDto {
 }
 
 export class CreateOnboardingDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Lead de plataforma que originó el alta. Al completarla pasa a cliente.',
+  })
+  @IsOptional()
+  @IsUUID()
+  leadId?: string;
+
   @ApiProperty({ type: OnboardingCompanyDto })
   @ValidateNested()
   @Type(() => OnboardingCompanyDto)

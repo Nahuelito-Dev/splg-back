@@ -52,6 +52,7 @@ export enum ProcessName {
   USER_SESSION_EXPIRY = 'user_session_expiry',
   EMAIL_OUTBOX_PROCESS = 'email_outbox_process',
   ONBOARDING_CLEANUP = 'onboarding_cleanup',
+  LEAD_REMINDER = 'lead_reminder',
 }
 
 export enum ProcessRunStatus {
@@ -306,6 +307,11 @@ export const CATALOGO: Readonly<Record<ProcessName, ProcessCatalogEntry>> = {
     title: 'Cola de correos: envío con reintentos',
     periodSeconds: 10,
     recordEverySeconds: 5 * MIN,
+  },
+  [ProcessName.LEAD_REMINDER]: {
+    module: null,
+    title: 'Leads: aviso de los nuevos sin tocar en 24 horas',
+    periodSeconds: HORA,
   },
   [ProcessName.USER_SESSION_EXPIRY]: {
     module: null,

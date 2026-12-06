@@ -40,6 +40,7 @@ import { RedisService } from '../../redis/redis.service';
 import { RoleService } from '../../role/role.service';
 import { WarehouseSeedListener } from '../../stock/application/warehouse-seed.listener';
 import { UsersService } from '../../users/users.service';
+import { LeadCommandsService } from '../../lead/application/lead-commands.service';
 import { moduloDesconocido } from '../access/errores';
 import {
   CATALOGO_DE_MODULOS,
@@ -116,6 +117,7 @@ interface FilaDeAlta {
 
 /** Lo que queda en `onboarding_run.request` (el cuerpo validado; no hay contraseñas). */
 interface PedidoGuardado {
+  leadId?: string;
   company: { name: string; slug: string };
   firstAdmin: { email: string };
   plan: { code: string };
@@ -279,10 +281,12 @@ export class OnboardingService {
     private readonly planesDeFlota: FleetPlanSeedListener,
     private readonly eventos: EventEmitter2,
     private readonly limpieza: OnboardingCleanupService,
+    private readonly leads: LeadCommandsService,
   ) {}
 
   /** `POST /v3/platform/onboarding/validate`: los conflictos de lo cargado, sin crear nada. */
   async validar(dto: ValidateOnboardingDto): Promise<OnboardingValidationDto> {
+    if (dto.leadId) await this.leads.validarConvertible(dto.leadId);
     const { conflictos } = await this.verificar(dto, true);
     return {
       valid: conflictos.length === 0,
@@ -436,6 +440,7 @@ export class OnboardingService {
     if (previa?.status === OnboardingRunStatus.PENDING) throw altaEnCurso();
     const { conflictos, alta } = await this.verificar(dto, false);
     if (conflictos.length > 0) throw aExcepcion(conflictos[0]);
+    if (dto.leadId) await this.leads.validarConvertible(dto.leadId);
     const rol = await this.roles.findByType(RoleType.ADMIN);
     if (!alta || !rol) {
       throw new InternalServerErrorException(
@@ -739,6 +744,15 @@ export class OnboardingService {
         plan: alta.plan.plan_code,
       }),
     );
+
+    if (dto.leadId) {
+      await this.leads.convertirDesdeAlta(manager, {
+        leadId: dto.leadId,
+        distributorId,
+        onboardingId: c.intento,
+        actorUserId,
+      });
+    }
 
     // La suscripción nació con el alta de la empresa (trigger): acá toma el
     // plan elegido, con su foto, y el estado de prueba si corresponde.

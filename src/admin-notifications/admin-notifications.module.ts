@@ -25,5 +25,7 @@ import { AdminNotificationRead } from './entities/admin-notification-read.entity
   ],
   controllers: [AdminNotificationsController],
   providers: [AdminNotificationsService, AdminNotificationsListener],
+  // Los leads guardan su aviso de bandeja dentro de la transacción del lead.
+  exports: [AdminNotificationsService],
 })
 export class AdminNotificationsModule {}

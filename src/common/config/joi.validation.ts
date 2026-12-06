@@ -55,6 +55,20 @@ export const JoiValidationSchema = Joi.object({
   PLATFORM_NAME: Joi.string().trim().max(80).empty('').optional(),
   PLATFORM_LEGAL_NAME: Joi.string().trim().max(160).empty('').optional(),
   PLATFORM_SUPPORT_EMAIL: Joi.string().trim().email().empty('').optional(),
+  // Leads de OrixTech: el secreto con el que la landing firma el alta (sin él el alta pública responde 503)
+  // y las casillas que reciben el aviso de un lead nuevo (una o varias, separadas por coma).
+  LEADS_INGEST_SECRET: Joi.string()
+    .trim()
+    .min(16)
+    .max(200)
+    .empty('')
+    .optional(),
+  LEADS_NOTIFY_EMAIL: Joi.string()
+    .trim()
+    .max(500)
+    .pattern(/^[^\s@,]+@[^\s@,]+(\s*,\s*[^\s@,]+@[^\s@,]+)*$/)
+    .empty('')
+    .optional(),
   // Versión vigente de los documentos legales que se aceptan al registrarse (consentimiento, Ley 25.326).
   TERMS_VERSION: Joi.string().trim().max(40).empty('').default('2026-11-17'),
   PRIVACY_VERSION: Joi.string().trim().max(40).empty('').default('2026-11-17'),

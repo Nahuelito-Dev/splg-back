@@ -2,6 +2,12 @@ import { ExecutionContext, Injectable } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { createHash } from 'crypto';
 import type { Request } from 'express';
+import { isIP } from 'net';
+import { leerConfiguracionDeLeads } from '../config/leads.config';
+import {
+  ResultadoDeFirma,
+  verificarFirmaDeIngesta,
+} from '../../lead/domain/firma-de-ingesta';
 import {
   esGraphql,
   requestYRespuestaDelContexto,
@@ -18,6 +24,46 @@ export const THROTTLER_CUENTA = 'cuenta';
 
 /** Nombre del throttler que cuenta por IP las altas de cuenta (aunque lleven token). */
 export const THROTTLER_ALTA_POR_IP = 'alta-por-ip';
+
+/** Cupo del alta pública de leads, por IP del visitante (la que informa la función de la landing). */
+export const THROTTLER_LEADS_POR_IP = 'leads-por-ip';
+
+/** Cupo del alta pública de leads, global: techo de todo lo que entra por esa puerta. */
+export const THROTTLER_LEADS_GLOBAL = 'leads-global';
+
+/**
+ * true si la petición es el alta pública de leads con una firma válida. Los
+ * cupos propios de leads sólo cuentan pedidos firmados: sin esto, cualquiera
+ * podría agotar el cupo global mandando basura. Lo sin firma o con firma mala
+ * lo rechaza el endpoint con 401 sin tocar la base, bajo el cupo general por IP.
+ */
+export function esAltaDeLeadFirmada(context: ExecutionContext): boolean {
+  if (context.getType() !== 'http') return false;
+  const req = context
+    .switchToHttp()
+    .getRequest<Request & { rawBody?: Buffer }>();
+  if (req.method !== 'POST') return false;
+  const rutaDeclarada = (req.route as { path?: unknown } | undefined)?.path;
+  const ruta =
+    typeof rutaDeclarada === 'string' ? rutaDeclarada : (req.path ?? req.url);
+  if (!ruta.endsWith('/public/leads')) return false;
+  const secreto = leerConfiguracionDeLeads(process.env).ingestSecret;
+  if (!secreto) return false;
+  const cabecera = (nombre: string): string | undefined => {
+    const valor = req.headers?.[nombre];
+    return typeof valor === 'string' ? valor : undefined;
+  };
+  return (
+    verificarFirmaDeIngesta({
+      secreto,
+      cuerpo: req.rawBody ?? Buffer.alloc(0),
+      firma: cabecera('x-lead-signature'),
+      marcaDeTiempo: cabecera('x-lead-timestamp'),
+      ipDelVisitante: cabecera('x-lead-client-ip') ?? '',
+      ahora: new Date(),
+    }) === ResultadoDeFirma.VALIDA
+  );
+}
 
 /** Nombre del throttler que cuenta las subidas de archivos por usuario. */
 export const THROTTLER_SUBIDAS = 'subidas';
@@ -184,6 +230,20 @@ export class AppThrottlerGuard extends ThrottlerGuard {
       // Sin la ruta en la clave: el techo por IP es de todas las altas juntas.
       return createHash('sha256')
         .update(`${THROTTLER_ALTA_POR_IP}-${ip}`)
+        .digest('hex');
+    }
+    if (name === THROTTLER_LEADS_GLOBAL) {
+      return createHash('sha256').update(THROTTLER_LEADS_GLOBAL).digest('hex');
+    }
+    if (name === THROTTLER_LEADS_POR_IP) {
+      const req = context.switchToHttp().getRequest<Request>();
+      const informada = req.headers?.['x-lead-client-ip'];
+      const ip =
+        typeof informada === 'string' && isIP(informada.trim()) !== 0
+          ? informada.trim()
+          : (req.ip ?? req.socket?.remoteAddress ?? 'desconocida');
+      return createHash('sha256')
+        .update(`${THROTTLER_LEADS_POR_IP}-${ip}`)
         .digest('hex');
     }
     if (name === THROTTLER_CUENTA) {

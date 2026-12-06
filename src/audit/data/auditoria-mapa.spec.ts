@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import { TABLAS_EXCLUIDAS } from './audit-exclusions';
 import { construirMapa, MapaDeAuditoria } from './auditoria-mapa';
 import mapaGuardado from './auditoria-mapa.datos.json';
-import { MAPA as mapaDeLaMigracion } from '../../migrations/1795000000452-MapaDeAuditoriaConElAltaGuiadaYElControlDeProcesos';
+import { MAPA as mapaDeLaMigracion } from '../../migrations/1795000000502-MapaDeAuditoriaConLosLeads';
 
 describe('mapa de la auditoría por triggers', () => {
   let dataSource: DataSource;
@@ -107,6 +107,7 @@ describe('mapa de la auditoría por triggers', () => {
     expect(sin).toEqual([
       'assistant_faq_template',
       'customer',
+      'lead',
       'platform_plan',
       'platform_plan_module',
       'platform_support_settings',

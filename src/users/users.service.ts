@@ -1284,6 +1284,46 @@ export class UsersService {
     return user;
   }
 
+  /**
+   * Correos de los administradores generales en actividad (no bloqueados ni
+   * dados de baja, con correo cargado): el equipo de la plataforma.
+   */
+  async emailsDeSuperAdmins(): Promise<string[]> {
+    const usuarios = await this.userRepository
+      .createQueryBuilder('u')
+      .innerJoin('u.role', 'r')
+      .where('r.type = :tipo', { tipo: RoleType.SUPER_ADMIN })
+      .andWhere('u.blocked = false')
+      .andWhere('u.email IS NOT NULL')
+      .getMany();
+    return [...new Set(usuarios.flatMap((u) => (u.email ? [u.email] : [])))];
+  }
+
+  /** `true` si es un administrador general en actividad (sin baja ni bloqueo). */
+  async esSuperAdminActivo(userId: string): Promise<boolean> {
+    return (
+      (await this.userRepository
+        .createQueryBuilder('u')
+        .innerJoin('u.role', 'r')
+        .where('u.userId = :userId', { userId })
+        .andWhere('r.type = :tipo', { tipo: RoleType.SUPER_ADMIN })
+        .andWhere('u.blocked = false')
+        .getCount()) > 0
+    );
+  }
+
+  /** Los administradores generales en actividad, ordenados por nombre. */
+  async superAdminsActivos(): Promise<User[]> {
+    return this.userRepository
+      .createQueryBuilder('u')
+      .innerJoin('u.role', 'r')
+      .where('r.type = :tipo', { tipo: RoleType.SUPER_ADMIN })
+      .andWhere('u.blocked = false')
+      .orderBy('u.fullName', 'ASC')
+      .addOrderBy('u.userId', 'ASC')
+      .getMany();
+  }
+
   /** El tipo de rol de cada usuario (los que no existen no aparecen). */
   async findRoleTypes(userIds: string[]): Promise<Map<string, string>> {
     if (userIds.length === 0) return new Map();
