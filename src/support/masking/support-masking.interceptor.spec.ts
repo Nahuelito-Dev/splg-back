@@ -8,7 +8,8 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { Exclude } from 'class-transformer';
 import type { NextFunction, Request, Response } from 'express';
-import { AppModule } from '../../app.module';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { SupportMaskingInterceptor } from './support-masking.interceptor';
 
 class Cliente {
@@ -88,12 +89,13 @@ describe('SupportMaskingInterceptor', () => {
   });
 
   it('en la aplicación va registrado antes que el serializador', () => {
-    const providers = Reflect.getMetadata('providers', AppModule) as {
-      useClass?: unknown;
-    }[];
-    const orden = providers.map((p) => p.useClass);
-    const propio = orden.indexOf(SupportMaskingInterceptor);
+    // Se lee el fuente: importar `AppModule` exige las variables de entorno.
+    const fuente = readFileSync(join(__dirname, '../../app.module.ts'), 'utf8');
+    const orden = [
+      ...fuente.matchAll(/provide:\s*APP_INTERCEPTOR,\s*useClass:\s*(\w+)/g),
+    ].map(([, clase]) => clase);
+    const propio = orden.indexOf(SupportMaskingInterceptor.name);
     expect(propio).toBeGreaterThanOrEqual(0);
-    expect(propio).toBeLessThan(orden.indexOf(ClassSerializerInterceptor));
+    expect(propio).toBeLessThan(orden.indexOf(ClassSerializerInterceptor.name));
   });
 });
