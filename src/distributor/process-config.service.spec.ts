@@ -2,12 +2,14 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ProcessConfigService } from './process-config.service';
 import { ModuleConfigService } from './module-config.service';
 import { ConfigurableProcess } from './entities/module-config.entity';
+import { TechnicalSettingsService } from './technical-settings/technical-settings.service';
 import { AccesoDeLaEmpresa } from '../platform/access/acceso-de-la-empresa.service';
 
 describe('ProcessConfigService', () => {
   let service: ProcessConfigService;
   let configs: { parametros: jest.Mock; fila: jest.Mock; guardar: jest.Mock };
   let acceso: { habilitado: jest.Mock };
+  let tecnicos: { vigentes: jest.Mock; fijar: jest.Mock };
 
   beforeEach(() => {
     configs = {
@@ -16,9 +18,16 @@ describe('ProcessConfigService', () => {
       guardar: jest.fn().mockResolvedValue(undefined),
     };
     acceso = { habilitado: jest.fn().mockResolvedValue(true) };
+    tecnicos = {
+      vigentes: jest.fn().mockResolvedValue({
+        valores: { frequencyMinutes: 15, batchSize: 50, maxAttempts: 3 },
+      }),
+      fijar: jest.fn().mockResolvedValue(undefined),
+    };
     service = new ProcessConfigService(
       configs as unknown as ModuleConfigService,
       acceso as unknown as AccesoDeLaEmpresa,
+      tecnicos as unknown as TechnicalSettingsService,
     );
   });
 
@@ -88,6 +97,7 @@ describe('ProcessConfigService', () => {
       'repurchase',
       { anticipationDays: 5 },
       'u1',
+      undefined,
     );
     expect(v.params.anticipationDays).toBe(5);
     expect(v.isDefault).toBe(false);
@@ -115,5 +125,96 @@ describe('ProcessConfigService', () => {
 
   it('todos devuelve los siete procesos (el express tiene su propia ruta)', async () => {
     expect(await service.todos('d1')).toHaveLength(7);
+  });
+
+  describe('ajustes técnicos de la plataforma', () => {
+    const LECTOR = ConfigurableProcess.DOCUMENT_READING;
+
+    it('al proceso le llegan juntos los de la empresa y los técnicos', async () => {
+      configs.parametros.mockResolvedValue({ proposalTtlHours: 72 });
+      const v = await service.obtener('d1', LECTOR);
+      expect(v).toMatchObject({ proposalTtlHours: 72, batchSize: 50 });
+      expect(tecnicos.vigentes).toHaveBeenCalledWith('d1', LECTOR);
+    });
+
+    it('un proceso sin técnicos no consulta los ajustes', async () => {
+      await service.obtener('d1', ConfigurableProcess.REPURCHASE);
+      expect(tecnicos.vigentes).not.toHaveBeenCalled();
+    });
+
+    it('v1 los muestra; la v3 de la empresa, no, y no cuentan para isDefault', async () => {
+      const v1 = await service.vigentes('d1', LECTOR);
+      expect(v1.params.batchSize).toBe(50);
+      expect(v1.isDefault).toBe(false);
+
+      const v3 = await service.vigentesDeLaEmpresa('d1', LECTOR);
+      expect(v3.params).not.toHaveProperty('batchSize');
+      expect(v3.fields.map((c) => c.key)).not.toEqual(
+        expect.arrayContaining(['batchSize']),
+      );
+      expect(Object.keys(v3.params)).toEqual(v3.fields.map((c) => c.key));
+      expect(v3.isDefault).toBe(true);
+    });
+
+    it('v3 rechaza un técnico aunque traiga el valor vigente', async () => {
+      await expect(
+        service.guardarDeLaEmpresa('d1', LECTOR, { batchSize: 50 }, 'u1'),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'PROCESS_PARAMS_PLATFORM_OWNED' },
+      });
+      expect(configs.guardar).not.toHaveBeenCalled();
+    });
+
+    it('v1 acepta el técnico vigente sin guardarlo y rechaza uno distinto', async () => {
+      await service.guardar(
+        'd1',
+        LECTOR,
+        { proposalTtlHours: 72, batchSize: 50 },
+        'u1',
+      );
+      expect(configs.guardar).toHaveBeenCalledWith(
+        'd1',
+        LECTOR,
+        { proposalTtlHours: 72 },
+        'u1',
+        undefined,
+      );
+      configs.guardar.mockClear();
+      await expect(
+        service.guardar('d1', LECTOR, { batchSize: 10 }, 'u1'),
+      ).rejects.toMatchObject({
+        response: { code: 'PROCESS_PARAMS_PLATFORM_OWNED' },
+      });
+      expect(configs.guardar).not.toHaveBeenCalled();
+    });
+
+    it('una plantilla reparte: lo propio a la empresa y el técnico distinto como excepción, en la misma transacción', async () => {
+      const manager = { id: 'tx' } as never;
+      await service.sembrar(
+        manager,
+        'd1',
+        LECTOR,
+        { proposalTtlHours: 72, batchSize: 10, maxAttempts: 3 },
+        'u1',
+      );
+      expect(configs.guardar).toHaveBeenCalledWith(
+        'd1',
+        LECTOR,
+        { proposalTtlHours: 72 },
+        'u1',
+        manager,
+      );
+      expect(tecnicos.fijar).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            key: 'document_reading.batchSize',
+            distributorId: 'd1',
+            value: 10,
+          }),
+        ],
+        manager,
+      );
+    });
   });
 });

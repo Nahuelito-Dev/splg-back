@@ -48,6 +48,8 @@ import { OnboardingCleanupCron } from './onboarding/onboarding-cleanup.cron';
 import { OnboardingCleanupService } from './onboarding/onboarding-cleanup.service';
 import { OnboardingController } from './onboarding/onboarding.controller';
 import { OnboardingService } from './onboarding/onboarding.service';
+import { PlatformTechnicalSettingsService } from './application/platform-technical-settings.service';
+import { PlatformTechnicalSettingsController } from './presentation/platform-technical-settings.controller';
 import { PlatformTemplate } from './templates/entities/platform-template.entity';
 import { PlatformTemplatesController } from './templates/platform-templates.controller';
 import { PlatformTemplatesService } from './templates/platform-templates.service';
@@ -97,6 +99,7 @@ import { PlatformTemplatesService } from './templates/platform-templates.service
     PlatformTemplatesController,
     OnboardingController,
     PlatformNavCountersController,
+    PlatformTechnicalSettingsController,
     CompanyNavCountersController,
   ],
   providers: [
@@ -106,6 +109,7 @@ import { PlatformTemplatesService } from './templates/platform-templates.service
     PlatformUsageService,
     PlatformActivityService,
     PlatformScheduleService,
+    PlatformTechnicalSettingsService,
     ModulosDeLaEmpresaRepository,
     CompanyModulesService,
     EstadoDeLosModulos,

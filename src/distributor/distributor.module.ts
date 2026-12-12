@@ -6,6 +6,8 @@ import { Distributor } from './entities/distributor.entity';
 import { ModuleConfig } from './entities/module-config.entity';
 import { DistributorLogoService } from './distributor-logo.service';
 import { ModuleConfigService } from './module-config.service';
+import { PlatformTechnicalSetting } from './technical-settings/platform-technical-setting.entity';
+import { TechnicalSettingsService } from './technical-settings/technical-settings.service';
 import { ExpressConfigController } from './express-config.controller';
 import { ExpressSettingsService } from './express-settings.service';
 import { PaymentSurchargeConfigController } from './payment-surcharge-config.controller';
@@ -40,6 +42,7 @@ import { CompanyThemeController } from './theme/company-theme.controller';
     TypeOrmModule.forFeature([
       Distributor,
       ModuleConfig,
+      PlatformTechnicalSetting,
       MercadoPagoCredentials,
       DistributorTheme,
     ]),
@@ -62,6 +65,7 @@ import { CompanyThemeController } from './theme/company-theme.controller';
     DistributorService,
     DistributorLogoService,
     ModuleConfigService,
+    TechnicalSettingsService,
     DispatchSettingsService,
     ScheduledTasksSettingsService,
     ProcessConfigService,
@@ -76,6 +80,7 @@ import { CompanyThemeController } from './theme/company-theme.controller';
   exports: [
     DistributorService,
     ModuleConfigService,
+    TechnicalSettingsService,
     DispatchSettingsService,
     ScheduledTasksSettingsService,
     ProcessConfigService,

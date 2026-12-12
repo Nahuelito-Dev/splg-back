@@ -123,6 +123,10 @@ const PLATAFORMA = [
   'POST /v2/platform/assistant/templates',
   'PATCH /v2/platform/assistant/templates/:id',
   'DELETE /v2/platform/assistant/templates/:id',
+  // Ajustes técnicos de los procesos: generales y por empresa (P9).
+  'GET /v3/platform/technical-settings',
+  'PUT /v3/platform/technical-settings/:key',
+  'PUT /v3/platform/technical-settings/:key/companies/:distributorId',
   // Alta guiada de empresas y sus plantillas (P7).
   'GET /v3/platform/onboarding',
   'GET /v3/platform/onboarding/options',

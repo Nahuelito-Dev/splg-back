@@ -167,7 +167,7 @@ describe('OnboardingService', () => {
   const employees = { crearParaUsuario: jest.fn() };
   const garrafas = { crearEn: jest.fn() };
   const zonas = { crearEn: jest.fn() };
-  const configs = { guardar: jest.fn() };
+  const procesos = { sembrar: jest.fn() };
   const modulos = { guardarExcepcionEn: jest.fn() };
   const correos = { encolarAltaDeEmpresa: jest.fn() };
   const siembra = () => ({ sembrar: jest.fn() });
@@ -193,7 +193,7 @@ describe('OnboardingService', () => {
     employees as never,
     garrafas as never,
     zonas as never,
-    configs as never,
+    procesos as never,
     modulos as never,
     correos as never,
     cajas as never,
@@ -582,12 +582,12 @@ describe('OnboardingService', () => {
         { name: 'Centro', polygon: CUADRADO },
         'emp-1',
       );
-      expect(configs.guardar).toHaveBeenCalledWith(
+      expect(procesos.sembrar).toHaveBeenCalledWith(
+        manager,
         'emp-1',
         'fleet_planner',
         { cronHour: 4 },
         'super-1',
-        manager,
       );
       // El plan trae chat y express: sólo lo que se aparta deja excepción.
       expect(
@@ -1222,7 +1222,7 @@ describe('OnboardingService', () => {
       employees as never,
       garrafas as never,
       zonas as never,
-      configs as never,
+      procesos as never,
       modulos as never,
       correos as never,
       cajas as never,

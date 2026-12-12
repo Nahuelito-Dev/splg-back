@@ -89,6 +89,7 @@ export const ETIQUETAS_ENTIDADES: Readonly<Record<string, string>> = {
   UserConsent: 'Consentimiento del usuario',
   CustomerVeto: 'Veto de un cliente',
   CompanyStatusHistory: 'Cambio de estado de la empresa',
+  PlatformTechnicalSetting: 'Ajuste técnico de un proceso',
   PlatformTemplate: 'Plantilla del alta guiada',
   OnboardingRun: 'Alta guiada de una empresa',
   VehicleAssignment: 'Asignación de vehículo',

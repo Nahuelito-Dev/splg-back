@@ -1447,6 +1447,22 @@
       "orderColumn": null
     },
     {
+      "table": "platform_technical_setting",
+      "entity": "PlatformTechnicalSetting",
+      "pk": [
+        "technical_setting_id"
+      ],
+      "deleteColumn": null,
+      "distributorMode": "column",
+      "distributorColumn": "distributor_id",
+      "parentTable": null,
+      "parentFkColumn": null,
+      "parentPkColumn": null,
+      "parentDistributorColumn": null,
+      "orderProperty": null,
+      "orderColumn": null
+    },
+    {
       "table": "platform_template",
       "entity": "PlatformTemplate",
       "pk": [
@@ -10633,6 +10649,54 @@
       "secret": false,
       "kind": "text",
       "position": 17
+    },
+    {
+      "table": "platform_technical_setting",
+      "column": "technical_setting_id",
+      "property": "technicalSettingId",
+      "secret": false,
+      "kind": "text",
+      "position": 0
+    },
+    {
+      "table": "platform_technical_setting",
+      "column": "setting_key",
+      "property": "settingKey",
+      "secret": false,
+      "kind": "text",
+      "position": 1
+    },
+    {
+      "table": "platform_technical_setting",
+      "column": "distributor_id",
+      "property": "distributorId",
+      "secret": false,
+      "kind": "text",
+      "position": 2
+    },
+    {
+      "table": "platform_technical_setting",
+      "column": "value",
+      "property": "value",
+      "secret": false,
+      "kind": "text",
+      "position": 3
+    },
+    {
+      "table": "platform_technical_setting",
+      "column": "reason",
+      "property": "reason",
+      "secret": false,
+      "kind": "text",
+      "position": 4
+    },
+    {
+      "table": "platform_technical_setting",
+      "column": "updated_by_user_id",
+      "property": "updatedByUserId",
+      "secret": false,
+      "kind": "text",
+      "position": 5
     },
     {
       "table": "platform_template",

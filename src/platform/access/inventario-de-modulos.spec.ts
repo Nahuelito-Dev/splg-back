@@ -387,7 +387,9 @@ const EXCEPCIONES: Record<string, string> = {
 /** Deciden el módulo en el servicio (el proceso viene en la ruta) y documentan su 403. */
 const DINAMICAS = [
   'GET /module-config/:process',
+  'GET /v3/module-config/:process',
   'PUT /module-config/:process',
+  'PUT /v3/module-config/:process',
 ];
 
 const ordenar = (o: Record<string, string>) =>

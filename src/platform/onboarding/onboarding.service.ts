@@ -18,12 +18,12 @@ import { errorCode, errorMessage } from '../../common/errors/error-message';
 import { hashDeBody } from '../../common/interceptors/idempotency.interceptor';
 import { CoverageZoneService } from '../../coverage-zone/coverage-zone.service';
 import { Distributor } from '../../distributor/entities/distributor.entity';
-import { ConfigurableProcess } from '../../distributor/entities/module-config.entity';
 import {
   DistribuidoraCreadaEvent,
   EVENTO_DISTRIBUIDORA_CREADA,
 } from '../../distributor/events/distribuidora-creada.event';
-import { ModuleConfigService } from '../../distributor/module-config.service';
+import type { ProcesoAutomatico } from '../../distributor/process-config';
+import { ProcessConfigService } from '../../distributor/process-config.service';
 import { contrasteInsuficiente } from '../../distributor/theme/distributor-theme.service';
 import {
   generarTema,
@@ -272,7 +272,7 @@ export class OnboardingService {
     private readonly employees: EmployeeService,
     private readonly garrafas: GasCylinderService,
     private readonly zonas: CoverageZoneService,
-    private readonly configs: ModuleConfigService,
+    private readonly procesos: ProcessConfigService,
     private readonly modulos: ModulosDeLaEmpresaRepository,
     private readonly correos: EmailService,
     private readonly cajas: CashSeedListener,
@@ -908,12 +908,12 @@ export class OnboardingService {
             .processes,
         );
         for (const [proceso, parametros] of procesos) {
-          await this.configs.guardar(
-            distributorId,
-            proceso as ConfigurableProcess,
-            { ...parametros },
-            actorUserId,
+          await this.procesos.sembrar(
             manager,
+            distributorId,
+            proceso as ProcesoAutomatico,
+            parametros,
+            actorUserId,
           );
         }
         return procesos.length;

@@ -2,6 +2,7 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { PlatformController } from './platform.controller';
 import { PlatformCompaniesController } from './platform-companies.controller';
 import { PlatformModule } from './platform.module';
+import { PlatformTechnicalSettingsController } from './presentation/platform-technical-settings.controller';
 import { PlatformConsoleController } from './presentation/platform-console.controller';
 import { PlatformMetricsRepository } from './infrastructure/platform-metrics.repository';
 import {
@@ -51,6 +52,7 @@ describe('PlatformModule', () => {
       PlatformTemplatesController,
       OnboardingController,
       PlatformNavCountersController,
+      PlatformTechnicalSettingsController,
       CompanyNavCountersController,
     ]);
     expect(providers).toEqual(

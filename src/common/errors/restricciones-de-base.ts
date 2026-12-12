@@ -208,6 +208,12 @@ export const MENSAJES_DE_RESTRICCIONES: Readonly<Record<string, string>> = {
     'El estado del caso no coincide con sus datos (escalado, acordado o confirmado)',
   UQ_planning_case_tarea_abierto:
     'La tarea ya tiene un caso de planificación abierto',
+  CHK_platform_technical_setting_valor:
+    'El valor del ajuste técnico está fuera de su rango',
+  CHK_platform_technical_setting_motivo:
+    'El motivo del cambio tiene que tener entre 5 y 500 caracteres',
+  CHK_module_config_sin_tecnicos:
+    'Los ajustes técnicos de los procesos los fija la plataforma',
   CHK_module_config_despacho:
     'Algún parámetro del despacho está fuera de su rango',
   CHK_module_config_planificador:

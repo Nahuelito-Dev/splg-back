@@ -97,7 +97,8 @@ export class RouteBatchCron {
     if (enabled !== 1) return false;
     const segundos =
       evaluationFrequencyMinutes * 60 - RouteBatchCron.HOLGURA_SEGUNDOS;
-    const clave = `route-batch:cada:${distributorId}`;
+    // Con la frecuencia en la clave, un cambio rige sin esperar a la marca anterior.
+    const clave = `route-batch:cada:${distributorId}:${evaluationFrequencyMinutes}`;
     // Sin caché, justo antes de armar (§6.3): sin gastar la marca de frecuencia.
     if (!(await empresa.sigueHabilitada())) return false;
     const leToca = await this.redis.setIfAbsent(clave, segundos);

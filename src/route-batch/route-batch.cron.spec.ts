@@ -56,7 +56,7 @@ describe('RouteBatchCron', () => {
     expect(service.evaluar).toHaveBeenCalledWith('d2', ahora);
     // 15 minutos menos la holgura del tic.
     expect(redis.setIfAbsent).toHaveBeenCalledWith(
-      'route-batch:cada:d1',
+      'route-batch:cada:d1:15',
       15 * 60 - RouteBatchCron.HOLGURA_SEGUNDOS,
     );
   });
@@ -81,14 +81,14 @@ describe('RouteBatchCron', () => {
     expect(service.evaluar).toHaveBeenCalledTimes(1);
     expect(service.evaluar).toHaveBeenCalledWith('d2', ahora);
     expect(redis.setIfAbsent).not.toHaveBeenCalledWith(
-      'route-batch:cada:d1',
+      'route-batch:cada:d1:15',
       expect.anything(),
     );
   });
 
   it('la que todavía no cumplió su frecuencia espera al próximo tic', async () => {
     redis.setIfAbsent.mockImplementation((k: string) =>
-      Promise.resolve(k.endsWith('d2')),
+      Promise.resolve(k.endsWith('d2:15')),
     );
 
     expect(await cron.armarLasQueTocan(ahora)).toBe(1);
@@ -107,11 +107,11 @@ describe('RouteBatchCron', () => {
     await cron.armarLasQueTocan(ahora);
 
     expect(redis.setIfAbsent).toHaveBeenCalledWith(
-      'route-batch:cada:d1',
+      'route-batch:cada:d1:1',
       60 - RouteBatchCron.HOLGURA_SEGUNDOS,
     );
     expect(redis.setIfAbsent).toHaveBeenCalledWith(
-      'route-batch:cada:d2',
+      'route-batch:cada:d2:60',
       3600 - RouteBatchCron.HOLGURA_SEGUNDOS,
     );
   });
@@ -120,8 +120,8 @@ describe('RouteBatchCron', () => {
     service.evaluar.mockResolvedValueOnce(null);
 
     expect(await cron.armarLasQueTocan(ahora)).toBe(1);
-    expect(redis.del).toHaveBeenCalledWith('route-batch:cada:d1');
-    expect(redis.del).not.toHaveBeenCalledWith('route-batch:cada:d2');
+    expect(redis.del).toHaveBeenCalledWith('route-batch:cada:d1:15');
+    expect(redis.del).not.toHaveBeenCalledWith('route-batch:cada:d2:15');
   });
 
   it('si una distribuidora falla, las demás igual corren', async () => {
@@ -176,7 +176,7 @@ describe('RouteBatchCron', () => {
     expect(service.evaluar).toHaveBeenCalledTimes(1);
     expect(service.evaluar).toHaveBeenCalledWith('d2', ahora);
     expect(redis.setIfAbsent).not.toHaveBeenCalledWith(
-      'route-batch:cada:d1',
+      'route-batch:cada:d1:15',
       expect.any(Number),
     );
   });

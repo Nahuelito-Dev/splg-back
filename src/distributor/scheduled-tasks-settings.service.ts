@@ -3,6 +3,8 @@ import { CODIGOS_DE_ERROR, conCodigo } from '../common/errors/con-codigo';
 import { RedisService } from '../redis/redis.service';
 import { ModuleConfigService } from './module-config.service';
 import { ConfigurableProcess } from './entities/module-config.entity';
+import { claveDeAjuste } from './technical-settings/technical-settings';
+import { TechnicalSettingsService } from './technical-settings/technical-settings.service';
 import {
   ScheduledTasksSettings,
   TareaConIntervalo,
@@ -16,16 +18,6 @@ import {
 export const TAREAS_CON_INTERVALO = Object.keys(
   TIC_SEGUNDOS,
 ) as TareaConIntervalo[];
-
-/** Lo que fija la empresa: a qué hora se le avisa de sus vencimientos de flota. */
-export const CAMPOS_DE_LA_EMPRESA: readonly (keyof ScheduledTasksSettings)[] = [
-  'fleetAlertHour',
-];
-
-const TODOS_LOS_CAMPOS: readonly (keyof ScheduledTasksSettings)[] = [
-  ...TAREAS_CON_INTERVALO,
-  ...CAMPOS_DE_LA_EMPRESA,
-];
 
 /** Lo que devuelve la API: la frecuencia vigente y quién la modificó. */
 export interface ScheduledTasksVigentes extends ScheduledTasksSettings {
@@ -42,8 +34,10 @@ interface EntradaDeCache {
 }
 
 /**
- * Frecuencia de las tareas programadas por distribuidora (CU-173), guardada en
- * `module_config` (proceso `scheduled_tasks`).
+ * Frecuencia de las tareas programadas por distribuidora (CU-173). Las cuatro
+ * frecuencias son ajustes técnicos de la plataforma (`TechnicalSettingsService`:
+ * un valor general y excepciones por empresa); la hora del aviso de flota es de
+ * la empresa y se guarda en `module_config` (proceso `scheduled_tasks`).
  *
  * El `@Cron` no admite una expresión distinta por distribuidora: cada tarea
  * conserva su tic fijo y, al empezar cada tic, pide con `distribuidorasQueCorren`
@@ -51,12 +45,11 @@ interface EntradaDeCache {
  * ejecución vive en Redis (una por distribuidora y tarea) y vence sola al
  * cumplirse el intervalo; con varias instancias, el SET NX decide una sola.
  *
- * Generación: cada `PUT` incrementa `scheduled-task:gen:<distribuidora>` y la
- * clave de la marca la incluye. Así una marca nunca sobrevive a un cambio de
- * configuración: ni la que otra instancia (con la copia en memoria vieja) o un
- * tic en curso creen después del `PUT`, porque quedan bajo una generación que
- * ya no se consulta. Y cada lectura compara la generación de Redis con la de la
- * copia en memoria: si difiere, la descarta y relee la configuración.
+ * La clave de la marca incluye el intervalo: al cambiarlo se consulta otra
+ * clave y la marca del intervalo anterior no frena al nuevo. Y cada lectura
+ * compara las generaciones de Redis (la de los ajustes técnicos y la de la
+ * distribuidora) con las de la copia en memoria: si difieren, la descarta y
+ * relee la configuración.
  */
 @Injectable()
 export class ScheduledTasksSettingsService {
@@ -67,6 +60,7 @@ export class ScheduledTasksSettingsService {
   constructor(
     private readonly configs: ModuleConfigService,
     private readonly redis: RedisService,
+    private readonly tecnicos: TechnicalSettingsService,
   ) {}
 
   /** Los parámetros que rigen (con copia en memoria de un minuto, validada por generación). */
@@ -79,64 +73,56 @@ export class ScheduledTasksSettingsService {
 
   /** Lo configurado en la base, sin la copia en memoria (lo que muestra el panel). */
   async vigentes(distributorId: string): Promise<ScheduledTasksVigentes> {
-    const fila = await this.configs.fila(
-      distributorId,
-      ConfigurableProcess.SCHEDULED_TASKS,
-    );
-    const settings = scheduledTasksDesde(fila?.params ?? null);
+    const [fila, tecnicos] = await Promise.all([
+      this.configs.fila(distributorId, ConfigurableProcess.SCHEDULED_TASKS),
+      this.tecnicos.vigentes(
+        distributorId,
+        ConfigurableProcess.SCHEDULED_TASKS,
+      ),
+    ]);
+    const settings = scheduledTasksDesde({
+      ...fila?.params,
+      ...tecnicos.valores,
+    });
+    const mandaElTecnico =
+      tecnicos.updatedAt !== null &&
+      (!fila || tecnicos.updatedAt > fila.updatedAt);
+    const ultimo = mandaElTecnico ? tecnicos : fila;
     return {
       ...settings,
       isDefault: sonLosDeOmision(settings),
-      updatedAt: fila?.updatedAt ?? null,
-      updatedByUserId: fila?.updatedByUserId ?? null,
+      updatedAt: ultimo?.updatedAt ?? null,
+      updatedByUserId: ultimo?.updatedByUserId ?? null,
     };
   }
 
   /**
-   * Guarda sólo lo que vino (lo demás se lee con su valor por omisión), sube la
-   * generación y borra las marcas de la generación anterior: los intervalos
-   * nuevos rigen desde el ciclo siguiente.
+   * Lo que cambia la plataforma en una empresa: las frecuencias que llegan
+   * quedan como excepción de esa empresa. Una que ya rige no se vuelve a
+   * escribir, así la empresa sigue el valor general.
    */
-  async guardar(
-    distributorId: string,
-    settings: Partial<ScheduledTasksSettings>,
-    actorUserId: string,
-  ): Promise<ScheduledTasksVigentes> {
-    const enviados = Object.fromEntries(
-      Object.entries(settings).filter(([, valor]) => valor != null),
-    );
-    await this.configs.guardar(
-      distributorId,
-      ConfigurableProcess.SCHEDULED_TASKS,
-      enviados,
-      actorUserId,
-    );
-    const nueva = await this.redis.incr(this.claveDeGeneracion(distributorId));
-    this.cache.delete(distributorId);
-    for (const tarea of Object.keys(TIC_SEGUNDOS) as TareaConIntervalo[]) {
-      await this.redis.del(
-        this.claveDeMarca(tarea, distributorId, String(nueva - 1)),
-      );
-    }
-    return this.vigentes(distributorId);
-  }
-
-  /**
-   * Lo que cambia la plataforma (`PUT /v2/platform/companies/{id}/scheduled-tasks`):
-   * las cuatro frecuencias, por merge. La hora del aviso de flota de la empresa
-   * se conserva.
-   */
-  guardarDeLaPlataforma(
+  async guardarDeLaPlataforma(
     distributorId: string,
     settings: Partial<Record<TareaConIntervalo, number>>,
     actorUserId: string,
   ): Promise<ScheduledTasksVigentes> {
-    return this.guardarParte(
-      distributorId,
-      settings,
-      TAREAS_CON_INTERVALO,
-      actorUserId,
+    const vigentes = await this.vigentes(distributorId);
+    await this.tecnicos.fijar(
+      TAREAS_CON_INTERVALO.flatMap((tarea) => {
+        const value = settings[tarea];
+        if (value == null || value === vigentes[tarea]) return [];
+        return [
+          {
+            key: claveDeAjuste(ConfigurableProcess.SCHEDULED_TASKS, tarea),
+            distributorId,
+            value,
+            reason: 'Cambio desde las tareas programadas de la empresa',
+            actorUserId,
+          },
+        ];
+      }),
     );
+    return this.vigentes(distributorId);
   }
 
   /**
@@ -160,59 +146,26 @@ export class ScheduledTasksSettingsService {
         );
       }
     }
-    return this.guardarParte(
-      distributorId,
-      settings,
-      CAMPOS_DE_LA_EMPRESA,
-      actorUserId,
-    );
+    return this.guardarHoraDeLaEmpresa(distributorId, settings, actorUserId);
   }
 
-  /**
-   * Una escritura de la empresa que sólo trae su hora no debe pisar las
-   * frecuencias que acaba de fijar la plataforma. La ruta v1 conserva su
-   * contrato histórico: si trae una frecuencia, usa `guardar` y la persiste.
-   */
-  guardarHoraDeLaEmpresa(
+  /** La hora del aviso de flota, lo único que fija la empresa. */
+  async guardarHoraDeLaEmpresa(
     distributorId: string,
     settings: Pick<Partial<ScheduledTasksSettings>, 'fleetAlertHour'>,
     actorUserId: string,
   ): Promise<ScheduledTasksVigentes> {
-    return this.guardarParte(
-      distributorId,
-      settings,
-      CAMPOS_DE_LA_EMPRESA,
-      actorUserId,
-    );
-  }
-
-  /** Actualiza los campos `propios` que llegaron y conserva el resto. */
-  private async guardarParte(
-    distributorId: string,
-    settings: Partial<ScheduledTasksSettings>,
-    propios: readonly (keyof ScheduledTasksSettings)[],
-    actorUserId: string,
-  ): Promise<ScheduledTasksVigentes> {
-    const fila = await this.configs.fila(
-      distributorId,
-      ConfigurableProcess.SCHEDULED_TASKS,
-    );
-    const guardados = (fila?.params ?? {}) as Partial<ScheduledTasksSettings>;
-    const conservados: Partial<ScheduledTasksSettings> = {};
-    for (const campo of TODOS_LOS_CAMPOS) {
-      if (guardados[campo] != null) {
-        conservados[campo] = guardados[campo];
-      }
+    if (settings.fleetAlertHour != null) {
+      await this.configs.guardar(
+        distributorId,
+        ConfigurableProcess.SCHEDULED_TASKS,
+        { fleetAlertHour: settings.fleetAlertHour },
+        actorUserId,
+      );
+      await this.redis.incr(this.claveDeGeneracion(distributorId));
+      this.cache.delete(distributorId);
     }
-    const nuevos: Partial<ScheduledTasksSettings> = {};
-    for (const campo of propios) {
-      if (settings[campo] != null) nuevos[campo] = settings[campo];
-    }
-    return this.guardar(
-      distributorId,
-      { ...conservados, ...nuevos },
-      actorUserId,
-    );
+    return this.vigentes(distributorId);
   }
 
   /**
@@ -245,8 +198,10 @@ export class ScheduledTasksSettingsService {
     tarea: TareaConIntervalo,
     distributorId: string,
   ): Promise<void> {
-    const generacion = await this.generacionVigente(distributorId);
-    await this.redis.del(this.claveDeMarca(tarea, distributorId, generacion));
+    const { settings } = await this.cargar(distributorId);
+    await this.redis.del(
+      this.claveDeMarca(tarea, distributorId, settings[tarea]),
+    );
   }
 
   /** ¿Es la hora del aviso de flota de esta distribuidora? (el tic es de una hora). */
@@ -261,20 +216,18 @@ export class ScheduledTasksSettingsService {
     tarea: TareaConIntervalo,
     distributorId: string,
   ): Promise<boolean> {
-    const { settings, generacion } = await this.cargar(distributorId);
+    const { settings } = await this.cargar(distributorId);
     const intervalo = settings[tarea];
     const tic = TIC_SEGUNDOS[tarea];
     if (intervalo <= tic) return true;
     return this.redis.setIfAbsentMs(
-      this.claveDeMarca(tarea, distributorId, generacion),
+      this.claveDeMarca(tarea, distributorId, intervalo),
       intervalo * 1000 - (tic * 1000) / 2,
     );
   }
 
-  private async cargar(
-    distributorId: string,
-  ): Promise<{ settings: ScheduledTasksSettings; generacion: string }> {
-    // La generación se lee ANTES que la configuración: si un PUT cae en el
+  private async cargar(distributorId: string): Promise<EntradaDeCache> {
+    // La generación se lee ANTES que la configuración: si un cambio cae en el
     // medio, lo cargado queda con la generación vieja y se relee en la próxima.
     const generacion = await this.generacionVigente(distributorId);
     const guardada = this.cache.get(distributorId);
@@ -283,23 +236,33 @@ export class ScheduledTasksSettingsService {
       guardada.generacion === generacion &&
       guardada.venceEn > Date.now()
     ) {
-      return { settings: { ...guardada.settings }, generacion };
+      return { ...guardada, settings: { ...guardada.settings } };
     }
-    const params = await this.configs.parametros(
-      distributorId,
-      ConfigurableProcess.SCHEDULED_TASKS,
-    );
-    const settings = scheduledTasksDesde(params);
-    this.cache.set(distributorId, {
-      settings,
+    const [params, tecnicos] = await Promise.all([
+      this.configs.parametros(
+        distributorId,
+        ConfigurableProcess.SCHEDULED_TASKS,
+      ),
+      this.tecnicos.vigentes(
+        distributorId,
+        ConfigurableProcess.SCHEDULED_TASKS,
+      ),
+    ]);
+    const entrada = {
+      settings: scheduledTasksDesde({ ...params, ...tecnicos.valores }),
       generacion,
       venceEn: Date.now() + ScheduledTasksSettingsService.CACHE_TTL_MS,
-    });
-    return { settings: { ...settings }, generacion };
+    };
+    this.cache.set(distributorId, entrada);
+    return { ...entrada, settings: { ...entrada.settings } };
   }
 
   private async generacionVigente(distributorId: string): Promise<string> {
-    return (await this.redis.get(this.claveDeGeneracion(distributorId))) ?? '0';
+    const [general, propia] = await Promise.all([
+      this.tecnicos.generacion(),
+      this.redis.get(this.claveDeGeneracion(distributorId)),
+    ]);
+    return `${general}:${propia ?? '0'}`;
   }
 
   private claveDeGeneracion(distributorId: string) {
@@ -309,8 +272,8 @@ export class ScheduledTasksSettingsService {
   private claveDeMarca(
     tarea: TareaConIntervalo,
     distributorId: string,
-    generacion: string,
+    intervaloSegundos: number,
   ) {
-    return `scheduled-task:${tarea}:${distributorId}:${generacion}`;
+    return `scheduled-task:${tarea}:${distributorId}:${intervaloSegundos}`;
   }
 }

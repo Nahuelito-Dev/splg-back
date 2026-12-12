@@ -24,6 +24,7 @@ import { Customer } from '../../src/customer/entities/customer.entity';
 import { Delivery } from '../../src/delivery/entities/delivery.entity';
 import { Distributor } from '../../src/distributor/entities/distributor.entity';
 import { DispatchSettingsService } from '../../src/distributor/dispatch-settings.service';
+import { TechnicalSettingsService } from '../../src/distributor/technical-settings/technical-settings.service';
 import { ModuleConfigService } from '../../src/distributor/module-config.service';
 import { ScheduledTasksSettingsService } from '../../src/distributor/scheduled-tasks-settings.service';
 import { DispatchOrchestratorService } from '../../src/order/application/dispatch-orchestrator.service';
@@ -761,11 +762,14 @@ describe('Parámetros del despacho y frecuencia de tareas (CU-171, CU-173, e2e)'
   });
 
   describe('El tic atiende a cada distribuidora según su intervalo', () => {
-    /** La marca vigente: su clave lleva la generación de la configuración. */
-    const marca = async (tarea: string, d: Distributor) => {
-      const gen =
-        (await redis.get(`scheduled-task:gen:${d.distributorId}`)) ?? '0';
-      return redis.get(`scheduled-task:${tarea}:${d.distributorId}:${gen}`);
+    /** La marca vigente: su clave lleva el intervalo. */
+    const marca = async (tarea: 'dispatchRetrySeconds', d: Distributor) => {
+      const vigentes = await env.app
+        .get(ScheduledTasksSettingsService)
+        .obtener(d.distributorId);
+      return redis.get(
+        `scheduled-task:${tarea}:${d.distributorId}:${vigentes[tarea]}`,
+      );
     };
 
     it('con intervalo mayor al tic, deja pasar una vez y la marca bloquea los ciclos siguientes; guardar la invalida', async () => {
@@ -788,8 +792,8 @@ describe('Parámetros del despacho y frecuencia de tareas (CU-171, CU-173, e2e)'
       expect([...ciclo2]).toEqual([dB]);
       expect(await marca('dispatchRetrySeconds', e.dB)).toBeNull();
 
-      // Cambiar la configuración sube la generación: la marca vieja ya no cuenta.
-      await putTareas(e, TAREAS_VALIDAS).expect(200);
+      // Con otro intervalo, la marca anterior ya no cuenta.
+      await putTareas(e, { dispatchRetrySeconds: 90 }).expect(200);
       expect(await marca('dispatchRetrySeconds', e.dA)).toBeNull();
       expect([
         ...(await tareas.distribuidorasQueCorren('dispatchRetrySeconds', [dA])),
@@ -821,6 +825,7 @@ describe('Parámetros del despacho y frecuencia de tareas (CU-171, CU-173, e2e)'
       const otraInstancia = new ScheduledTasksSettingsService(
         env.app.get(ModuleConfigService),
         redis,
+        env.app.get(TechnicalSettingsService),
       );
       expect((await otraInstancia.obtener(dA)).dispatchRetrySeconds).toBe(15);
 
