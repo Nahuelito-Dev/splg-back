@@ -17,6 +17,10 @@ import {
   PlatformModulesV3Controller,
   PlatformProcessListV3Controller,
 } from './presentation/platform-monitor-v3.controller';
+import {
+  CompanyNavCountersController,
+  PlatformNavCountersController,
+} from './presentation/nav-counters.controller';
 import { OnboardingController } from './onboarding/onboarding.controller';
 import { OnboardingService } from './onboarding/onboarding.service';
 import { PlatformTemplatesController } from './templates/platform-templates.controller';
@@ -46,6 +50,8 @@ describe('PlatformModule', () => {
       CompanyModulesV3Controller,
       PlatformTemplatesController,
       OnboardingController,
+      PlatformNavCountersController,
+      CompanyNavCountersController,
     ]);
     expect(providers).toEqual(
       expect.arrayContaining([

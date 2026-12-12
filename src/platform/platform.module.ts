@@ -20,6 +20,11 @@ import {
   PlatformModulesV3Controller,
   PlatformProcessListV3Controller,
 } from './presentation/platform-monitor-v3.controller';
+import {
+  CompanyNavCountersController,
+  PlatformNavCountersController,
+} from './presentation/nav-counters.controller';
+import { NavCountersService } from './application/nav-counters.service';
 import { EstadoDeLosModulos } from './modules/estado-de-los-modulos.service';
 import { ModulosDeLaEmpresaRepository } from './modules/modulos-de-la-empresa.repository';
 import { PlatformModulesController } from './modules/platform-modules.controller';
@@ -91,6 +96,8 @@ import { PlatformTemplatesService } from './templates/platform-templates.service
     CompanyModulesV3Controller,
     PlatformTemplatesController,
     OnboardingController,
+    PlatformNavCountersController,
+    CompanyNavCountersController,
   ],
   providers: [
     PlatformMetricsRepository,
@@ -107,6 +114,7 @@ import { PlatformTemplatesService } from './templates/platform-templates.service
     OnboardingService,
     OnboardingCleanupService,
     OnboardingCleanupCron,
+    NavCountersService,
   ],
 })
 export class PlatformModule {}

@@ -58,24 +58,39 @@ export class PlatformProcessesService {
   ) {}
 
   async leer(ahora: Date = new Date()): Promise<SaludDeProcesos> {
-    const [estados, fallas, empresas] = await Promise.all([
+    const [estados, fallas, esDeEmpresaActiva] = await Promise.all([
       this.runs.estados(null, ahora),
       this.runs.fallasDesde(new Date(ahora.getTime() - UN_DIA_MS)),
-      this.distributors.findAll(),
+      this.filtroDeEmpresasActivas(),
     ]);
-    const activas = new Set(
-      empresas
-        .filter((empresa) => empresa.status === DistributorStatus.ACTIVE)
-        .map((empresa) => empresa.distributorId),
-    );
-    const esDeEmpresaActiva = (distributorId: string | null) =>
-      distributorId === null || activas.has(distributorId);
     return {
       estados: estados.filter((estado) =>
         esDeEmpresaActiva(estado.distributorId),
       ),
       fallas: fallas.filter((falla) => esDeEmpresaActiva(falla.distributorId)),
     };
+  }
+
+  /** Sólo los estados de `leer`, sin la agrupada de fallas: para el contador del menú. */
+  async leerEstados(ahora: Date = new Date()): Promise<EstadoDeProceso[]> {
+    const [estados, esDeEmpresaActiva] = await Promise.all([
+      this.runs.estados(null, ahora),
+      this.filtroDeEmpresasActivas(),
+    ]);
+    return estados.filter((estado) => esDeEmpresaActiva(estado.distributorId));
+  }
+
+  /** Lo global (`null`) siempre pasa; lo de una empresa, sólo si está activa. */
+  private async filtroDeEmpresasActivas(): Promise<
+    (distributorId: string | null) => boolean
+  > {
+    const activas = new Set(
+      (await this.distributors.findAll())
+        .filter((empresa) => empresa.status === DistributorStatus.ACTIVE)
+        .map((empresa) => empresa.distributorId),
+    );
+    return (distributorId) =>
+      distributorId === null || activas.has(distributorId);
   }
 
   async resumen(
@@ -161,6 +176,20 @@ export class PlatformProcessesService {
       alerts: items.reduce((n, i) => n + i.alerts, 0),
       generatedAt: ahora,
     };
+  }
+
+  /** Cuántos procesos tienen alguna alerta; en pausa entero no es atraso. */
+  static procesosConAlerta(
+    estados: EstadoDeProceso[],
+    pausados: ReadonlySet<ProcessName>,
+  ): number {
+    return new Set(
+      estados
+        .filter(
+          (e) => SALUD_CON_ALERTA.has(e.salud) && !pausados.has(e.proceso),
+        )
+        .map((e) => e.proceso),
+    ).size;
   }
 
   /** Alertas actuales por empresa (las corridas globales no son de ninguna). */

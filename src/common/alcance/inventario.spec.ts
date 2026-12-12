@@ -169,6 +169,8 @@ const PLATAFORMA = [
   'DELETE /v3/platform/processes/:process/pause',
   'POST /v3/platform/processes/:process/companies/:distributorId/circuit/reset',
   'GET /v3/platform/companies/:id/modules',
+  // Contadores de pendientes del menú de la plataforma.
+  'GET /v3/platform/nav-counters',
   // TEMPORAL: prueba de Sentry, fuera de producción (se borra con observability/debug).
   'PUT /v2/platform/companies/:id/scheduled-tasks',
   'GET /v2/support-sessions',
