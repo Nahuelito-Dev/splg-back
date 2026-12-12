@@ -27,6 +27,7 @@ export class SupportReadLogService {
     statusCode: number,
     response?: unknown,
     graphql?: CampoGraphql,
+    entregaArchivo = false,
   ): void {
     const sesion = request.supportSession;
     if (!sesion) return;
@@ -66,10 +67,24 @@ export class SupportReadLogService {
       query: depurarQuery(request.query),
       statusCode,
       items,
-      masked: false,
+      // Un PDF sale como es: lo habilita el alcance `files`, no se enmascara.
+      masked:
+        statusCode < 400 &&
+        !entregaArchivo &&
+        !sesion.scope.includes('personal_data'),
       ip: ipDe(request),
     };
     void this.guardar(fila, sesion.id);
+    // Los archivos que se entregaron junto con la respuesta (fotos de un
+    // listado, un adjunto) son otra lectura: queda cuántos fueron.
+    const soporte = auditContext.getStore()?.soporte;
+    if (soporte?.archivos) {
+      void this.guardar(
+        { ...fila, resource: 'file', items: soporte.archivos, masked: false },
+        sesion.id,
+      );
+      soporte.archivos = 0;
+    }
   }
 
   /**

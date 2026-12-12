@@ -1,3 +1,4 @@
+import { auditContext, type AuditContext } from '../audit/data/audit-context';
 import { ConfigService } from '@nestjs/config';
 import {
   DeleteObjectCommand,
@@ -60,6 +61,24 @@ describe('S3Service', () => {
       .spyOn(S3Client.prototype, 'send')
       .mockImplementation(() => Promise.resolve({}) as never);
     (getSignedUrl as jest.Mock).mockReset();
+  });
+
+  it('en modo soporte cuenta cada archivo firmado; uno que falla no suma', async () => {
+    const soporte: NonNullable<AuditContext['soporte']> = {
+      alcance: ['files'],
+      vence: new Date(Date.now() + 600_000),
+    };
+    await auditContext.run(
+      { userId: 'u', ip: null, distributorId: 'd', soporte },
+      async () => {
+        (getSignedUrl as jest.Mock).mockResolvedValue('https://s3/x');
+        await service.getSignedDownload('a.pdf');
+        await service.getSignedDownload('b.pdf');
+        (getSignedUrl as jest.Mock).mockRejectedValue(new Error('S3'));
+        await expect(service.getSignedDownload('c.pdf')).rejects.toThrow('S3');
+      },
+    );
+    expect(soporte.archivos).toBe(2);
   });
 
   afterEach(() => {

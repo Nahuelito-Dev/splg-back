@@ -4,6 +4,7 @@ import {
   QueryOrdersDto,
   QueryOrdersV1Dto,
 } from '../../order/dto/query-orders.dto';
+import { auditContext } from '../../audit/data/audit-context';
 import { texto } from './columnas';
 import { fuente, porOffset, SinFiltros } from './fuente';
 
@@ -102,5 +103,48 @@ describe('fuente', () => {
 
     expect(consulta.paginada).toBe(false);
     expect(f.encabezados).toEqual([{ titulo: 'A', tipo: 'texto', ancho: 28 }]);
+  });
+
+  describe('en modo soporte', () => {
+    const f = fuente<SinFiltros, { phone: string; bankCbu: string }>({
+      recurso: 'x',
+      descripcion: 'x',
+      query: SinFiltros,
+      leer: () =>
+        Promise.resolve({
+          filas: [{ phone: '3764123456', bankCbu: '0000003100010000000001' }],
+          total: 1,
+        }),
+      columnas: [texto('Tel', (r) => r.phone), texto('CBU', (r) => r.bankCbu)],
+    });
+    const conAlcance = async (alcance?: string[]) => {
+      const consulta = await auditContext.run(
+        {
+          userId: 'u',
+          ip: null,
+          distributorId: 'd1',
+          soporte: alcance && { alcance, vence: new Date() },
+        },
+        () => f.preparar({}, 'd1'),
+      );
+      // Los lotes se leen mientras se escribe el archivo, fuera del contexto.
+      return (await consulta.leer(0, 10)).filas[0];
+    };
+
+    it('sin `personal_data` oculta lo personal y lo bancario', async () => {
+      expect(await conAlcance(['exports'])).toEqual(['****56', '****0001']);
+    });
+    it('con `personal_data` sólo lo bancario', async () => {
+      expect(await conAlcance(['exports', 'personal_data'])).toEqual([
+        '3764123456',
+        '****0001',
+      ]);
+    });
+    it('fuera del modo soporte el exporte sale como siempre', async () => {
+      expect(await conAlcance()).toEqual([
+        '3764123456',
+        '0000003100010000000001',
+      ]);
+    });
   });
 });

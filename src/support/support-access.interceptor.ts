@@ -4,9 +4,11 @@ import {
   Injectable,
   NestInterceptor,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { GqlExecutionContext, type GqlContextType } from '@nestjs/graphql';
 import type { Request, Response } from 'express';
 import { Observable, tap } from 'rxjs';
+import { ALCANCE_DE_SOPORTE_KEY } from '../common/decorators/alcance-de-soporte.decorator';
 import type { ContextoGraphql } from '../common/contexto/request-del-contexto';
 import {
   SupportReadLogService,
@@ -20,7 +22,10 @@ import {
  */
 @Injectable()
 export class SupportAccessInterceptor implements NestInterceptor {
-  constructor(private readonly lecturas: SupportReadLogService) {}
+  constructor(
+    private readonly lecturas: SupportReadLogService,
+    private readonly reflector: Reflector,
+  ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     if (context.getType<GqlContextType>() === 'graphql') {
@@ -40,11 +45,22 @@ export class SupportAccessInterceptor implements NestInterceptor {
     const request = context.switchToHttp().getRequest<Request>();
     if (!request.supportSession) return next.handle();
     const response = context.switchToHttp().getResponse<Response>();
+    const entregaArchivo =
+      this.reflector.getAllAndOverride<string | undefined>(
+        ALCANCE_DE_SOPORTE_KEY,
+        [context.getHandler(), context.getClass()],
+      ) === 'files';
     return next
       .handle()
       .pipe(
         tap((body: unknown) =>
-          this.lecturas.registrar(request, response.statusCode, body),
+          this.lecturas.registrar(
+            request,
+            response.statusCode,
+            body,
+            undefined,
+            entregaArchivo,
+          ),
         ),
       );
   }

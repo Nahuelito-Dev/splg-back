@@ -15,7 +15,7 @@ describe('SupportReadLogService', () => {
 
   it('guarda una fila depurada y no duplica el request', async () => {
     const request = {
-      supportSession: { id: 's1', distributorId: 'd1' },
+      supportSession: { id: 's1', distributorId: 'd1', scope: [] },
       user: { user_id: 'u1' },
       method: 'GET',
       route: { path: '/api/v3/orders/:id' },
@@ -45,7 +45,7 @@ describe('SupportReadLogService', () => {
       return Promise.resolve(undefined);
     });
     const request = {
-      supportSession: { id: 's2', distributorId: 'd1' },
+      supportSession: { id: 's2', distributorId: 'd1', scope: [] },
       user: { user_id: 'u1' },
       method: 'GET',
       route: { path: '/api/v3/customers' },
@@ -89,7 +89,7 @@ describe('SupportReadLogService', () => {
   it('en GraphQL el recurso es el campo consultado', async () => {
     service.registrar(
       {
-        supportSession: { id: 's3', distributorId: 'd1' },
+        supportSession: { id: 's3', distributorId: 'd1', scope: [] },
         user: { user_id: 'u1' },
         method: 'POST',
         route: { path: '/api/graphql' },
@@ -131,7 +131,7 @@ describe('SupportReadLogService', () => {
 
   it('en GraphQL asienta una fila por campo raíz, sin repetir el mismo campo', async () => {
     const request = {
-      supportSession: { id: 's4', distributorId: 'd1' },
+      supportSession: { id: 's4', distributorId: 'd1', scope: [] },
       user: { user_id: 'u1' },
       method: 'POST',
       route: { path: '/api/graphql' },
@@ -157,7 +157,7 @@ describe('SupportReadLogService', () => {
   it('inserta con la entidad SupportAccess y sus propiedades (no con nombres de columna)', async () => {
     service.registrar(
       {
-        supportSession: { id: 's5', distributorId: 'd1' },
+        supportSession: { id: 's5', distributorId: 'd1', scope: [] },
         user: { user_id: 'u1' },
         method: 'GET',
         route: { path: '/api/v3/orders' },
@@ -190,7 +190,7 @@ describe('SupportReadLogService', () => {
     async (respuesta, esperado) => {
       service.registrar(
         {
-          supportSession: { id: 's6', distributorId: 'd1' },
+          supportSession: { id: 's6', distributorId: 'd1', scope: [] },
           user: { user_id: 'u1' },
           method: 'GET',
           route: { path: '/api/v3/orders' },
@@ -213,7 +213,7 @@ describe('SupportReadLogService', () => {
       .mockImplementation(() => undefined);
     service.registrar(
       {
-        supportSession: { id: 's8', distributorId: 'd1' },
+        supportSession: { id: 's8', distributorId: 'd1', scope: [] },
         method: 'GET',
         route: { path: '/api/v3/orders' },
         params: {},
@@ -245,7 +245,7 @@ describe('SupportReadLogService', () => {
     async (params, esperado) => {
       service.registrar(
         {
-          supportSession: { id: 's9', distributorId: 'd1' },
+          supportSession: { id: 's9', distributorId: 'd1', scope: [] },
           user: { user_id: 'u1' },
           method: 'GET',
           route: { path: '/api/v1/users/email/:email' },
@@ -271,7 +271,7 @@ describe('SupportReadLogService', () => {
     expect(() =>
       service.registrar(
         {
-          supportSession: { id: 's10', distributorId: 'd1' },
+          supportSession: { id: 's10', distributorId: 'd1', scope: [] },
           user: { user_id: 'u1' },
           method: 'GET',
           route: { path: '/api/v3/orders' },
@@ -288,7 +288,7 @@ describe('SupportReadLogService', () => {
 
   it('en GraphQL el mismo campo pedido con dos alias son dos lecturas', async () => {
     const request = {
-      supportSession: { id: 's11', distributorId: 'd1' },
+      supportSession: { id: 's11', distributorId: 'd1', scope: [] },
       user: { user_id: 'u1' },
       method: 'POST',
       originalUrl: '/api/graphql',
@@ -345,7 +345,7 @@ describe('SupportReadLogService', () => {
     const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
     const request = () =>
       ({
-        supportSession: { id: 's12', distributorId: 'd1' },
+        supportSession: { id: 's12', distributorId: 'd1', scope: [] },
         user: { user_id: 'u1' },
         method: 'GET',
         route: { path: '/api/v3/orders' },
@@ -380,7 +380,7 @@ describe('SupportReadLogService', () => {
   it('en GraphQL la ruta es la del endpoint, no la de Express', async () => {
     service.registrar(
       {
-        supportSession: { id: 's7', distributorId: 'd1' },
+        supportSession: { id: 's7', distributorId: 'd1', scope: [] },
         user: { user_id: 'u1' },
         method: 'POST',
         route: { path: '/' },
@@ -395,6 +395,68 @@ describe('SupportReadLogService', () => {
     await Promise.resolve();
     expect(insert).toHaveBeenLastCalledWith(
       expect.objectContaining({ path: '/api/graphql' }),
+    );
+  });
+
+  it.each([
+    ['sin el alcance, la respuesta salió enmascarada', [], 200, false, true],
+    [
+      'con `personal_data` salió en claro',
+      ['personal_data'],
+      200,
+      false,
+      false,
+    ],
+    ['un PDF no se enmascara', ['files'], 200, true, false],
+    ['un rechazo no entregó datos', [], 403, false, false],
+  ])('%s', async (_caso, scope, status, entregaArchivo, masked) => {
+    const insert = jest.fn().mockResolvedValue(undefined);
+    const service = new SupportReadLogService({
+      getRepository: () => ({ insert }),
+    } as never);
+    service.registrar(
+      {
+        supportSession: { id: 's20', distributorId: 'd1', scope },
+        user: { user_id: 'u1' },
+        method: 'GET',
+        path: '/api/v3/customers',
+        params: {},
+        query: {},
+      } as never,
+      status,
+      {},
+      undefined,
+      entregaArchivo,
+    );
+    await new Promise((r) => setImmediate(r));
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ masked }));
+  });
+
+  it('los archivos entregados quedan en una fila aparte, con cuántos fueron', async () => {
+    const insert = jest.fn().mockResolvedValue(undefined);
+    const service = new SupportReadLogService({
+      getRepository: () => ({ insert }),
+    } as never);
+    const soporte = { alcance: ['files'], vence: new Date(), archivos: 3 };
+    const request = {
+      supportSession: { id: 's21', distributorId: 'd1', scope: ['files'] },
+      user: { user_id: 'u1' },
+      method: 'GET',
+      path: '/api/v3/cars',
+      params: {},
+      query: {},
+    } as never;
+    auditContext.run(
+      { userId: 'u1', ip: null, distributorId: 'd1', soporte },
+      () => service.registrar(request, 200, [{}, {}]),
+    );
+    await new Promise((r) => setImmediate(r));
+    expect(insert).toHaveBeenCalledTimes(2);
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({ resource: 'cars', items: 2 }),
+    );
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({ resource: 'file', items: 3, masked: false }),
     );
   });
 });

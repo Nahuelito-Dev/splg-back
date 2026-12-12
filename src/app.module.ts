@@ -25,6 +25,7 @@ import { RolesGuard } from './common/guards/roles.guard';
 import { PermissionGuard } from './admin/guards/permission.guard';
 import { AlcanceGuard } from './common/guards/alcance.guard';
 import { SupportModule } from './support/support.module';
+import { SupportMaskingInterceptor } from './support/masking/support-masking.interceptor';
 import { ChatModule } from './chat/chat.module';
 import { AssistantModule } from './assistant/assistant.module';
 import { AsistenteIaModule } from './assistant-ai/asistente-ia.module';
@@ -422,6 +423,12 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
       // el header `Idempotency-Key`, el handler se ejecuta normalmente.
       provide: APP_INTERCEPTOR,
       useClass: IdempotencyInterceptor,
+    },
+    {
+      // Modo soporte: oculta los datos personales. Va antes que el serializador
+      // porque en la vuelta el orden se invierte: enmascara lo ya serializado.
+      provide: APP_INTERCEPTOR,
+      useClass: SupportMaskingInterceptor,
     },
     {
       // Serializacion global de la salida. Hasta ahora solo `order` la
