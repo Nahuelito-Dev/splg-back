@@ -1,0 +1,48 @@
+import {
+  CallHandler,
+  ExecutionContext,
+  Injectable,
+  NestInterceptor,
+} from '@nestjs/common';
+import { GqlExecutionContext, type GqlContextType } from '@nestjs/graphql';
+import type { Request, Response } from 'express';
+import { Observable, tap } from 'rxjs';
+import type { ContextoGraphql } from '../common/contexto/request-del-contexto';
+import { SupportReadLogService } from './application/support-read-log.service';
+
+/**
+ * Una fila por request exitoso hecho dentro de una sesión de soporte, por HTTP
+ * o por GraphQL. Los que fallan los asienta `GlobalExceptionFilter`, que ya
+ * tiene el status traducido (aquí un error de dominio todavía no lo tiene).
+ */
+@Injectable()
+export class SupportAccessInterceptor implements NestInterceptor {
+  constructor(private readonly lecturas: SupportReadLogService) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    if (context.getType<GqlContextType>() === 'graphql') {
+      const gql = GqlExecutionContext.create(context);
+      const request = gql.getContext<ContextoGraphql | undefined>()?.req;
+      if (!request?.supportSession) return next.handle();
+      const campo = gql.getInfo<{ fieldName?: string }>()?.fieldName;
+      return next
+        .handle()
+        .pipe(
+          tap((body: unknown) =>
+            this.lecturas.registrar(request, 200, body, campo),
+          ),
+        );
+    }
+    if (context.getType() !== 'http') return next.handle();
+    const request = context.switchToHttp().getRequest<Request>();
+    if (!request.supportSession) return next.handle();
+    const response = context.switchToHttp().getResponse<Response>();
+    return next
+      .handle()
+      .pipe(
+        tap((body: unknown) =>
+          this.lecturas.registrar(request, response.statusCode, body),
+        ),
+      );
+  }
+}

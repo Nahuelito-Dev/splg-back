@@ -15,6 +15,9 @@ import { SupportSession } from './entities/support-session.entity';
 import { SupportAccessController } from './presentation/support-access.controller';
 import { SupportSessionPresenter } from './presentation/support-session.presenter';
 import { SupportSessionsController } from './presentation/support-sessions.controller';
+import { SupportReadLogService } from './application/support-read-log.service';
+import { SupportAccessInterceptor } from './support-access.interceptor';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 
 /**
  * Modo soporte del administrador general (E1): sesiones con motivo,
@@ -38,7 +41,9 @@ import { SupportSessionsController } from './presentation/support-sessions.contr
     SupportSessionExpiryCron,
     SupportEndedNotice,
     SupportSessionPresenter,
+    SupportReadLogService,
+    { provide: APP_INTERCEPTOR, useClass: SupportAccessInterceptor },
   ],
-  exports: [SupportSessionResolver],
+  exports: [SupportSessionResolver, SupportReadLogService],
 })
 export class SupportModule {}

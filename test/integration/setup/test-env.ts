@@ -12,6 +12,7 @@
 import type { Server } from 'http';
 import { HttpAdapterHost } from '@nestjs/core';
 import { Test, TestingModule } from '@nestjs/testing';
+import { SupportReadLogService } from '../../../src/support/application/support-read-log.service';
 import { GlobalExceptionFilter } from '../../../src/common/filters/global-exception.filter';
 import {
   InjectionToken,
@@ -250,7 +251,10 @@ export async function createTestApp(
   });
   // Igual que `main.ts`: los errores de dominio se traducen a HTTP.
   app.useGlobalFilters(
-    new GlobalExceptionFilter(app.get(HttpAdapterHost).httpAdapter),
+    new GlobalExceptionFilter(
+      app.get(HttpAdapterHost).httpAdapter,
+      app.get(SupportReadLogService),
+    ),
   );
   app.useGlobalPipes(crearValidationPipe());
   const cleanup = async () => {

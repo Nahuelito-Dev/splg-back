@@ -37,6 +37,7 @@ import {
 } from '../sentry/reportar-a-sentry';
 import type { Request } from 'express';
 import type { ContextoGraphql } from '../contexto/request-del-contexto';
+import type { SupportReadLogService } from '../../support/application/support-read-log.service';
 
 /** `read_only_sql_transaction`: una escritura en una transacción de sólo lectura. */
 const TRANSACCION_DE_SOLO_LECTURA = '25006';
@@ -77,6 +78,13 @@ function conCodigoSiTiene<T extends HttpException>(
 export class GlobalExceptionFilter extends BaseExceptionFilter {
   private readonly logger = new Logger('ExceptionFilter');
 
+  constructor(
+    applicationRef: ConstructorParameters<typeof BaseExceptionFilter>[0],
+    private readonly lecturasDeSoporte?: SupportReadLogService,
+  ) {
+    super(applicationRef);
+  }
+
   catch(exception: unknown, host: ArgumentsHost): HttpException | undefined {
     // Errores de DOMINIO (state machines, stock — dominio puro, sin
     // @nestjs/common, ver `common/errors/domain.error.ts`, P2-9): se convierten
@@ -106,6 +114,19 @@ export class GlobalExceptionFilter extends BaseExceptionFilter {
     // http-errors) no se loguea como 5xx. El mensaje y el stack son los originales.
     const traducida = traducirExcepcion(exception);
     const status = traducida.getStatus();
+    // Los guards se ejecutan antes de los interceptores. Si el modo soporte
+    // corta una escritura, el request ya tiene sesión pero nunca pasó por el
+    // interceptor: el filtro deja el único asiento de esa lectura rechazada.
+    if (request?.supportSession)
+      this.lecturasDeSoporte?.registrar(
+        request,
+        status,
+        undefined,
+        graphql
+          ? GqlArgumentsHost.create(host).getInfo<{ fieldName?: string }>()
+              ?.fieldName
+          : undefined,
+      );
     const urlCruda = request?.originalUrl ?? request?.url;
     const textoDelError =
       exception instanceof Error ? exception.message : 'Internal server error';

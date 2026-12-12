@@ -11,6 +11,7 @@ import { montarDocumentacion } from './common/config/documentacion';
 import { crearValidationPipe } from './common/validation/validation-pipe';
 import { requestIdMiddleware } from './common/middleware/request-id.middleware';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
+import { SupportReadLogService } from './support/application/support-read-log.service';
 import { montarCabecerasDeSeguridad } from './common/config/cabeceras-de-seguridad';
 import { origenesPermitidos } from './common/config/cors-origins';
 import { RedisIoAdapter } from './adapters/redis-io.adapter';
@@ -82,7 +83,9 @@ async function bootstrap() {
   // respuesta de siempre). Se instancia así (no como APP_FILTER) porque
   // extiende BaseExceptionFilter y necesita el httpAdapter real.
   const { httpAdapter } = app.get(HttpAdapterHost);
-  app.useGlobalFilters(new GlobalExceptionFilter(httpAdapter));
+  app.useGlobalFilters(
+    new GlobalExceptionFilter(httpAdapter, app.get(SupportReadLogService)),
+  );
 
   app.useGlobalPipes(crearValidationPipe());
 
