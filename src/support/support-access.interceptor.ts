@@ -8,7 +8,10 @@ import { GqlExecutionContext, type GqlContextType } from '@nestjs/graphql';
 import type { Request, Response } from 'express';
 import { Observable, tap } from 'rxjs';
 import type { ContextoGraphql } from '../common/contexto/request-del-contexto';
-import { SupportReadLogService } from './application/support-read-log.service';
+import {
+  SupportReadLogService,
+  type CampoGraphql,
+} from './application/support-read-log.service';
 
 /**
  * Una fila por request exitoso hecho dentro de una sesión de soporte, por HTTP
@@ -24,7 +27,7 @@ export class SupportAccessInterceptor implements NestInterceptor {
       const gql = GqlExecutionContext.create(context);
       const request = gql.getContext<ContextoGraphql | undefined>()?.req;
       if (!request?.supportSession) return next.handle();
-      const campo = gql.getInfo<{ fieldName?: string }>()?.fieldName;
+      const campo = gql.getInfo<CampoGraphql | undefined>();
       return next
         .handle()
         .pipe(

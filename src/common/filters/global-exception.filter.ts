@@ -37,7 +37,10 @@ import {
 } from '../sentry/reportar-a-sentry';
 import type { Request } from 'express';
 import type { ContextoGraphql } from '../contexto/request-del-contexto';
-import type { SupportReadLogService } from '../../support/application/support-read-log.service';
+import type {
+  CampoGraphql,
+  SupportReadLogService,
+} from '../../support/application/support-read-log.service';
 
 /** `read_only_sql_transaction`: una escritura en una transacción de sólo lectura. */
 const TRANSACCION_DE_SOLO_LECTURA = '25006';
@@ -123,8 +126,7 @@ export class GlobalExceptionFilter extends BaseExceptionFilter {
         status,
         undefined,
         graphql
-          ? GqlArgumentsHost.create(host).getInfo<{ fieldName?: string }>()
-              ?.fieldName
+          ? GqlArgumentsHost.create(host).getInfo<CampoGraphql | undefined>()
           : undefined,
       );
     const urlCruda = request?.originalUrl ?? request?.url;

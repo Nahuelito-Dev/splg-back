@@ -396,6 +396,8 @@ describe('GlobalExceptionFilter — mapeo de errores de dominio (P2-9)', () => {
         registrar,
       } as never,
     ).catch(new BadRequestException('x'), gqlHost);
-    expect(registrar).toHaveBeenCalledWith(req, 400, undefined, 'salesSummary');
+    expect(registrar).toHaveBeenCalledWith(req, 400, undefined, {
+      fieldName: 'salesSummary',
+    });
   });
 });

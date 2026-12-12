@@ -70,7 +70,7 @@ describe('SupportAccessInterceptor', () => {
       req,
       200,
       { total: 1 },
-      'salesSummary',
+      { fieldName: 'salesSummary' },
     );
   });
 });

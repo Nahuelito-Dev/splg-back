@@ -6,6 +6,13 @@ import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialE
 import { SupportAccess } from '../entities/support-access.entity';
 import { auditContext } from '../../audit/data/audit-context';
 
+/** Lo que hace falta del `info` de GraphQL para distinguir cada campo pedido. */
+export interface CampoGraphql {
+  fieldName?: string;
+  /** `key` es el alias si lo hay: el mismo campo pedido dos veces son dos lecturas. */
+  path?: { key: string | number };
+}
+
 type RespuestaConItems = { items?: unknown; data?: unknown };
 
 /** Persiste el rastro de una lectura de soporte sin participar de su transacción de sólo lectura. */
@@ -19,11 +26,12 @@ export class SupportReadLogService {
     request: Request,
     statusCode: number,
     response?: unknown,
-    campoGraphql?: string,
+    graphql?: CampoGraphql,
   ): void {
     const sesion = request.supportSession;
     if (!sesion) return;
-    const clave = campoGraphql ?? '';
+    const campoGraphql = graphql?.fieldName;
+    const clave = String(graphql?.path?.key ?? campoGraphql ?? '');
     const asentados = (request.supportReadLogged ??= new Set<string>());
     if (asentados.has(clave)) return;
     asentados.add(clave);
@@ -61,17 +69,47 @@ export class SupportReadLogService {
       masked: false,
       ip: ipDe(request),
     };
-    // `async`: un error síncrono al armar el insert también termina en el `catch`.
-    void auditContext
-      .exit(async () =>
-        this.dataSource.getRepository(SupportAccess).insert(fila),
-      )
-      .catch((error: unknown) => {
-        this.logger.warn(
-          `No se pudo registrar la lectura de soporte ${sesion.id}: ${error instanceof Error ? error.message : 'error desconocido'}`,
-        );
-      });
+    void this.guardar(fila, sesion.id);
   }
+
+  /**
+   * Si la fila completa no entra, se reintenta sin nada que dependa del pedido:
+   * un dato raro no puede dejar una lectura sin rastro. Nunca rechaza.
+   */
+  private async guardar(
+    fila: QueryDeepPartialEntity<SupportAccess>,
+    sesionId: string,
+  ): Promise<void> {
+    try {
+      await this.insertar(fila);
+    } catch (error: unknown) {
+      this.logger.warn(
+        `La lectura de soporte ${sesionId} se guarda sin detalle: ${mensajeDe(error)}`,
+      );
+      try {
+        await this.insertar({
+          ...fila,
+          resourceId: null,
+          query: null,
+          ip: null,
+        });
+      } catch (otro: unknown) {
+        this.logger.error(
+          `No se pudo registrar la lectura de soporte ${sesionId}: ${mensajeDe(otro)}`,
+        );
+      }
+    }
+  }
+
+  private insertar(fila: QueryDeepPartialEntity<SupportAccess>) {
+    return auditContext.exit(() =>
+      this.dataSource.getRepository(SupportAccess).insert(fila),
+    );
+  }
+}
+
+function mensajeDe(error: unknown): string {
+  return error instanceof Error ? error.message : 'error desconocido';
 }
 
 /**
@@ -112,19 +150,42 @@ const CLAVES_SIN_DATOS_PERSONALES = new Set([
 /**
  * Aunque la clave sea inofensiva, el valor también tiene que parecerlo: un id,
  * una fecha, un número corto o una palabra (`open`, `createdAt`). Nada con `@`,
- * espacios ni seis dígitos seguidos (teléfono, DNI, CUIT).
+ * espacios ni seis dígitos, juntos o separados (teléfono, DNI, CUIT).
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FECHA =
+  /^(19|20)\d{2}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+const pareceUnDocumentoOTelefono = (texto: string): boolean =>
+  texto.replace(/\D/g, '').length >= 6;
 function valorSinDatosPersonales(valor: string): boolean {
-  if (UUID.test(valor)) return true;
-  return /^[A-Za-z0-9_.:+-]{1,40}$/.test(valor) && !/\d{6}/.test(valor);
+  if (UUID.test(valor) || FECHA.test(valor)) return true;
+  return (
+    /^[A-Za-z0-9_.:+-]{1,40}$/.test(valor) && !pareceUnDocumentoOTelefono(valor)
+  );
+}
+
+/**
+ * El nombre del filtro también lo escribe quien pide: uno que no parece un
+ * nombre de campo podría traer un dato personal o un carácter que `jsonb` no
+ * acepta (`\u0000`) y hacer fallar el insert.
+ */
+const MAXIMO_DE_FILTROS = 30;
+const CLAVE_ILEGIBLE = '(filtro sin nombre válido)';
+function claveSegura(clave: string): string {
+  return /^[A-Za-z0-9_.[\]-]{1,60}$/.test(clave) &&
+    !pareceUnDocumentoOTelefono(clave)
+    ? clave
+    : CLAVE_ILEGIBLE;
 }
 
 export function depurarQuery(
   query: Record<string, unknown>,
 ): Record<string, string | string[]> | null {
   const limpia: Record<string, string | string[]> = {};
-  for (const [key, value] of Object.entries(query ?? {})) {
+  for (const [key, value] of Object.entries(query ?? {}).slice(
+    0,
+    MAXIMO_DE_FILTROS,
+  )) {
     const texto =
       typeof value === 'string' ||
       (Array.isArray(value) && value.every((v) => typeof v === 'string'))
@@ -144,7 +205,7 @@ export function depurarQuery(
         : Array.isArray(texto)
           ? texto.join('').length
           : texto.length;
-    limpia[key] =
+    limpia[claveSegura(key)] =
       largo === null ? '(filtro compuesto)' : `(filtro, ${largo} caracteres)`;
   }
   return Object.keys(limpia).length === 0 ? null : limpia;

@@ -98,7 +98,7 @@ describe('SupportReadLogService', () => {
       } as never,
       200,
       undefined,
-      'salesSummary',
+      { fieldName: 'salesSummary' },
     );
     await Promise.resolve();
     expect(insert).toHaveBeenCalledWith(
@@ -138,9 +138,15 @@ describe('SupportReadLogService', () => {
       params: {},
       query: {},
     };
-    service.registrar(request as never, 200, undefined, 'salesSummary');
-    service.registrar(request as never, 400, undefined, 'fleetStats');
-    service.registrar(request as never, 500, undefined, 'salesSummary');
+    service.registrar(request as never, 200, undefined, {
+      fieldName: 'salesSummary',
+    });
+    service.registrar(request as never, 400, undefined, {
+      fieldName: 'fleetStats',
+    });
+    service.registrar(request as never, 500, undefined, {
+      fieldName: 'salesSummary',
+    });
     await Promise.resolve();
     expect(insert).toHaveBeenCalledTimes(2);
     expect(insert).toHaveBeenLastCalledWith(
@@ -255,7 +261,7 @@ describe('SupportReadLogService', () => {
     },
   );
 
-  it('un error síncrono al armar el insert queda en un warn y no llega a la respuesta', async () => {
+  it('un error síncrono al armar el insert no llega a la respuesta y se reintenta sin detalle', async () => {
     const warn = jest
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => undefined);
@@ -280,6 +286,97 @@ describe('SupportReadLogService', () => {
     warn.mockRestore();
   });
 
+  it('en GraphQL el mismo campo pedido con dos alias son dos lecturas', async () => {
+    const request = {
+      supportSession: { id: 's11', distributorId: 'd1' },
+      user: { user_id: 'u1' },
+      method: 'POST',
+      originalUrl: '/api/graphql',
+      params: {},
+      query: {},
+    };
+    for (const key of ['a', 'b', 'a'])
+      service.registrar(request as never, 200, undefined, {
+        fieldName: 'salesSummary',
+        path: { key },
+      });
+    await Promise.resolve();
+    expect(insert).toHaveBeenCalledTimes(2);
+    expect(insert).toHaveBeenLastCalledWith(
+      expect.objectContaining({ resource: 'salesSummary' }),
+    );
+  });
+
+  it('el nombre de un filtro tampoco guarda datos personales ni rompe el jsonb', () => {
+    const CLAVE = '(filtro sin nombre válido)';
+    expect(depurarQuery({ 'ana@ejemplo.com': '1' })).toEqual({
+      [CLAVE]: '(filtro, 1 caracteres)',
+    });
+    expect(depurarQuery({ '3764123456': '' })).toEqual({
+      [CLAVE]: '(filtro, 0 caracteres)',
+    });
+    expect(JSON.stringify(depurarQuery({ '\u0000': 'x' }))).not.toContain(
+      '\\u0000',
+    );
+    const muchos = Object.fromEntries(
+      Array.from({ length: 200 }, (_, i) => [`f${i}`, 'x']),
+    );
+    expect(Object.keys(depurarQuery(muchos) ?? {})).toHaveLength(30);
+  });
+
+  it.each(['351-555-1234', '12.345.678', '20-12345678-3', '2026-3764-12'])(
+    '%s no se guarda ni como nombre ni como valor de un filtro',
+    (dato) => {
+      expect(
+        JSON.stringify(depurarQuery({ [dato]: 'x', status: dato, from: dato })),
+      ).not.toContain(dato);
+    },
+  );
+
+  it.each(['2026-12-12', '2026-12-12T10:00:00-03:00', '25'])(
+    'una fecha o un número corto (%s) se guarda tal cual',
+    (valor) => {
+      expect(depurarQuery({ from: valor })).toEqual({ from: valor });
+    },
+  );
+
+  it('si la fila completa no entra, la lectura queda igual sin el detalle; si tampoco, es un error', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const request = () =>
+      ({
+        supportSession: { id: 's12', distributorId: 'd1' },
+        user: { user_id: 'u1' },
+        method: 'GET',
+        route: { path: '/api/v3/orders' },
+        params: {},
+        query: { page: '1' },
+        ip: '127.0.0.1',
+      }) as never;
+    insert.mockRejectedValueOnce(new Error('fila inválida'));
+    service.registrar(request(), 200);
+    await new Promise(setImmediate);
+    expect(insert).toHaveBeenCalledTimes(2);
+    expect(insert).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        supportSessionId: 's12',
+        path: '/api/v3/orders',
+        statusCode: 200,
+        query: null,
+        ip: null,
+      }),
+    );
+    expect(error).not.toHaveBeenCalled();
+    insert
+      .mockRejectedValueOnce(new Error('sin base'))
+      .mockRejectedValueOnce(new Error('sin base'));
+    service.registrar(request(), 200);
+    await new Promise(setImmediate);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('s12'));
+    warn.mockRestore();
+    error.mockRestore();
+  });
+
   it('en GraphQL la ruta es la del endpoint, no la de Express', async () => {
     service.registrar(
       {
@@ -293,7 +390,7 @@ describe('SupportReadLogService', () => {
       } as never,
       200,
       undefined,
-      'salesSummary',
+      { fieldName: 'salesSummary' },
     );
     await Promise.resolve();
     expect(insert).toHaveBeenLastCalledWith(
