@@ -1,4 +1,5 @@
 import { Controller, Get, Param, ParseUUIDPipe } from '@nestjs/common';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   ApiNotFoundResponse,
   ApiBadRequestResponse,
@@ -22,7 +23,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
  */
 @ApiTags('Fleet · Driver documents')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('delivery/:id/documents')
+@Controller({ path: 'delivery/:id/documents', version: V1_Y_V3 })
 export class DeliveryDocumentsController {
   constructor(private readonly tasksService: FleetTaskService) {}
 

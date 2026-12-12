@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -45,7 +46,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Proveedores de la distribuidora (CU-214). Baja lógica. */
 @ApiTags('Compras · Proveedores')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('suppliers')
+@Controller({ path: 'suppliers', version: V1_Y_V3 })
 export class SupplierController {
   constructor(
     private readonly suppliers: SupplierService,

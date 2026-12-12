@@ -58,7 +58,7 @@ import {
 @ApiTags('Platform chat (platform)')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'platform/chats', version: '2' })
+@Controller({ path: 'platform/chats', version: ['2', '3'] })
 export class PlatformChatsController {
   constructor(
     private readonly chats: PlatformChatService,

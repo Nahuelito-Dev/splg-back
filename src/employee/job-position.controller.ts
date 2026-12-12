@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -34,7 +35,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 /** Puestos de trabajo de la distribuidora (CU-176). */
 @ApiTags('Personal · Puestos')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('job-positions')
+@Controller({ path: 'job-positions', version: V1_Y_V3 })
 export class JobPositionController {
   constructor(private readonly positions: JobPositionService) {}
 

@@ -30,7 +30,7 @@ import { SoloLectura } from '../../audit/solo-lectura.decorator';
 /** Vista previa del cierre de caja (API v2; ver y cerrar siguen en `/cash-sessions` v1). */
 @ApiTags('Finanzas · Cajas (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'cash-sessions', version: '2' })
+@Controller({ path: 'cash-sessions', version: ['2', '3'] })
 export class CashSessionV2Controller {
   constructor(private readonly sesiones: CashSessionService) {}
 

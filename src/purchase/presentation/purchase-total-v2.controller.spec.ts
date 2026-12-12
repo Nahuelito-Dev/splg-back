@@ -5,10 +5,10 @@ import { PurchaseTotalV2Controller } from './purchase-total-v2.controller';
 describe('total de una compra en la API v2', () => {
   const controller = new PurchaseTotalV2Controller();
 
-  it('vive en `/purchase-orders` versión 2', () => {
+  it('vive en `/purchase-orders` versiones 2 y 3', () => {
     expect(
       Reflect.getMetadata(VERSION_METADATA, PurchaseTotalV2Controller),
-    ).toBe('2');
+    ).toEqual(['2', '3']);
     expect(Reflect.getMetadata(PATH_METADATA, PurchaseTotalV2Controller)).toBe(
       'purchase-orders',
     );

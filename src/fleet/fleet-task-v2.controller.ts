@@ -11,6 +11,7 @@ import {
   Patch,
   Post,
   Query,
+  Version,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -86,7 +87,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 // El aviso del tablero viaja por socket (`fleet:task`): se publica para que el panel tenga su tipo.
 @ApiExtraModels(FleetTaskBoardEventDto)
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'fleet/tasks', version: '2' })
+@Controller({ path: 'fleet/tasks', version: ['2', '3'] })
 export class FleetTaskV2Controller {
   constructor(
     private readonly tasks: FleetTaskService,
@@ -115,6 +116,7 @@ export class FleetTaskV2Controller {
 
   @Permiso('flota.gestionar')
   @Post()
+  @Version('2')
   @Idempotent()
   @ApiOperation({
     summary: 'Crear una tarea, con su responsable',
@@ -142,6 +144,7 @@ export class FleetTaskV2Controller {
 
   @Permiso('flota.gestionar')
   @Patch(':id')
+  @Version('2')
   @ApiOperation({
     summary: 'Editar una tarea abierta, con su responsable',
     description:
@@ -217,6 +220,7 @@ export class FleetTaskV2Controller {
 
   @Permiso('flota.ver')
   @Get()
+  @Version('2')
   @ApiOperation({ summary: 'Listar tareas, con su estado de pago' })
   @ApiOkResponse({ type: FleetTaskV2PageDto })
   async findAll(

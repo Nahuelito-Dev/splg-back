@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -39,7 +40,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
  */
 @ApiTags('Fleet · Plans')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('fleet/plans')
+@Controller({ path: 'fleet/plans', version: V1_Y_V3 })
 export class FleetPlanController {
   constructor(private readonly plans: FleetPlanService) {}
 

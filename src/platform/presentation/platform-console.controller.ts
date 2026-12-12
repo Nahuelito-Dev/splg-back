@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Put,
   Query,
+  Version,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -56,7 +57,7 @@ const NO_EXISTE = 'La empresa no existe o está dada de baja';
 @ApiTags('Platform')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'platform', version: '2' })
+@Controller({ path: 'platform', version: ['2', '3'] })
 export class PlatformConsoleController {
   constructor(
     private readonly companies: PlatformCompaniesService,
@@ -145,6 +146,7 @@ export class PlatformConsoleController {
   }
 
   @Get('processes')
+  @Version('2')
   @ApiOperation({
     summary: 'Monitoreo agregado de los procesos automáticos',
     description:

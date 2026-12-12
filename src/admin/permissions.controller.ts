@@ -18,7 +18,7 @@ import { Alcance } from '../common/decorators/alcance.decorator';
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
 @SinDistribuidora()
 @Alcance('ambos')
-@Controller({ path: 'permissions', version: '2' })
+@Controller({ path: 'permissions', version: ['2', '3'] })
 export class PermissionsController {
   @Get()
   @ApiOperation({
@@ -37,7 +37,7 @@ export class PermissionsController {
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
 @SinDistribuidora()
 @Alcance('ambos')
-@Controller({ path: 'me', version: '2' })
+@Controller({ path: 'me', version: ['2', '3'] })
 export class MyPermissionsController {
   constructor(private readonly permisos: StaffPermissionsService) {}
 

@@ -40,7 +40,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Pólizas de seguro de los vehículos y su plan de cuotas (API v2). */
 @ApiTags('Seguros · Pólizas')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ version: '2' })
+@Controller({ version: ['2', '3'] })
 export class InsurancePolicyController {
   constructor(
     private readonly policies: InsurancePolicyService,

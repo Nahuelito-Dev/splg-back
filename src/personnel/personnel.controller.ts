@@ -1,4 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PersonnelDashboardService } from './personnel-dashboard.service';
 import { PersonnelDashboardDto } from './dto/personnel-dashboard.dto';
@@ -9,7 +10,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 
 @ApiTags('Personal · Tablero')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('personnel')
+@Controller({ path: 'personnel', version: V1_Y_V3 })
 export class PersonnelController {
   constructor(private readonly dashboard: PersonnelDashboardService) {}
 

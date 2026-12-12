@@ -51,7 +51,7 @@ const FALTA_DISTRIBUIDORA =
 @RequiereModulo('repurchase')
 @ApiTags('Repurchase (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'repurchase', version: '2' })
+@Controller({ path: 'repurchase', version: ['2', '3'] })
 export class RepurchaseAdminController {
   constructor(
     private readonly report: RepurchaseReportService,

@@ -1,4 +1,5 @@
 import type { AutorizarEnTransaccion } from '../common/permisos/autoridad-sobre-cuentas';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -55,7 +56,7 @@ import { Alcance } from '../common/decorators/alcance.decorator';
 
 @ApiTags('Admin')
 @ApiBearerAuth()
-@Controller('admin')
+@Controller({ path: 'admin', version: V1_Y_V3 })
 export class AdminController {
   constructor(
     private readonly adminService: AdminService,

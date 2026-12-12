@@ -90,7 +90,7 @@ const SOLO_ASISTENTE =
 @ApiTags('Configuración · Asistente del chat')
 @RequiereModulo('assistant')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'company/assistant', version: '2' })
+@Controller({ path: 'company/assistant', version: ['2', '3'] })
 export class CompanyAssistantLabController {
   constructor(
     private readonly probador: ProbadorService,

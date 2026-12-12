@@ -11,7 +11,7 @@ import { PlatformResponseDto } from './dto/platform-response.dto';
  * lugar de tenerlo fijo.
  */
 @ApiTags('Platform')
-@Controller({ path: 'platform', version: '2' })
+@Controller({ path: 'platform', version: ['2', '3'] })
 export class PlatformController {
   constructor(private readonly config: ConfigService) {}
 

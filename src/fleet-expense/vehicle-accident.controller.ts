@@ -1,3 +1,4 @@
+import { SOLO_V1, V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -7,6 +8,7 @@ import {
   Patch,
   Post,
   Query,
+  Version,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -40,7 +42,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 /** Siniestros de la flota (CU-201, CU-202, CU-327, CU-328). */
 @ApiTags('Fleet · Siniestros')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('fleet/accidents')
+@Controller({ path: 'fleet/accidents', version: V1_Y_V3 })
 export class VehicleAccidentController {
   constructor(private readonly accidents: VehicleAccidentService) {}
 
@@ -108,6 +110,7 @@ export class VehicleAccidentController {
 
   @Permiso('flota.ver')
   @Get(':id')
+  @Version(SOLO_V1)
   @ApiOperation({ summary: 'Ver un siniestro' })
   @ApiParam({ name: 'id', description: 'Siniestro UUID' })
   @ApiOkResponse({ type: VehicleAccidentResponseDto })

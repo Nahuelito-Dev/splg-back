@@ -59,7 +59,7 @@ const FALTA_DISTRIBUIDORA =
 @RequiereModulo('fleet_planner')
 @ApiTags('Fleet · Maintenance planner (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'fleet/maintenance-planner', version: '2' })
+@Controller({ path: 'fleet/maintenance-planner', version: ['2', '3'] })
 export class MaintenancePlannerController {
   constructor(private readonly planner: MaintenancePlannerService) {}
 

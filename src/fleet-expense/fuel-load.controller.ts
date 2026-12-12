@@ -1,3 +1,4 @@
+import { SOLO_V1, V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -8,6 +9,7 @@ import {
   Patch,
   Post,
   Query,
+  Version,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -41,7 +43,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 /** Cargas de combustible de la flota (CU-195, CU-320 a CU-322). */
 @ApiTags('Fleet · Combustible')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('fleet/fuel-loads')
+@Controller({ path: 'fleet/fuel-loads', version: V1_Y_V3 })
 export class FuelLoadController {
   constructor(private readonly loads: FuelLoadService) {}
 
@@ -115,6 +117,7 @@ export class FuelLoadController {
 
   @Permiso('flota.ver')
   @Get(':id')
+  @Version(SOLO_V1)
   @ApiOperation({
     summary: 'Ver una carga de combustible (también la anulada)',
   })

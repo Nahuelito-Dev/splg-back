@@ -20,7 +20,7 @@ import {
 @ApiTags('Platform chat (company)')
 @Auth(RoleType.ADMIN)
 @SinControlDeAcceso()
-@Controller({ path: 'company/support', version: '2' })
+@Controller({ path: 'company/support', version: ['2', '3'] })
 export class CompanySupportSummaryController {
   constructor(
     private readonly resumen: SupportSummaryService,
@@ -59,7 +59,7 @@ export class CompanySupportSummaryController {
 @ApiTags('Platform chat (platform)')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'platform/support', version: '2' })
+@Controller({ path: 'platform/support', version: ['2', '3'] })
 export class PlatformSupportSummaryController {
   constructor(private readonly resumen: SupportSummaryService) {}
 

@@ -1,4 +1,5 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -23,7 +24,7 @@ import { RoleType } from '../common/constants/role-type.enum';
 import { Alcance } from '../common/decorators/alcance.decorator';
 
 @ApiTags('Email')
-@Controller('email')
+@Controller({ path: 'email', version: V1_Y_V3 })
 export class EmailController {
   constructor(private readonly emailService: EmailService) {}
 

@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -76,7 +77,7 @@ const SIN_DOCUMENTACION: ResumenDeDocumentacion = {
  */
 @ApiTags('Personal · Empleados')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('employees')
+@Controller({ path: 'employees', version: V1_Y_V3 })
 export class EmployeeController {
   constructor(
     private readonly employees: EmployeeService,

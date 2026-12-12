@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Put, Version } from '@nestjs/common';
+import { SOLO_V1, V1_Y_V3 } from '../common/constants/versiones';
 import {
   ApiBadRequestResponse,
   ApiBody,
@@ -40,7 +41,7 @@ const FALTA_DISTRIBUIDORA =
  */
 @ApiTags('Configuración · Parámetros por distribuidora')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('module-config')
+@Controller({ path: 'module-config', version: V1_Y_V3 })
 export class ModuleConfigController {
   constructor(
     private readonly dispatch: DispatchSettingsService,
@@ -97,6 +98,7 @@ export class ModuleConfigController {
 
   @Permiso('configuracion.gestionar')
   @Put('scheduled_tasks')
+  @Version(SOLO_V1)
   @ApiOperation({
     summary: 'Cambiar las tareas programadas de la distribuidora',
     description:
@@ -115,7 +117,7 @@ export class ModuleConfigController {
   }
 
   /** La escritura nueva del panel de empresa: sólo su hora, por merge. */
-  @Version('2')
+  @Version(['2', '3'])
   @Permiso('configuracion.gestionar')
   @Put('scheduled_tasks')
   @ApiOperation({

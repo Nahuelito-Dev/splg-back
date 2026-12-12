@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Controller,
   Delete,
@@ -59,7 +60,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 @ApiBearerAuth()
 // Un cliente vetado por la empresa puede reclamar sobre lo que ya compró con ella.
 @AdmiteClienteVetado()
-@Controller('claims')
+@Controller({ path: 'claims', version: V1_Y_V3 })
 export class ClaimsController {
   constructor(private readonly claimsService: ClaimsService) {}
 

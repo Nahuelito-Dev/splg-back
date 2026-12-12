@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   BadRequestException,
   Body,
@@ -54,7 +55,7 @@ import { Alcance } from '../common/decorators/alcance.decorator';
  */
 @ApiTags('User Addresses')
 @ApiBearerAuth()
-@Controller('user-address')
+@Controller({ path: 'user-address', version: V1_Y_V3 })
 export class UserAddressController {
   constructor(private readonly userAddressService: UserAddressService) {}
 

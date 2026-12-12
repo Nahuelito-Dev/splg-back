@@ -1,4 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   ApiBadRequestResponse,
   ApiNotFoundResponse,
@@ -22,7 +23,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 
 /** Libro de comisiones del chofer. */
 @ApiTags('Comisiones · Asientos')
-@Controller('commissions')
+@Controller({ path: 'commissions', version: V1_Y_V3 })
 export class CommissionController {
   constructor(private readonly consultas: CommissionQueryService) {}
 

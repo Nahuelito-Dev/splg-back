@@ -53,7 +53,7 @@ const FALTA_DISTRIBUIDORA =
 @RequiereModulo('cylinder_recovery')
 @ApiTags('Cylinders · Recovery (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'cylinder-recovery', version: '2' })
+@Controller({ path: 'cylinder-recovery', version: ['2', '3'] })
 export class CylinderRecoveryAdminController {
   constructor(
     private readonly cases: CylinderRecoveryCasesService,

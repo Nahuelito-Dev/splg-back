@@ -57,7 +57,7 @@ const REPETIDA =
 @ApiTags('Asistente del chat (plataforma)')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'platform/assistant/faqs', version: '2' })
+@Controller({ path: 'platform/assistant/faqs', version: ['2', '3'] })
 export class PlatformAssistantFaqController {
   constructor(private readonly preguntas: AssistantFaqService) {}
 

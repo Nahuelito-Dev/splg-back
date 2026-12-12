@@ -48,7 +48,7 @@ import { ajustesADto, plantillaADto } from './support-config.mapper';
 @ApiTags('Support settings (platform)')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'platform', version: '2' })
+@Controller({ path: 'platform', version: ['2', '3'] })
 export class PlatformSupportConfigController {
   constructor(
     private readonly ajustes: SupportSettingsService,

@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -40,7 +41,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 /** Multas de tránsito (CU-198 a CU-200, CU-323 a CU-325). */
 @ApiTags('Fleet · Multas')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('fleet/fines')
+@Controller({ path: 'fleet/fines', version: V1_Y_V3 })
 export class TrafficFineController {
   constructor(private readonly fines: TrafficFineService) {}
 

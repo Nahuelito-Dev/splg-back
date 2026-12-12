@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -33,7 +34,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 
 @ApiTags('Ratings')
 @ApiBearerAuth()
-@Controller('ratings')
+@Controller({ path: 'ratings', version: V1_Y_V3 })
 export class RatingController {
   constructor(private readonly ratingService: RatingService) {}
 

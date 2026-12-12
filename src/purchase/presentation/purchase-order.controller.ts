@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -42,7 +43,7 @@ const NO_ENCONTRADA = 'No existe o es de otra distribuidora';
 /** Órdenes de compra (CU-215 y CU-216). */
 @ApiTags('Compras · Órdenes de compra')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('purchase-orders')
+@Controller({ path: 'purchase-orders', version: V1_Y_V3 })
 export class PurchaseOrderController {
   constructor(
     private readonly orders: PurchaseOrderService,

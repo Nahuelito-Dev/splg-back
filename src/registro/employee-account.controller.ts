@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -31,7 +32,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 /** `POST /employees/:id/account`: vive acá porque delega en el alta de usuarios (CU-182). */
 @ApiTags('Personal · Empleados')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('employees')
+@Controller({ path: 'employees', version: V1_Y_V3 })
 export class EmployeeAccountController {
   constructor(
     private readonly grant: GrantEmployeeAccountUseCase,

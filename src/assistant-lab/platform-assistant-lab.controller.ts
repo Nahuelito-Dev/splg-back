@@ -56,7 +56,7 @@ const ID_INVALIDO = 'El id no es válido (`INVALID_ID`)';
 @ApiTags('Asistente del chat (plataforma)')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'platform/assistant', version: '2' })
+@Controller({ path: 'platform/assistant', version: ['2', '3'] })
 export class PlatformAssistantLabController {
   constructor(
     private readonly probador: ProbadorService,

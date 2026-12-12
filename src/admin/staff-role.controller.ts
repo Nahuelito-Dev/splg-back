@@ -49,7 +49,7 @@ const SIN_DISTRIBUIDORA =
 // casos) es el que documenta Swagger.
 @Permiso('roles.gestionar')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'staff-roles', version: '2' })
+@Controller({ path: 'staff-roles', version: ['2', '3'] })
 export class StaffRoleController {
   constructor(private readonly roles: StaffRoleService) {}
 
@@ -189,7 +189,7 @@ export class StaffRoleController {
 /** Asignación del rol del personal a un administrador (F37, API v2). */
 @ApiTags('Administración · Roles del personal (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'admins', version: '2' })
+@Controller({ path: 'admins', version: ['2', '3'] })
 export class AdminStaffRoleController {
   constructor(private readonly roles: StaffRoleService) {}
 

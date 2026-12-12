@@ -50,7 +50,7 @@ const FALTA_DISTRIBUIDORA =
 @RequiereModulo('route_batching')
 @ApiTags('Route batches (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'route-batches', version: '2' })
+@Controller({ path: 'route-batches', version: ['2', '3'] })
 export class RouteBatchController {
   constructor(
     private readonly service: RouteBatchService,

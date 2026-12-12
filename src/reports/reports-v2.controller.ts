@@ -37,7 +37,7 @@ const NOTA_VENTAS =
 @ApiTags('Reports (v2)')
 @ApiBearerAuth()
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'reports', version: '2' })
+@Controller({ path: 'reports', version: ['2', '3'] })
 export class ReportsV2Controller {
   constructor(private readonly reports: ReportsService) {}
 

@@ -1,6 +1,6 @@
 import { readdirSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { RequestMethod } from '@nestjs/common';
+import { RequestMethod, VERSION_NEUTRAL } from '@nestjs/common';
 import {
   METHOD_METADATA,
   PATH_METADATA,
@@ -41,6 +41,18 @@ const unir = (...partes: string[]): string =>
     .filter(Boolean)
     .join('/');
 
+/**
+ * Una ruta publicada en varias versiones cuenta una vez por cada una. La forma
+ * sin versión ya vale por la v1.
+ */
+const prefijos = (version: unknown): string[] => {
+  const lista = [version].flat();
+  const sinVersion = lista.includes(VERSION_NEUTRAL);
+  return lista
+    .filter((v) => !(sinVersion && v === '1'))
+    .map((v) => (typeof v === 'string' ? `v${v}` : ''));
+};
+
 /** Todas las rutas del back con su alcance para el super admin, leídas de la metadata. */
 function inventario(): Ruta[] {
   const reflector = new Reflector();
@@ -69,11 +81,7 @@ function inventario(): Ruta[] {
           ROLES_KEY,
           [handler as () => void, exportado as () => void],
         );
-        // Una ruta publicada en varias versiones cuenta una vez por cada una.
-        const versiones: string[] = Array.isArray(version)
-          ? version.map((v) => `v${String(v)}`)
-          : [typeof version === 'string' ? `v${version}` : ''];
-        for (const prefijo of versiones) {
+        for (const prefijo of prefijos(version)) {
           rutas.push({
             ruta: `${RequestMethod[metodo as RequestMethod]} ${unir(
               prefijo,
@@ -244,6 +252,80 @@ const PLATAFORMA = [
   'POST /v3/auth/logout',
   // Alta con Google: es de la cuenta (todavía sin empresa), no de una distribuidora.
   'POST /v3/auth/registro/google',
+  // Lo de las v1 y v2 publicado también en la v3, con los mismos handlers.
+  'DELETE /v3/distributor/:id',
+  'DELETE /v3/platform/assistant/faqs/:id',
+  'DELETE /v3/platform/assistant/templates/:id',
+  'DELETE /v3/platform/ticket-templates/:id',
+  'DELETE /v3/role/:id',
+  'DELETE /v3/support-sessions/:id',
+  'GET /v3/distributor',
+  'GET /v3/distributor/:id',
+  'GET /v3/notifications/user/:userId',
+  'GET /v3/platform/activity',
+  'GET /v3/platform/assistant/faqs',
+  'GET /v3/platform/assistant/templates',
+  'GET /v3/platform/assistant/unanswered',
+  'GET /v3/platform/chat/metrics',
+  'GET /v3/platform/chats',
+  'GET /v3/platform/chats/:id',
+  'GET /v3/platform/chats/:id/messages',
+  'GET /v3/platform/chats/:id/messages/:messageId/attachment',
+  'GET /v3/platform/companies',
+  'GET /v3/platform/companies/:id',
+  'GET /v3/platform/companies/:id/scheduled-tasks',
+  'GET /v3/platform/companies/:id/theme',
+  'GET /v3/platform/document-reading-usage',
+  'GET /v3/platform/overview',
+  'GET /v3/platform/support-settings',
+  'GET /v3/platform/support/summary',
+  'GET /v3/platform/ticket-templates',
+  'GET /v3/platform/tickets',
+  'GET /v3/platform/tickets/:id',
+  'GET /v3/platform/tickets/:id/messages',
+  'GET /v3/platform/tickets/:id/messages/:messageId/attachment',
+  'GET /v3/role',
+  'GET /v3/role/:id',
+  'GET /v3/support-sessions',
+  'GET /v3/support-sessions/:id',
+  'GET /v3/support-sessions/:id/accesses',
+  'GET /v3/support-sessions/current',
+  'PATCH /v3/distributor/:id',
+  'PATCH /v3/platform/assistant/faqs/:id',
+  'PATCH /v3/platform/assistant/templates/:id',
+  'PATCH /v3/platform/ticket-templates/:id',
+  'PATCH /v3/platform/tickets/:id',
+  'PATCH /v3/role/:id',
+  'POST /v3/admin',
+  'POST /v3/distributor',
+  'POST /v3/email/test',
+  'POST /v3/notifications/send-test',
+  'POST /v3/platform/assistant/faqs',
+  'POST /v3/platform/assistant/preview',
+  'POST /v3/platform/assistant/templates',
+  'POST /v3/platform/assistant/unanswered/:id/dismiss',
+  'POST /v3/platform/assistant/unanswered/:id/faq',
+  'POST /v3/platform/chats',
+  'POST /v3/platform/chats/:id/attachments',
+  'POST /v3/platform/chats/:id/close',
+  'POST /v3/platform/chats/:id/messages',
+  'POST /v3/platform/chats/:id/read',
+  'POST /v3/platform/chats/:id/release',
+  'POST /v3/platform/chats/:id/take',
+  'POST /v3/platform/chats/:id/tickets',
+  'POST /v3/platform/ticket-templates',
+  'POST /v3/platform/tickets',
+  'POST /v3/platform/tickets/:id/attachments',
+  'POST /v3/platform/tickets/:id/excerpts',
+  'POST /v3/platform/tickets/:id/messages',
+  'POST /v3/platform/tickets/:id/read',
+  'POST /v3/role',
+  'POST /v3/role/seed',
+  'POST /v3/support-sessions',
+  'PUT /v3/platform/companies/:id/modules/:key',
+  'PUT /v3/platform/companies/:id/owned-by-platform',
+  'PUT /v3/platform/companies/:id/scheduled-tasks',
+  'PUT /v3/platform/support-settings',
 ];
 
 const AMBOS = [
@@ -277,6 +359,33 @@ const AMBOS = [
   'POST /email/change-email',
   'POST /v3/users/:id/restore',
   'PUT /users/me/photo',
+  // Lo de las v1 y v2 publicado también en la v3, con los mismos handlers.
+  'DELETE /v3/admin/:id',
+  'DELETE /v3/users/:id',
+  'DELETE /v3/users/me/photo',
+  'GET /v3/admin',
+  'GET /v3/admin-notifications',
+  'GET /v3/admin-notifications/unread-count',
+  'GET /v3/admin/:id',
+  'GET /v3/admin/term/:term',
+  'GET /v3/audit',
+  'GET /v3/distributor/:id/logo',
+  'GET /v3/distributor/current',
+  'GET /v3/me/permissions',
+  'GET /v3/permissions',
+  'GET /v3/users',
+  'GET /v3/users/:id',
+  'GET /v3/users/:id/photo',
+  'GET /v3/users/email/:email',
+  'GET /v3/users/me/photo',
+  'GET /v3/users/phone/:phoneNumber',
+  'PATCH /v3/admin-notifications/:id/read',
+  'PATCH /v3/admin-notifications/read-all',
+  'PATCH /v3/admin/:id',
+  'PATCH /v3/users/:id',
+  'PATCH /v3/users/:id/block',
+  'POST /v3/email/change-email',
+  'PUT /v3/users/me/photo',
 ];
 
 describe('alcance de cada ruta para el super admin (modo soporte)', () => {

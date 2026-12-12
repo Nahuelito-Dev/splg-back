@@ -1,4 +1,5 @@
 import { Body, Controller, Param, ParseUUIDPipe, Patch } from '@nestjs/common';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -26,7 +27,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 
 @ApiTags('Incidents')
 @ApiBearerAuth()
-@Controller('orders')
+@Controller({ path: 'orders', version: V1_Y_V3 })
 export class UnpaidCashController {
   constructor(
     private readonly unpaidCash: UnpaidCashService,

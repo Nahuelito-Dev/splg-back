@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Controller,
   Get,
@@ -41,7 +42,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 
 @ApiTags('Time Slots')
 @ApiBearerAuth()
-@Controller('time-slot')
+@Controller({ path: 'time-slot', version: V1_Y_V3 })
 export class TimeSlotController {
   constructor(private readonly timeSlotService: TimeSlotService) {}
 

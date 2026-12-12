@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -48,7 +49,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
  * de `VehicleAssignmentService` (de `car`).
  */
 @ApiTags('Fleet · Vehicle in use')
-@Controller('delivery')
+@Controller({ path: 'delivery', version: V1_Y_V3 })
 export class DeliveryVehicleController {
   constructor(
     private readonly vehicleAssignments: VehicleAssignmentService,

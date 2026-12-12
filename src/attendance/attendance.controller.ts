@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -43,7 +44,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 
 /** Asistencia del personal: la grilla del panel y las marcas del chofer (`/attendance/mine/*`). */
 @ApiTags('Personal · Asistencia')
-@Controller()
+@Controller({ version: V1_Y_V3 })
 export class AttendanceController {
   constructor(private readonly attendance: AttendanceService) {}
 

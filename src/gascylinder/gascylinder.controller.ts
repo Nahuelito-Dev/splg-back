@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Controller,
   Get,
@@ -58,7 +59,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 
 @ApiTags('Gas Cylinders')
 @ApiBearerAuth()
-@Controller('gascylinder')
+@Controller({ path: 'gascylinder', version: V1_Y_V3 })
 export class GasCylinderController {
   constructor(
     private readonly gasCylinderService: GasCylinderService,

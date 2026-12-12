@@ -16,7 +16,7 @@ import { DispatchMetricsResponseDto } from './dto/dispatch-metrics-response.dto'
 /** Métricas del despacho automático (M1) de la distribuidora (API v2). */
 @ApiTags('Despacho · Métricas (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'dispatch', version: '2' })
+@Controller({ path: 'dispatch', version: ['2', '3'] })
 export class DispatchMetricsController {
   constructor(private readonly metricas: DispatchMetricsService) {}
 

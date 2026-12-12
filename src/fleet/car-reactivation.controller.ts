@@ -1,4 +1,5 @@
 import { Controller, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
@@ -20,7 +21,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 /** Reactivar un vehículo fuera de servicio (CU-247). Vive en `fleet`, que es quien conoce la documentación. */
 @ApiTags('Fleet · Vehicle status')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('car')
+@Controller({ path: 'car', version: V1_Y_V3 })
 export class CarReactivationController {
   constructor(
     private readonly status: FleetVehicleStatusService,

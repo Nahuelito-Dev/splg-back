@@ -23,7 +23,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 /** Confirmar la seña de una reserva eligiendo la caja donde entra (API v2). */
 @ApiTags('Pedidos · Reservas (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'orders', version: '2' })
+@Controller({ path: 'orders', version: ['2', '3'] })
 export class ReservationV2Controller {
   constructor(private readonly reservas: ReservationService) {}
 

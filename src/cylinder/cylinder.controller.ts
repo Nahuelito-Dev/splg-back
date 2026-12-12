@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import { ApiTotal, informarTotal } from '../common/http/total';
 import {
   Body,
@@ -61,7 +62,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 @ApiTags('Cylinders')
 @ApiBearerAuth()
 @ApiExtraModels(CylinderExpiredResponseDto, PedidoNoDespachableResponseDto)
-@Controller('cylinders')
+@Controller({ path: 'cylinders', version: V1_Y_V3 })
 export class CylinderController {
   constructor(
     private readonly cylinderService: CylinderService,

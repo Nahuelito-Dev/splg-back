@@ -42,7 +42,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Foto principal de la carga (API v2). */
 @ApiTags('Cargas de camión')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'truck-loads', version: '2' })
+@Controller({ path: 'truck-loads', version: ['2', '3'] })
 export class TruckLoadPhotoController {
   constructor(
     private readonly photo: TruckLoadPhotoService,

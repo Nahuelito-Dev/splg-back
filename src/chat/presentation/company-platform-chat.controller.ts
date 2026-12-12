@@ -57,7 +57,7 @@ import {
 @ApiTags('Platform chat (company)')
 @Auth(RoleType.ADMIN)
 @SinControlDeAcceso()
-@Controller({ path: 'company/platform-chat', version: '2' })
+@Controller({ path: 'company/platform-chat', version: ['2', '3'] })
 export class CompanyPlatformChatController {
   constructor(
     private readonly chats: PlatformChatService,

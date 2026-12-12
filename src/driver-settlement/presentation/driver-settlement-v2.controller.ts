@@ -34,7 +34,7 @@ import { SoloLectura } from '../../audit/solo-lectura.decorator';
 /** Vista previa de la rendición del chofer (API v2). */
 @ApiTags('Rendiciones del chofer (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN, RoleType.DELIVERY)
-@Controller({ path: 'driver-settlements', version: '2' })
+@Controller({ path: 'driver-settlements', version: ['2', '3'] })
 export class DriverSettlementV2Controller {
   constructor(private readonly consultas: DriverSettlementQueryService) {}
 

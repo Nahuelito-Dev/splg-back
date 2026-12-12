@@ -6,7 +6,9 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Version,
 } from '@nestjs/common';
+import { SOLO_V1, V1_Y_V3 } from '../../common/constants/versiones';
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
@@ -44,12 +46,13 @@ const aDto = (m: MovimientoConNombres): CashMovementResponseDto =>
 /** Libro de movimientos de caja (CU-228, 229, 309, 310, 340). */
 @ApiTags('Finanzas · Movimientos de caja')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('cash-movements')
+@Controller({ path: 'cash-movements', version: V1_Y_V3 })
 export class CashMovementController {
   constructor(private readonly movimientos: CashMovementService) {}
 
   @Permiso('finanzas.ver')
   @Get()
+  @Version(SOLO_V1)
   @ApiOperation({
     summary: 'Consultar los movimientos de caja',
     description:

@@ -1,3 +1,4 @@
+import { SOLO_V1, V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -12,6 +13,7 @@ import {
   Query,
   Res,
   UploadedFile,
+  Version,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import {
@@ -62,7 +64,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
  */
 @ApiTags('Fleet · Tasks')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('fleet/tasks')
+@Controller({ path: 'fleet/tasks', version: V1_Y_V3 })
 export class FleetTaskController {
   constructor(
     private readonly tasksService: FleetTaskService,
@@ -110,6 +112,7 @@ export class FleetTaskController {
 
   @Permiso('flota.ver')
   @Get(':id')
+  @Version(SOLO_V1)
   @ApiOperation({ summary: 'Ver una tarea, con sus adjuntos' })
   @ApiParam({ name: 'id', description: 'Task UUID' })
   @ApiOkResponse({ type: FleetTaskResponseDto })

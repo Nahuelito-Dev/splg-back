@@ -48,6 +48,15 @@ const unir = (...partes: string[]): string =>
 
 type Respuestas = Record<string, { description?: string } | undefined>;
 
+/**
+ * El prefijo con que se lista un handler. Publicado además en la v3 cuenta una
+ * sola vez: es el mismo handler, con el mismo módulo.
+ */
+const prefijo = (version: unknown): string => {
+  const primera = [version].flat()[0];
+  return typeof primera === 'string' ? `v${primera}` : '';
+};
+
 function inventario(): Ruta[] {
   const reflector = new Reflector();
   const rutas: Ruta[] = [];
@@ -82,7 +91,7 @@ function inventario(): Ruta[] {
         ) as Respuestas | undefined;
         rutas.push({
           ruta: `${RequestMethod[metodo as RequestMethod]} ${unir(
-            typeof version === 'string' ? `v${version}` : '',
+            prefijo(version),
             camino(base),
             camino(subruta),
           )}`,

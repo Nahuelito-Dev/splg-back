@@ -53,7 +53,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
  */
 @ApiTags('Fleet · Multas (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'traffic-fines', version: '2' })
+@Controller({ path: 'traffic-fines', version: ['2', '3'] })
 export class TrafficFineV2Controller {
   constructor(
     private readonly fines: TrafficFineService,

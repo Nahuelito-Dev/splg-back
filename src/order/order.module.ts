@@ -124,14 +124,16 @@ import { ROUTES_FETCH } from '../routes/routes.service';
     TruckLoadModule, // D5: con control de carga activo, el despacho exige carga abierta (TruckLoadGatePort)
     CustomerContainerModule,
   ],
-  // ExpressOrderController va primero: `GET /orders/delivery-options` no puede caer en `GET /orders/:id`.
+  // ExpressOrderController y OrderPaymentV2Controller van antes que
+  // OrderController: `GET /orders/delivery-options` y `GET /orders/payments`
+  // no pueden caer en `GET /orders/:id`.
   controllers: [
     ExpressOrderController,
+    OrderPaymentV2Controller,
     OrderController,
     ReservationV2Controller,
     DeliveryCodeV2Controller,
     DeliveryCodeV3Controller,
-    OrderPaymentV2Controller,
     OrderPaymentV3Controller,
     DispatchMetricsController,
     CustomerPurchaseStatsController,

@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -37,7 +38,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Sesiones de caja: ver y cerrar con arqueo (CU-227). */
 @ApiTags('Finanzas · Cajas')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('cash-sessions')
+@Controller({ path: 'cash-sessions', version: V1_Y_V3 })
 export class CashSessionController {
   constructor(
     private readonly sesiones: CashSessionService,

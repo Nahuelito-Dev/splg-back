@@ -16,7 +16,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 /** Estadísticas de compra de un cliente para la ficha del panel (API v2). */
 @ApiTags('Pedidos · Estadísticas del cliente (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'orders/customer', version: '2' })
+@Controller({ path: 'orders/customer', version: ['2', '3'] })
 export class CustomerPurchaseStatsController {
   constructor(private readonly estadisticas: CustomerPurchaseStatsService) {}
 

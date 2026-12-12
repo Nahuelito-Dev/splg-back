@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   ClassSerializerInterceptor,
@@ -50,7 +51,7 @@ const EXPRESS_NO_DISPONIBLE =
 @ApiTags('Orders · Express')
 @ApiBearerAuth()
 @UseInterceptors(ClassSerializerInterceptor)
-@Controller('orders')
+@Controller({ path: 'orders', version: V1_Y_V3 })
 export class ExpressOrderController {
   constructor(
     private readonly deliveryOptions: DeliveryOptionsUseCase,

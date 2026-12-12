@@ -47,13 +47,15 @@ import { CompanyThemeController } from './theme/company-theme.controller';
   ],
   // ExpressConfigController antes que ModuleConfigController: su ruta fija
   // `/module-config/express_dispatch` tiene que ganarle a `/module-config/:process`.
+  // MercadoPagoCredentialsController antes que DistributorController por lo
+  // mismo: `/distributor/mercadopago-credentials` contra `/distributor/:id`.
   controllers: [
+    MercadoPagoCredentialsController,
     DistributorController,
     ExpressConfigController,
     PaymentSurchargeConfigController,
     ContainerChargeConfigController,
     ModuleConfigController,
-    MercadoPagoCredentialsController,
     CompanyThemeController,
   ],
   providers: [

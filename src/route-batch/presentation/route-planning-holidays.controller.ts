@@ -43,7 +43,7 @@ const FALTA_DISTRIBUIDORA =
 @RequiereModulo('route_planning')
 @ApiTags('Route plans (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'route-planning/holidays', version: '2' })
+@Controller({ path: 'route-planning/holidays', version: ['2', '3'] })
 export class RoutePlanningHolidaysController {
   constructor(private readonly calendario: RoutePlanningCalendarService) {}
 

@@ -95,7 +95,7 @@ const SIN_CANAL_NI_MODULO =
 @RequiereModulo('chat')
 @Permiso('mensajes.clientes', 'mensajes.choferes')
 @Auth(RoleType.ADMIN)
-@Controller({ path: 'conversations', version: '2' })
+@Controller({ path: 'conversations', version: ['2', '3'] })
 export class CompanyInboxController {
   constructor(
     private readonly acceso: BandejaAcceso,
@@ -292,6 +292,7 @@ export class CompanyInboxController {
   }
 
   @Get(':id/assignees')
+  @Version('2')
   @ApiOperation({
     summary: 'A quién se le puede asignar',
     description:

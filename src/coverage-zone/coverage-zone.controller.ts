@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { SOLO_V1, V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -59,11 +60,12 @@ const DATOS_INVALIDOS =
 
 @ApiTags('Coverage Zones')
 @ApiBearerAuth()
-@Controller('coverage-zones')
+@Controller({ path: 'coverage-zones', version: V1_Y_V3 })
 export class CoverageZoneController {
   constructor(private readonly coverageZoneService: CoverageZoneService) {}
 
   @Post()
+  @Version(SOLO_V1)
   @Permiso('catalogo.gestionar')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @ApiOperation({
@@ -188,6 +190,7 @@ export class CoverageZoneController {
   }
 
   @Patch(':id')
+  @Version(SOLO_V1)
   @Permiso('catalogo.gestionar')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @ApiOperation({

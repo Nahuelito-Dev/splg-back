@@ -48,7 +48,7 @@ export class CustomerContainerController {
   ) {}
 
   @Get(':id/containers')
-  @Version('2')
+  @Version(['2', '3'])
   @Permiso('clientes.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @ApiOperation({
@@ -76,7 +76,7 @@ export class CustomerContainerController {
   }
 
   @Get(':id/containers/movements')
-  @Version('2')
+  @Version(['2', '3'])
   @Permiso('clientes.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @ApiOperation({ summary: 'Historial de movimientos de envases del cliente' })
@@ -104,7 +104,7 @@ export class CustomerContainerController {
   }
 
   @Post(':id/containers/adjustments')
-  @Version('2')
+  @Version(['2', '3'])
   @Idempotent()
   @Permiso('clientes.gestionar')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)

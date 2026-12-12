@@ -64,7 +64,7 @@ const TOPE = `La base ya tiene ${TOPE_DE_PREGUNTAS} preguntas, el máximo (\`ASS
 @ApiTags('Configuración · Asistente del chat')
 @RequiereModulo('assistant')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'company/assistant/faqs', version: '2' })
+@Controller({ path: 'company/assistant/faqs', version: ['2', '3'] })
 export class CompanyAssistantFaqController {
   constructor(private readonly preguntas: AssistantFaqService) {}
 

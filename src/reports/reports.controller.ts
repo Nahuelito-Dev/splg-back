@@ -1,4 +1,5 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Query, Version } from '@nestjs/common';
+import { SOLO_V1, V1_Y_V3 } from '../common/constants/versiones';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -28,12 +29,13 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 @ApiTags('Reports')
 @ApiBearerAuth()
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('reports')
+@Controller({ path: 'reports', version: V1_Y_V3 })
 export class ReportsController {
   constructor(private readonly reportsService: ReportsService) {}
 
   @Permiso('reportes.ver')
   @Get('sales-by-driver')
+  @Version(SOLO_V1)
   @ApiOperation({
     summary: 'Ventas por Repartidor',
     description:
@@ -58,6 +60,7 @@ export class ReportsController {
 
   @Permiso('reportes.ver')
   @Get('sales-by-product')
+  @Version(SOLO_V1)
   @ApiOperation({
     summary: 'Ventas por Producto',
     description:
@@ -81,6 +84,7 @@ export class ReportsController {
 
   @Permiso('reportes.ver')
   @Get('sales-by-payment')
+  @Version(SOLO_V1)
   @ApiOperation({
     summary: 'Ventas por Método de Pago',
     description:

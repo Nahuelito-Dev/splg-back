@@ -1,4 +1,5 @@
 import { Controller, Get, Param, ParseUUIDPipe } from '@nestjs/common';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -21,7 +22,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
  */
 @ApiTags('Personal · Documentación')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('employees')
+@Controller({ path: 'employees', version: V1_Y_V3 })
 export class EmployeeDocumentsController {
   constructor(private readonly documents: EmployeeDocumentsService) {}
 

@@ -1,4 +1,5 @@
 // order/order.controller.ts
+import { SOLO_V1, V1_Y_V3 } from '../common/constants/versiones';
 import { AdmiteClienteVetado } from '../common/decorators/admite-cliente-vetado.decorator';
 import {
   Controller,
@@ -103,7 +104,7 @@ import { SoloLectura } from '../audit/solo-lectura.decorator';
 @ApiTags('Orders')
 @ApiBearerAuth()
 @UseInterceptors(ClassSerializerInterceptor)
-@Controller('orders')
+@Controller({ path: 'orders', version: V1_Y_V3 })
 export class OrderController {
   private readonly logger = new Logger(OrderController.name);
 
@@ -241,6 +242,7 @@ export class OrderController {
   }
 
   @Get()
+  @Version(SOLO_V1)
   @Permiso('pedidos.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @ApiOperation({
@@ -702,6 +704,7 @@ export class OrderController {
   }
 
   @Get(':id/delivery-code')
+  @Version(SOLO_V1)
   @Permiso('pedidos.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @ApiOperation({
@@ -732,6 +735,7 @@ export class OrderController {
   }
 
   @Post(':id/confirm-delivery')
+  @Version(SOLO_V1)
   @Permiso('pedidos.gestionar')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @Idempotent()
@@ -1304,6 +1308,7 @@ export class OrderController {
   }
 
   @Patch(':id/confirm-deposit')
+  @Version(SOLO_V1)
   @Idempotent({ sinCuerpo: true })
   @Permiso('pedidos.gestionar')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)

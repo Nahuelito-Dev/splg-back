@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -35,7 +36,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
  */
 @ApiTags('Gas Cylinders')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('gascylinder')
+@Controller({ path: 'gascylinder', version: V1_Y_V3 })
 export class CatalogStockController {
   constructor(
     private readonly adjustment: CatalogStockAdjustmentUseCase,

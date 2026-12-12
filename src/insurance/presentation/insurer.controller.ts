@@ -40,7 +40,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Aseguradoras de la distribuidora, con el enlace de pago de sus cuotas (API v2). */
 @ApiTags('Seguros · Aseguradoras')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'insurers', version: '2' })
+@Controller({ path: 'insurers', version: ['2', '3'] })
 export class InsurerController {
   constructor(private readonly insurers: InsurerService) {}
 

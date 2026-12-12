@@ -53,7 +53,7 @@ const SIN_CANAL =
 @RequiereModulo('chat')
 @Permiso('mensajes.clientes', 'mensajes.choferes')
 @Auth(RoleType.ADMIN)
-@Controller({ path: 'conversations', version: '2' })
+@Controller({ path: 'conversations', version: ['2', '3'] })
 export class InboxAttachmentsController {
   constructor(
     private readonly acceso: BandejaAcceso,

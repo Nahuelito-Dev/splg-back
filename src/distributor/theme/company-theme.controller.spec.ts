@@ -70,13 +70,13 @@ describe('CompanyThemeController', () => {
     expect(temas.restablecer).toHaveBeenCalledWith('d1', 'u1');
   });
 
-  it('vive en /v2/company/theme y ningún endpoint acepta un id de distribuidora', () => {
+  it('vive en /v2 y /v3 company/theme y ningún endpoint acepta un id de distribuidora', () => {
     expect(Reflect.getMetadata(PATH_METADATA, CompanyThemeController)).toBe(
       'company/theme',
     );
-    expect(Reflect.getMetadata(VERSION_METADATA, CompanyThemeController)).toBe(
-      '2',
-    );
+    expect(
+      Reflect.getMetadata(VERSION_METADATA, CompanyThemeController),
+    ).toEqual(['2', '3']);
     for (const m of METODOS) {
       const args = (Reflect.getMetadata(
         ROUTE_ARGS_METADATA,

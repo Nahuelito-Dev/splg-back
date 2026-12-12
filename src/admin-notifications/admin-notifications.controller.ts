@@ -35,7 +35,7 @@ import { Alcance } from '../common/decorators/alcance.decorator';
 @ApiTags('Admin notifications')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
 @Alcance('ambos')
-@Controller({ path: 'admin-notifications', version: '2' })
+@Controller({ path: 'admin-notifications', version: ['2', '3'] })
 export class AdminNotificationsController {
   constructor(private readonly service: AdminNotificationsService) {}
   @Get()

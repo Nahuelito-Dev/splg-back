@@ -25,7 +25,7 @@ import { Alcance } from '../../common/decorators/alcance.decorator';
  */
 @ApiTags('Audit')
 @Alcance('empresa')
-@Controller({ path: 'audit', version: '2' })
+@Controller({ path: 'audit', version: ['2', '3'] })
 export class DataAuditV2Controller {
   constructor(private readonly service: DataAuditService) {}
 

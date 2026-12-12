@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { SOLO_V1, V1_Y_V3 } from '../common/constants/versiones';
 import { ApiTotal, informarTotal } from '../common/http/total';
 // delivery/delivery.controller.ts
 import {
@@ -54,7 +55,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 
 @ApiTags('Delivery')
 @ApiBearerAuth()
-@Controller('delivery')
+@Controller({ path: 'delivery', version: V1_Y_V3 })
 export class DeliveryController {
   constructor(
     private readonly deliveryService: DeliveryService,
@@ -89,6 +90,7 @@ export class DeliveryController {
   }
 
   @Get()
+  @Version(SOLO_V1)
   @ApiBadRequestResponse({ description: 'Filtro o paginación inválidos' })
   @Permiso('personal.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
@@ -156,6 +158,7 @@ export class DeliveryController {
   // H-64: los choferes activos (con su ubicación) los ve un administrador, y el
   // de empresa sólo los de su distribuidora.
   @Get('active')
+  @Version(SOLO_V1)
   @ApiBadRequestResponse({ description: 'Paginación inválida' })
   @Permiso('personal.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
@@ -219,6 +222,7 @@ export class DeliveryController {
   }
 
   @Get(':id')
+  @Version(SOLO_V1)
   @ApiBadRequestResponse({ description: 'El id no es un UUID' })
   @Permiso('personal.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN, RoleType.DELIVERY)
@@ -268,6 +272,7 @@ export class DeliveryController {
   }
 
   @Get('user/:userId')
+  @Version(SOLO_V1)
   @ApiBadRequestResponse({ description: 'El id no es un UUID' })
   @Permiso('personal.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN, RoleType.DELIVERY)

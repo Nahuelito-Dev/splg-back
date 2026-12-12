@@ -47,7 +47,7 @@ export function aEmpresaDePlataforma(d: Distributor): PlatformCompanyDto {
 @ApiTags('Platform')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'platform/companies', version: '2' })
+@Controller({ path: 'platform/companies', version: ['2', '3'] })
 export class PlatformCompaniesController {
   constructor(
     private readonly distribuidoras: DistributorService,

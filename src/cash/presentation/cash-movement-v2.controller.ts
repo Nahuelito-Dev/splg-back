@@ -20,7 +20,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** El libro de movimientos con el pedido del que nace cada cobro de venta (API v2; el resto sigue en `/cash-movements` v1). */
 @ApiTags('Finanzas · Movimientos de caja (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'cash-movements', version: '2' })
+@Controller({ path: 'cash-movements', version: ['2', '3'] })
 export class CashMovementV2Controller {
   constructor(private readonly movimientos: CashMovementService) {}
 

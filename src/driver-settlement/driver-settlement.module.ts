@@ -48,7 +48,8 @@ import { DriverSettlementV2Controller } from './presentation/driver-settlement-v
     EmployeeModule, // regla de egreso del chofer (CU-181)
     DistributorModule, // parámetros del aviso de efectivo sin rendir (`cash_alerts`)
   ],
-  controllers: [DriverSettlementController, DriverSettlementV2Controller],
+  // La v2 primero: `/driver-settlements/unreported-cash` no puede caer en `:id`.
+  controllers: [DriverSettlementV2Controller, DriverSettlementController],
   providers: [
     DriverSettlementService,
     DriverSettlementQueryService,

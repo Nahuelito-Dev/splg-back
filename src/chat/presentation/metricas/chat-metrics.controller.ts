@@ -30,7 +30,7 @@ const PERIODO_INVALIDO =
 @ApiTags('Inbox (company)')
 @RequiereModulo('chat')
 @Auth(RoleType.ADMIN)
-@Controller({ path: 'chat/metrics', version: '2' })
+@Controller({ path: 'chat/metrics', version: ['2', '3'] })
 export class CompanyChatMetricsController {
   constructor(private readonly metricas: ChatMetricsService) {}
 
@@ -61,7 +61,7 @@ export class CompanyChatMetricsController {
 @ApiTags('Platform chat (platform)')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'platform/chat/metrics', version: '2' })
+@Controller({ path: 'platform/chat/metrics', version: ['2', '3'] })
 export class PlatformChatMetricsController {
   constructor(private readonly metricas: PlatformChatMetricsService) {}
 

@@ -15,7 +15,7 @@ import { LiveFleetService } from './live-fleet.service';
 /** Seguimiento en vivo del panel: los vehículos que están en la calle ahora. */
 @ApiTags('Tracking (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'tracking', version: '2' })
+@Controller({ path: 'tracking', version: ['2', '3'] })
 export class LiveFleetController {
   constructor(private readonly liveFleet: LiveFleetService) {}
 
