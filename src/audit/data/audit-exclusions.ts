@@ -20,6 +20,10 @@ export const TABLAS_EXCLUIDAS: ReadonlySet<string> = new Set([
   // con retención; lo que cada proceso hace sobre el negocio se audita en sus propias tablas.
   // Es telemetría del sistema y la excepción a la auditoría por triggers está aprobada.
   'process_run',
+  // Lo que pasó con cada empresa en cada corrida y su estado vigente (monitor O2): la misma
+  // telemetría, por empresa. Las pausas (`process_control`) son configuración y sí se auditan.
+  'process_run_company',
+  'process_company_state',
   // Cola técnica de archivos a limpiar en el storage.
   'storage_orphan',
   // Bandeja de entrada de los avisos de Mercado Pago que no se reintentan (alerta de
@@ -55,6 +59,10 @@ export const TABLAS_EXCLUIDAS: ReadonlySet<string> = new Set([
   // Registro de avisos enviados (push y correo): una fila por envío, alto volumen y
   // sólo de agregar; es en sí el registro del hecho y no tiene ediciones que auditar.
   'notification_log',
+  // Cola de correos (outbox): operación, no registro. Cada intento y reintento la
+  // actualiza y el cuerpo se purga a los 30 días; el resultado final queda en
+  // `notification_log`.
+  'email_outbox',
   // Lectura por persona de las conversaciones (mensajería, §6.4): cambia con
   // cada lectura, igual que la lectura de los avisos.
   'conversation_read_state',
@@ -62,6 +70,11 @@ export const TABLAS_EXCLUIDAS: ReadonlySet<string> = new Set([
   // latido de uso (`last_seen_at`). El hecho que importa ya queda asentado en
   // la auditoría de sesión, con `Ingreso` y `Salida` (`SesionAuditService`).
   'user_session',
+  // Historial de un lead: sólo se agrega (un trigger impide UPDATE y DELETE) y ya es el
+  // registro de cada cambio del lead, con su actor.
+  'lead_event',
+  // Claves de idempotencia del alta pública de leads: registro técnico del alta firmada.
+  'lead_ingest',
 ]);
 
 /**
@@ -79,6 +92,9 @@ export const PROPIEDADES_EXCLUIDAS: Readonly<
   // se anulan al vencer el plazo de reclamo; la auditoría es inmutable, así que
   // ni el documento ni el nombre ni la relación pueden entrar.
   Order: ['receiverName', 'receiverDocument', 'receiverRelationship'],
+  // Lead: lo que escribió la persona interesada (el cuerpo completo del formulario y
+  // las UTM) es dato personal de un tercero y la auditoría es inmutable; quedan en la propia fila.
+  Lead: ['formPayload', 'utm'],
   MercadoPagoCredentials: [
     'accessTokenEncrypted',
     'publicKeyEncrypted',
@@ -120,6 +136,12 @@ export const CAMPOS_OCULTOS: Readonly<Record<string, readonly string[]>> = {
   MessageEdit: ['previousBody'],
   // El asunto lo escribe la empresa y puede traer datos personales (D-C11).
   SupportTicket: ['subject'],
+  // El motivo de una pausa es interno de la plataforma (D-O11) y el asiento de
+  // la pausa de una empresa lo ve esa empresa en su auditoría: a ella sólo le
+  // llega `publicMessage`. El motivo queda en la propia fila, que no se borra.
+  ProcessControl: ['reason'],
+  // Lead: el mensaje, el correo y el teléfono de un tercero (misma razón que los mensajes del chat).
+  Lead: ['message', 'email', 'phone'],
 };
 
 /** Campos que se guardan como `[oculto]`: credenciales y claves de acceso. */

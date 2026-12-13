@@ -22,6 +22,7 @@ import { ConsumptionService } from '../repurchase/consumption.service';
 import type { ConsumoDeclarado } from '../customer/customer.service';
 import { DistributorService } from '../distributor/distributor.service';
 import { TopesDelPlanService } from '../platform/access/topes-del-plan.service';
+import { EmailService } from '../email/email.service';
 import { RoleType } from '../common/constants/role-type.enum';
 import { traducirErrorDeBase } from '../common/errors/db-exceptions';
 import { CODIGOS_DE_ERROR, conCodigo } from '../common/errors/con-codigo';
@@ -91,6 +92,7 @@ export class RegistroService {
     private readonly consumption: ConsumptionService,
     private readonly consentimientos: ConsentimientoService,
     private readonly topes: TopesDelPlanService,
+    private readonly email: EmailService,
   ) {}
 
   async registrar(
@@ -236,6 +238,15 @@ export class RegistroService {
             user.userId,
             vinculo,
             solicitante.usuario.user_id,
+          );
+        }
+        if (alta.rol === RoleType.CUSTOMER) {
+          await this.email.sendWelcomeEmail(email, datos.full_name, manager);
+          await this.email.sendVerificationEmail(
+            email,
+            datos.full_name,
+            manager,
+            user.userId,
           );
         }
         return user.userId;

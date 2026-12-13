@@ -135,7 +135,7 @@ function plantillaADto(t: MessageTemplate): CompanyTemplateResponseDto {
 @RequiereModulo('chat')
 @Permiso('mensajes.clientes', 'mensajes.choferes', 'mensajes.configurar')
 @Auth(RoleType.ADMIN)
-@Controller({ path: 'chat', version: '2' })
+@Controller({ path: 'chat', version: ['2', '3'] })
 export class CompanyChatConfigController {
   constructor(
     private readonly ajustes: CompanyChatSettingsService,

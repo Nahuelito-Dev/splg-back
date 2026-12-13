@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { pedirAvisoAlAdmin } from '../common/events/aviso-al-admin';
 import { errorMessage } from '../common/errors/error-message';
@@ -7,8 +7,21 @@ import { DistributorService } from '../distributor/distributor.service';
 import { AccesoDeLaEmpresa } from '../platform/access/acceso-de-la-empresa.service';
 import type { ModuloKey } from '../platform/modules/catalogo-de-modulos';
 import { RedisService } from '../redis/redis.service';
-import { CATALOGO, ProcessName } from './domain/process-catalog';
-import { anotarEmpresas, registrarErrorAtrapado } from './process-run.context';
+import { PausasDeProcesos } from './control/pausas-de-procesos';
+import {
+  CATALOGO,
+  ProcessName,
+  ProcessRunStatus,
+} from './domain/process-catalog';
+import { sanitizarError } from './domain/sanitizar-error';
+import {
+  anotarEmpresa,
+  anotarEmpresas,
+  pedidoManual,
+  registrarErrorAtrapado,
+  type EstadoDeEmpresaEnCorrida,
+} from './process-run.context';
+import { resultadoDeCorrida } from './process-run.recorder';
 
 export interface OpcionesDelRecorrido {
   proceso: ProcessName;
@@ -33,7 +46,8 @@ export type EstadoPorEmpresa =
   | 'failed'
   | 'timeout'
   | 'locked'
-  | 'circuit_open';
+  | 'circuit_open'
+  | 'paused';
 
 export interface ResultadoPorEmpresa<T> {
   distributorId: string;
@@ -56,12 +70,57 @@ interface Circuito {
 
 /** Lo que el proceso puede preguntar mientras trabaja una empresa. */
 export interface EmpresaEnCurso {
+  /** El nombre de la empresa, para los textos de los avisos; `null` si no figura. */
+  nombre: string | null;
   /**
    * Vuelve a consultar el acceso SIN caché (estado y módulo): se llama justo
    * antes de crear algo nuevo, porque el módulo se pudo apagar después de
    * elegir la empresa (§6.3).
    */
   sigueHabilitada(): Promise<boolean>;
+  /**
+   * Lo que el proceso hizo para esta empresa, con nombres claros
+   * (`{ invited: 12 }`): queda en su fila de la corrida y es lo que después se
+   * le resume en la tarjeta de estado del módulo. Se puede llamar más de una
+   * vez (se suma). No cambia lo que el proceso devuelve.
+   */
+  contar(contadores: Record<string, number>): void;
+}
+
+/** Contadores que indican error: no cuentan como trabajo hecho. */
+const CONTADORES_DE_ERROR: ReadonlySet<string> = new Set([
+  'errors',
+  'errores',
+  'failed',
+]);
+
+/** Lo que una empresa devolvió, hecho estado, contadores y «hizo algo». */
+function lecturaDelValor(
+  valor: unknown,
+  contados: Record<string, number>,
+): {
+  estado: 'ok' | 'partial';
+  counters: Record<string, number>;
+  actividad: boolean;
+} {
+  const r = resultadoDeCorrida(valor);
+  const counters = { ...r.counters };
+  for (const [k, v] of Object.entries(contados)) {
+    counters[k] = (counters[k] ?? 0) + v;
+  }
+  const conErrores = Object.entries(counters).some(
+    ([k, v]) => CONTADORES_DE_ERROR.has(k) && v > 0,
+  );
+  return {
+    estado:
+      r.status === ProcessRunStatus.PARTIAL || conErrores ? 'partial' : 'ok',
+    counters,
+    actividad:
+      valor === true ||
+      Object.entries(counters).some(
+        ([k, v]) => v > 0 && !CONTADORES_DE_ERROR.has(k),
+      ),
+  };
 }
 
 /** Cuántas empresas quedaron en cada estado; lo guarda la corrida en `process_run.companies`. */
@@ -80,6 +139,8 @@ export function resumenDelRecorrido(
 const SALTEADA = Symbol('salteada');
 /** La empresa está con el cortacircuito abierto. */
 const ABIERTO = Symbol('abierto');
+/** El proceso está en pausa para esa empresa (`process_control`). */
+const PAUSADA = Symbol('pausada');
 
 /** Diferencia de las fallas propias del proceso: el presupuesto de tiempo se agotó. */
 class PresupuestoAgotado extends Error {
@@ -102,6 +163,14 @@ class PresupuestoAgotado extends Error {
  *  - Cortacircuito por empresa: tras `UMBRAL` fallas seguidas se la saltea con
  *    espera creciente (1, 2, 4… minutos, tope 1 h) y se avisa a la bandeja de
  *    la plataforma. Una corrida buena lo cierra.
+ *  - Pausa por empresa (`process_control`): la empresa en pausa queda `paused`
+ *    y las demás corren. Se filtra con las pausas leídas al arrancar y se
+ *    vuelve a mirar en la base, por empresa, justo antes de ejecutarla.
+ *  - Reintento de una empresa pedido a mano: corre sólo esa, sin mirar su
+ *    cortacircuito (es la forma de probar si volvió) y, si sale bien, lo cierra.
+ *
+ * Lo que pasó con cada empresa se anota en la corrida en curso (en memoria): el
+ * registrador lo guarda después de cerrarla, fuera del camino del proceso.
  *
  * La falla de una empresa se cuenta en la corrida del proceso
  * (`registrarErrorAtrapado`): la corrida queda `partial` y las demás empresas
@@ -124,6 +193,7 @@ export class EmpresasParaProceso {
     private readonly acceso: AccesoDeLaEmpresa,
     private readonly redis: RedisService,
     private readonly eventos: EventEmitter2,
+    @Optional() private readonly pausas?: PausasDeProcesos,
   ) {}
 
   async recorrer<T>(
@@ -133,9 +203,14 @@ export class EmpresasParaProceso {
   ): Promise<ResultadoDelRecorrido<T>> {
     const todas = await this.distribuidoras.findAll();
     const nombres = new Map(todas.map((d) => [d.distributorId, d.name]));
-    const candidatas = opciones.entre
-      ? [...new Set(opciones.entre)]
-      : todas.map((d) => d.distributorId);
+    // Un reintento pedido a mano corre sólo esa empresa.
+    const soloEsta = pedidoManual()?.distributorId ?? null;
+    const candidatas = soloEsta
+      ? [soloEsta]
+      : opciones.entre
+        ? [...new Set(opciones.entre)]
+        : todas.map((d) => d.distributorId);
+    const pausadas = await this.empresasEnPausa(opciones.proceso, ahora());
 
     // Cada candidata se decide (estado y módulo) dentro de su propio trabajo:
     // una empresa lenta al leer su acceso no frena a las demás.
@@ -151,6 +226,7 @@ export class EmpresasParaProceso {
           opciones,
           fn,
           ahora,
+          { pausada: pausadas.has(id), sinCircuito: soloEsta !== null },
         );
         if (r === SALTEADA) salteadas += 1;
         else empresas.push(r);
@@ -166,6 +242,37 @@ export class EmpresasParaProceso {
     await Promise.all(Array.from({ length: lugares }, () => trabajador()));
     anotarEmpresas(resumenDelRecorrido(empresas, salteadas));
     return { empresas, salteadas };
+  }
+
+  /**
+   * Las empresas con el proceso en pausa: primer filtro del arranque. Si no se
+   * puede leer no excluye a nadie; lo que decide es la lectura por empresa
+   * dentro del cerrojo, que falla cerrada.
+   */
+  private async empresasEnPausa(
+    proceso: ProcessName,
+    ahora: number,
+  ): Promise<ReadonlySet<string>> {
+    if (!this.pausas) return new Set();
+    return this.pausas.empresasEnPausa(proceso, new Date(ahora));
+  }
+
+  /**
+   * La pausa de la empresa leída de la base justo antes de ejecutarla (con su
+   * cerrojo tomado): una pausa puesta durante la corrida, o en otra instancia,
+   * rige aunque no estuviera en la lectura del arranque.
+   */
+  private async enPausaAhora(
+    proceso: ProcessName,
+    distributorId: string,
+    ahora: () => number,
+  ): Promise<boolean> {
+    if (!this.pausas) return false;
+    return this.pausas.empresaEnPausaEnLaBase(
+      proceso,
+      distributorId,
+      new Date(ahora()),
+    );
   }
 
   /**
@@ -191,24 +298,62 @@ export class EmpresasParaProceso {
     opciones: OpcionesDelRecorrido,
     fn: (distributorId: string, empresa: EmpresaEnCurso) => Promise<T>,
     ahora: () => number,
+    control: { pausada: boolean; sinCircuito: boolean },
   ): Promise<ResultadoPorEmpresa<T> | typeof SALTEADA> {
     const clave = `circuito:${opciones.proceso}:${distributorId}`;
     const presupuesto =
       opciones.presupuestoMs ?? EmpresasParaProceso.PRESUPUESTO_MS;
     let circuito: Circuito | null = null;
+    const contados: Record<string, number> = {};
     const empresa: EmpresaEnCurso = {
+      nombre: nombre ?? null,
       sigueHabilitada: () => this.corre(distributorId, opciones, true),
+      contar: (contadores) => {
+        for (const [k, v] of Object.entries(contadores)) {
+          if (Number.isFinite(v)) contados[k] = (contados[k] ?? 0) + v;
+        }
+      },
     };
+    const inicio = ahora();
+    const anotar = (
+      estado: EstadoDeEmpresaEnCorrida,
+      extra: {
+        corrio?: boolean;
+        counters?: Record<string, number>;
+        error?: string;
+        circuitOpenUntil?: number;
+        actividad?: boolean;
+        recuperada?: boolean;
+      } = {},
+    ): void =>
+      anotarEmpresa({
+        distributorId,
+        estado,
+        startedAt: new Date(inicio),
+        durationMs: extra.corrio ? Math.max(0, ahora() - inicio) : null,
+        counters: extra.counters ?? {},
+        error: extra.error ? sanitizarError(extra.error) : null,
+        circuitOpenUntil: extra.circuitOpenUntil
+          ? new Date(extra.circuitOpenUntil)
+          : null,
+        actividad: extra.actividad ?? false,
+        recuperada: extra.recuperada ?? false,
+      });
     try {
       const r = await this.conPresupuesto(
         (async () => {
           circuito = await this.leerCircuito(clave);
-          if (circuito && circuito.hasta > ahora()) return ABIERTO;
+          if (!control.sinCircuito && circuito && circuito.hasta > ahora())
+            return ABIERTO;
           if (!(await this.corre(distributorId, opciones))) return SALTEADA;
-          return this.redis.withLock(
+          if (control.pausada) return PAUSADA;
+          return this.redis.withLock<T | typeof PAUSADA>(
             `${opciones.proceso}:${distributorId}`,
             presupuesto + 10_000,
-            () => fn(distributorId, empresa),
+            async () =>
+              (await this.enPausaAhora(opciones.proceso, distributorId, ahora))
+                ? PAUSADA
+                : fn(distributorId, empresa),
           );
         })(),
         presupuesto,
@@ -216,16 +361,39 @@ export class EmpresasParaProceso {
         opciones.proceso,
       );
       if (r === SALTEADA) return SALTEADA;
-      if (r === ABIERTO) return { distributorId, estado: 'circuit_open' };
-      if (!r.obtenido) return { distributorId, estado: 'locked' };
+      if (r === PAUSADA) {
+        anotar('paused');
+        return { distributorId, estado: 'paused' };
+      }
+      if (r === ABIERTO) {
+        anotar('circuit_open', {
+          circuitOpenUntil: (circuito as Circuito | null)?.hasta,
+        });
+        return { distributorId, estado: 'circuit_open' };
+      }
+      if (!r.obtenido) {
+        anotar('locked');
+        return { distributorId, estado: 'locked' };
+      }
+      if (r.valor === PAUSADA) {
+        anotar('paused');
+        return { distributorId, estado: 'paused' };
+      }
       if (circuito) await this.borrarCircuito(clave);
+      const leido = lecturaDelValor(r.valor, contados);
+      anotar(leido.estado, {
+        corrio: true,
+        counters: leido.counters,
+        actividad: leido.actividad,
+        recuperada: circuito !== null,
+      });
       return { distributorId, estado: 'ok', valor: r.valor };
     } catch (error) {
       registrarErrorAtrapado(error);
       this.logger.error(
         `${opciones.proceso} ${distributorId}: ${errorMessage(error)}`,
       );
-      await this.contarFalla(
+      const hasta = await this.contarFalla(
         clave,
         circuito,
         distributorId,
@@ -233,10 +401,14 @@ export class EmpresasParaProceso {
         opciones,
         ahora(),
       );
-      return {
-        distributorId,
-        estado: error instanceof PresupuestoAgotado ? 'timeout' : 'failed',
-      };
+      const estado = error instanceof PresupuestoAgotado ? 'timeout' : 'failed';
+      anotar(estado, {
+        corrio: true,
+        counters: contados,
+        error: errorMessage(error),
+        circuitOpenUntil: hasta,
+      });
+      return { distributorId, estado };
     }
   }
 
@@ -300,7 +472,7 @@ export class EmpresasParaProceso {
     nombre: string | undefined,
     opciones: OpcionesDelRecorrido,
     ahora: number,
-  ): Promise<void> {
+  ): Promise<number> {
     const fallas = (previo?.fallas ?? 0) + 1;
     const exceso = fallas - EmpresasParaProceso.UMBRAL;
     const hasta =
@@ -322,7 +494,7 @@ export class EmpresasParaProceso {
         `No se pudo guardar el cortacircuito ${clave}: ${errorMessage(error)}`,
       );
     }
-    if (exceso !== 0) return;
+    if (exceso !== 0) return hasta;
     const titulo = CATALOGO[opciones.proceso].title;
     const deQuien = nombre ? ` de ${nombre}` : '';
     pedirAvisoAlAdmin(this.eventos, this.logger, {
@@ -333,5 +505,11 @@ export class EmpresasParaProceso {
       link: { entity: 'process-run', id: opciones.proceso },
       dedupeKey: `process-circuit:${opciones.proceso}:${distributorId}:${diaArgentino(new Date(ahora))}`,
     });
+    return hasta;
+  }
+
+  /** La clave de Redis del cortacircuito de una empresa en un proceso. */
+  static claveDelCircuito(proceso: ProcessName, distributorId: string): string {
+    return `circuito:${proceso}:${distributorId}`;
   }
 }

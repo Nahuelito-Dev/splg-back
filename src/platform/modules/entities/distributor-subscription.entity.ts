@@ -88,6 +88,13 @@ export class DistributorSubscription {
   @Column({ name: 'is_internal', type: 'boolean', default: false })
   isInternal!: boolean;
 
+  /**
+   * Hasta cuándo dura la prueba que fijó el alta guiada (`plan.trialDays`).
+   * Es un dato: el pase automático al vencer es de la etapa de facturación.
+   */
+  @Column({ name: 'trial_ends_at', type: 'timestamptz', nullable: true })
+  trialEndsAt!: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
 

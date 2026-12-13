@@ -44,8 +44,8 @@ describe('ConfirmPaymentUseCase', () => {
   let dispatch: { notifyCustomer: jest.Mock };
   let notifications: { sendPaymentApprovedPush: jest.Mock };
   let refunds: {
-    reintegrarPorCancelacion: jest.Mock;
-    reintegrarPagoDuplicado: jest.Mock;
+    pedirReintegroPorCancelacion: jest.Mock;
+    pedirReintegroDePagoDuplicado: jest.Mock;
   };
   let events: { emit: jest.Mock };
   let offers: { withdrawOtherActiveOffers: jest.Mock };
@@ -94,10 +94,8 @@ describe('ConfirmPaymentUseCase', () => {
 
     dispatch = { notifyCustomer: jest.fn() };
     refunds = {
-      reintegrarPorCancelacion: jest.fn().mockResolvedValue([]),
-      reintegrarPagoDuplicado: jest
-        .fn()
-        .mockResolvedValue([{ status: 'succeeded' }]),
+      pedirReintegroPorCancelacion: jest.fn().mockResolvedValue(1),
+      pedirReintegroDePagoDuplicado: jest.fn().mockResolvedValue(undefined),
     };
     events = { emit: jest.fn() };
     notifications = {
@@ -247,7 +245,9 @@ describe('ConfirmPaymentUseCase', () => {
 
       await useCase.execute({ type: 'payment', dataId: 'pay-1' });
 
-      expect(refunds.reintegrarPorCancelacion).toHaveBeenCalledWith('ord-1');
+      expect(refunds.pedirReintegroPorCancelacion).toHaveBeenCalledWith(
+        'ord-1',
+      );
       expect(dispatchOrchestrator.offerToNextDriver).not.toHaveBeenCalled();
     });
 
@@ -257,12 +257,12 @@ describe('ConfirmPaymentUseCase', () => {
 
       await useCase.execute({ type: 'payment', dataId: 'pay-1' });
 
-      expect(refunds.reintegrarPorCancelacion).not.toHaveBeenCalled();
+      expect(refunds.pedirReintegroPorCancelacion).not.toHaveBeenCalled();
     });
 
     it('si no se puede dejar registrada la devolución el error SE PROPAGA (503 y reintento): un pago cobrado no se pierde', async () => {
       lockedOrder.status = OrderStatus.CANCELLED;
-      refunds.reintegrarPorCancelacion.mockRejectedValue(
+      refunds.pedirReintegroPorCancelacion.mockRejectedValue(
         new Error('base caída'),
       );
       paymentsService.confirmFromGateway.mockResolvedValue(aprobado);
@@ -523,8 +523,14 @@ describe('ConfirmPaymentUseCase', () => {
       expect(queryRunner.manager.save).not.toHaveBeenCalled();
     });
 
-    it('la seña rechazada de una reserva no cambia el pedido', async () => {
+    it('la seña rechazada de una reserva no cambia el pedido y le avisa al cliente (tipo deposit)', async () => {
       lockedOrder.status = OrderStatus.RESERVED;
+      orders.findByIdFull.mockResolvedValue({
+        ...fullOrder,
+        customerId: 'cus-1',
+        status: OrderStatus.RESERVED,
+        depositPaid: false,
+      });
       paymentsService.confirmFromGateway.mockResolvedValue(
         rechazado('rejected', true),
       );
@@ -532,7 +538,62 @@ describe('ConfirmPaymentUseCase', () => {
       await useCase.execute({ type: 'payment', dataId: 'pay-1' });
 
       expect(dataSource.createQueryRunner).not.toHaveBeenCalled();
+      expect(dispatch.notifyCustomer).toHaveBeenCalledWith(
+        'cus-1',
+        'order:payment-rejected',
+        expect.objectContaining({
+          orderId: 'ord-1',
+          tipo: 'deposit',
+          gatewayStatus: 'rejected',
+        }),
+      );
+    });
+
+    it('el rechazo atrasado de una seña ya paga no avisa', async () => {
+      orders.findByIdFull.mockResolvedValue({
+        ...fullOrder,
+        customerId: 'cus-1',
+        status: OrderStatus.RESERVED,
+        depositPaid: true,
+      });
+      paymentsService.confirmFromGateway.mockResolvedValue(
+        rechazado('rejected', true),
+      );
+      await useCase.execute({ type: 'payment', dataId: 'pay-1' });
       expect(dispatch.notifyCustomer).not.toHaveBeenCalled();
+    });
+
+    it('el saldo rechazado avisa al cliente (tipo balance) sin tocar el pedido', async () => {
+      orders.findByIdFull.mockResolvedValue({
+        ...fullOrder,
+        customerId: 'cus-1',
+        status: OrderStatus.PENDING,
+        depositPaid: true,
+        paymentStatus: PaymentStatus.PENDING,
+      });
+      paymentsService.confirmFromGateway.mockResolvedValue({
+        ...rechazado('rejected'),
+        isBalance: true,
+      });
+      await useCase.execute({ type: 'payment', dataId: 'pay-1' });
+      expect(dataSource.createQueryRunner).not.toHaveBeenCalled();
+      expect(dispatch.notifyCustomer).toHaveBeenCalledWith(
+        'cus-1',
+        'order:payment-rejected',
+        expect.objectContaining({ tipo: 'balance' }),
+      );
+    });
+
+    it('el rechazo de un pedido común avisa con tipo payment', async () => {
+      paymentsService.confirmFromGateway.mockResolvedValue(
+        rechazado('rejected'),
+      );
+      await useCase.execute({ type: 'payment', dataId: 'pay-1' });
+      expect(dispatch.notifyCustomer).toHaveBeenCalledWith(
+        'cus-1',
+        'order:payment-rejected',
+        expect.objectContaining({ tipo: 'payment' }),
+      );
     });
 
     it('después de un rechazo, un reintento aprobado lo pasa a pagado y despacha', async () => {
@@ -587,7 +648,7 @@ describe('ConfirmPaymentUseCase', () => {
           }),
         );
         expect(queryRunner.manager.save).not.toHaveBeenCalled();
-        expect(refunds.reintegrarPorCancelacion).not.toHaveBeenCalled();
+        expect(refunds.pedirReintegroPorCancelacion).not.toHaveBeenCalled();
         expect(dispatchOrchestrator.offerToNextDriver).not.toHaveBeenCalled();
       },
     );
@@ -632,8 +693,10 @@ describe('ConfirmPaymentUseCase', () => {
     it('devuelve ESE pago (no el primero), no despacha de nuevo y avisa al admin', async () => {
       await useCase.execute({ type: 'payment', dataId: 'pay-2' });
 
-      expect(refunds.reintegrarPagoDuplicado).toHaveBeenCalledWith('pay-2');
-      expect(refunds.reintegrarPorCancelacion).not.toHaveBeenCalled();
+      expect(refunds.pedirReintegroDePagoDuplicado).toHaveBeenCalledWith(
+        'pay-2',
+      );
+      expect(refunds.pedirReintegroPorCancelacion).not.toHaveBeenCalled();
       expect(dispatchOrchestrator.offerToNextDriver).not.toHaveBeenCalled();
       expect(queryRunner.manager.save).not.toHaveBeenCalled();
       expect(aviso()[0]).toMatchObject({
@@ -641,15 +704,9 @@ describe('ConfirmPaymentUseCase', () => {
         dedupeKey: 'mp-duplicado:pay-2',
         distributorId: 'dist-1',
       });
-      expect(aviso()[0].body).toContain('ya se devolvió');
-    });
-
-    it('si la devolución quedó pendiente el aviso lo dice', async () => {
-      refunds.reintegrarPagoDuplicado.mockResolvedValue([{ status: 'failed' }]);
-
-      await useCase.execute({ type: 'payment', dataId: 'pay-2' });
-
-      expect(aviso()[0].body).toContain('quedó pendiente');
+      expect(aviso()[0].body).toContain(
+        'Se pidió la devolución del pago pay-2 (el segundo)',
+      );
     });
 
     it('el mismo pago otra vez (reintento del webhook) NO es un duplicado', async () => {
@@ -660,7 +717,7 @@ describe('ConfirmPaymentUseCase', () => {
 
       await useCase.execute({ type: 'payment', dataId: 'pay-1' });
 
-      expect(refunds.reintegrarPagoDuplicado).not.toHaveBeenCalled();
+      expect(refunds.pedirReintegroDePagoDuplicado).not.toHaveBeenCalled();
       expect(events.emit).not.toHaveBeenCalled();
     });
 
@@ -669,7 +726,9 @@ describe('ConfirmPaymentUseCase', () => {
 
       await useCase.execute({ type: 'payment', dataId: 'pay-2' });
 
-      expect(refunds.reintegrarPagoDuplicado).toHaveBeenCalledWith('pay-2');
+      expect(refunds.pedirReintegroDePagoDuplicado).toHaveBeenCalledWith(
+        'pay-2',
+      );
     });
 
     it('sobre un pedido ENTREGADO con otro pago ya registrado también se devuelve', async () => {
@@ -677,7 +736,9 @@ describe('ConfirmPaymentUseCase', () => {
 
       await useCase.execute({ type: 'payment', dataId: 'pay-2' });
 
-      expect(refunds.reintegrarPagoDuplicado).toHaveBeenCalledWith('pay-2');
+      expect(refunds.pedirReintegroDePagoDuplicado).toHaveBeenCalledWith(
+        'pay-2',
+      );
     });
 
     it('un pedido cancelado no lo trata como duplicado: devuelve todo por cancelación', async () => {
@@ -685,12 +746,14 @@ describe('ConfirmPaymentUseCase', () => {
 
       await useCase.execute({ type: 'payment', dataId: 'pay-2' });
 
-      expect(refunds.reintegrarPorCancelacion).toHaveBeenCalledWith('ord-1');
-      expect(refunds.reintegrarPagoDuplicado).not.toHaveBeenCalled();
+      expect(refunds.pedirReintegroPorCancelacion).toHaveBeenCalledWith(
+        'ord-1',
+      );
+      expect(refunds.pedirReintegroDePagoDuplicado).not.toHaveBeenCalled();
     });
 
     it('si no se puede registrar la devolución del duplicado el error se propaga (503 y reintento)', async () => {
-      refunds.reintegrarPagoDuplicado.mockRejectedValue(
+      refunds.pedirReintegroDePagoDuplicado.mockRejectedValue(
         new Error('sin ledger'),
       );
 
@@ -902,6 +965,256 @@ describe('ConfirmPaymentUseCase', () => {
 
       expect(queryRunner.manager.save).not.toHaveBeenCalled();
       expect(avisos()[0].body).toContain('urgente');
+    });
+  });
+
+  describe('C3: saldo de la reserva por Mercado Pago (se paga al entregar)', () => {
+    const aprobadoDe = (cambios: Record<string, unknown> = {}) => ({
+      externalReference: 'ord-1',
+      gatewayPaymentId: 'pay-2',
+      status: 'approved',
+      isDeposit: false,
+      isBalance: false,
+      ...cambios,
+    });
+
+    beforeEach(() => {
+      orders.findByIdFull.mockResolvedValue({
+        ...fullOrder,
+        customerId: 'cus-1',
+      });
+      Object.assign(lockedOrder, {
+        customerId: 'cus-1',
+        paymentMethod: PaymentMethod.MERCADOPAGO,
+        totalAmount: 27900,
+        depositAmount: 13950,
+        balanceGatewayPaymentId: null,
+      });
+    });
+
+    it('la seña con saldo: marca la seña paga (no el pedido), no despacha y no arma checkout del saldo', async () => {
+      Object.assign(lockedOrder, {
+        status: OrderStatus.RESERVED,
+        depositPaid: false,
+      });
+      paymentsService.confirmFromGateway.mockResolvedValue(
+        aprobadoDe({ gatewayPaymentId: 'pay-1', isDeposit: true }),
+      );
+
+      await useCase.execute({ type: 'payment', dataId: 'pay-1' });
+
+      expect(lockedOrder).toMatchObject({
+        depositPaid: true,
+        gatewayPaymentId: 'pay-1',
+        paymentStatus: PaymentStatus.PENDING,
+      });
+      expect(dispatchOrchestrator.offerToNextDriver).not.toHaveBeenCalled();
+      expect(events.emit).not.toHaveBeenCalledWith(
+        'pedido.sena-pagada-mp',
+        expect.anything(),
+      );
+      expect(dispatch.notifyCustomer).toHaveBeenCalledWith(
+        'cus-1',
+        'order:payment-approved',
+        expect.objectContaining({ tipo: 'deposit' }),
+      );
+    });
+
+    it('la seña que cubre el total deja el pedido pagado', async () => {
+      Object.assign(lockedOrder, {
+        status: OrderStatus.RESERVED,
+        depositPaid: false,
+        depositAmount: 27900,
+      });
+      paymentsService.confirmFromGateway.mockResolvedValue(
+        aprobadoDe({ gatewayPaymentId: 'pay-1', isDeposit: true }),
+      );
+
+      await useCase.execute({ type: 'payment', dataId: 'pay-1' });
+
+      expect(lockedOrder.paymentStatus).toBe(PaymentStatus.PAID);
+      expect(lockedOrder.paymentConfirmedAt).toBeInstanceOf(Date);
+      // Sigue reservada: la saca el cron el día agendado.
+      expect(dispatchOrchestrator.offerToNextDriver).not.toHaveBeenCalled();
+    });
+
+    it('el saldo sobre la reserva ya activada: pagado, con su id propio (la seña queda) y SIN volver a despachar (ya salió)', async () => {
+      Object.assign(lockedOrder, {
+        status: OrderStatus.PENDING,
+        depositPaid: true,
+        gatewayPaymentId: 'pay-1',
+        deliveryId: null,
+      });
+      paymentsService.confirmFromGateway.mockResolvedValue(
+        aprobadoDe({ isBalance: true }),
+      );
+
+      await useCase.execute({ type: 'payment', dataId: 'pay-2' });
+
+      expect(lockedOrder).toMatchObject({
+        paymentStatus: PaymentStatus.PAID,
+        gatewayPaymentId: 'pay-1',
+        balanceGatewayPaymentId: 'pay-2',
+      });
+      expect(dispatchOrchestrator.offerToNextDriver).not.toHaveBeenCalled();
+      expect(refunds.pedirReintegroDePagoDuplicado).not.toHaveBeenCalled();
+      expect(dispatch.notifyCustomer).toHaveBeenCalledWith(
+        'cus-1',
+        'order:payment-approved',
+        expect.objectContaining({ tipo: 'balance', paymentStatus: 'paid' }),
+      );
+    });
+
+    it('el saldo pagado con la reserva todavía reservada: pagado, sin despachar (la activa el cron el día agendado)', async () => {
+      Object.assign(lockedOrder, {
+        status: OrderStatus.RESERVED,
+        depositPaid: true,
+        gatewayPaymentId: 'pay-1',
+      });
+      paymentsService.confirmFromGateway.mockResolvedValue(
+        aprobadoDe({ isBalance: true }),
+      );
+
+      await useCase.execute({ type: 'payment', dataId: 'pay-2' });
+
+      expect(lockedOrder.paymentStatus).toBe(PaymentStatus.PAID);
+      expect(lockedOrder.balanceGatewayPaymentId).toBe('pay-2');
+      expect(dispatchOrchestrator.offerToNextDriver).not.toHaveBeenCalled();
+    });
+
+    it('el aviso repetido del saldo no hace nada (ni despacho, ni devolución, ni aviso)', async () => {
+      Object.assign(lockedOrder, {
+        status: OrderStatus.PENDING,
+        depositPaid: true,
+        gatewayPaymentId: 'pay-1',
+        balanceGatewayPaymentId: 'pay-2',
+        paymentStatus: PaymentStatus.PAID,
+      });
+      paymentsService.confirmFromGateway.mockResolvedValue(
+        aprobadoDe({ isBalance: true }),
+      );
+
+      await useCase.execute({ type: 'payment', dataId: 'pay-2' });
+
+      expect(queryRunner.manager.save).not.toHaveBeenCalled();
+      expect(dispatchOrchestrator.offerToNextDriver).not.toHaveBeenCalled();
+      expect(refunds.pedirReintegroDePagoDuplicado).not.toHaveBeenCalled();
+      expect(dispatch.notifyCustomer).not.toHaveBeenCalled();
+    });
+
+    it('un segundo saldo con el saldo ya cobrado es un duplicado real: se devuelve ESE pago', async () => {
+      Object.assign(lockedOrder, {
+        status: OrderStatus.PENDING,
+        depositPaid: true,
+        gatewayPaymentId: 'pay-1',
+        balanceGatewayPaymentId: 'pay-2',
+        paymentStatus: PaymentStatus.PAID,
+      });
+      paymentsService.confirmFromGateway.mockResolvedValue(
+        aprobadoDe({ gatewayPaymentId: 'pay-3', isBalance: true }),
+      );
+
+      await useCase.execute({ type: 'payment', dataId: 'pay-3' });
+
+      expect(refunds.pedirReintegroDePagoDuplicado).toHaveBeenCalledWith(
+        'pay-3',
+      );
+      expect(queryRunner.manager.save).not.toHaveBeenCalled();
+      expect(dispatchOrchestrator.offerToNextDriver).not.toHaveBeenCalled();
+    });
+
+    it('el saldo aprobado sobre un pedido ya entregado y cobrado en efectivo es un cobro de más: se devuelve ESE pago', async () => {
+      Object.assign(lockedOrder, {
+        status: OrderStatus.DELIVERED,
+        depositPaid: true,
+        gatewayPaymentId: 'pay-1',
+        paymentStatus: PaymentStatus.PAID,
+      });
+      paymentsService.confirmFromGateway.mockResolvedValue(
+        aprobadoDe({ isBalance: true }),
+      );
+
+      await useCase.execute({ type: 'payment', dataId: 'pay-2' });
+
+      expect(refunds.pedirReintegroDePagoDuplicado).toHaveBeenCalledWith(
+        'pay-2',
+      );
+      expect(queryRunner.manager.save).not.toHaveBeenCalled();
+    });
+
+    it('el saldo aprobado sobre un pedido entregado todavía sin cobrar lo deja pagado (el chofer ya no cobra efectivo)', async () => {
+      Object.assign(lockedOrder, {
+        status: OrderStatus.DELIVERED,
+        depositPaid: true,
+        gatewayPaymentId: 'pay-1',
+        paymentStatus: PaymentStatus.PENDING,
+      });
+      paymentsService.confirmFromGateway.mockResolvedValue(
+        aprobadoDe({ isBalance: true }),
+      );
+
+      await useCase.execute({ type: 'payment', dataId: 'pay-2' });
+
+      expect(lockedOrder).toMatchObject({
+        paymentStatus: PaymentStatus.PAID,
+        balanceGatewayPaymentId: 'pay-2',
+      });
+      expect(refunds.pedirReintegroDePagoDuplicado).not.toHaveBeenCalled();
+      expect(dispatchOrchestrator.offerToNextDriver).not.toHaveBeenCalled();
+    });
+
+    it('el saldo que llega con la reserva cancelada se devuelve por cancelación', async () => {
+      Object.assign(lockedOrder, {
+        status: OrderStatus.CANCELLED,
+        depositPaid: true,
+        gatewayPaymentId: 'pay-1',
+      });
+      paymentsService.confirmFromGateway.mockResolvedValue(
+        aprobadoDe({ isBalance: true }),
+      );
+
+      await useCase.execute({ type: 'payment', dataId: 'pay-2' });
+
+      expect(refunds.pedirReintegroPorCancelacion).toHaveBeenCalledWith(
+        'ord-1',
+      );
+      expect(refunds.pedirReintegroDePagoDuplicado).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('C3: webhook liviano', () => {
+    it('no espera el despacho: el despacho colgado no frena la respuesta', async () => {
+      Object.assign(lockedOrder, { paymentMethod: PaymentMethod.MERCADOPAGO });
+      dispatchOrchestrator.offerToNextDriver.mockReturnValue(
+        new Promise(() => undefined),
+      );
+      paymentsService.confirmFromGateway.mockResolvedValue({
+        externalReference: 'ord-1',
+        gatewayPaymentId: 'pay-1',
+        status: 'approved',
+        isDeposit: false,
+        isBalance: false,
+      });
+      await expect(
+        useCase.execute({ type: 'payment', dataId: 'pay-1' }),
+      ).resolves.toBeUndefined();
+      expect(dispatchOrchestrator.offerToNextDriver).toHaveBeenCalledTimes(1);
+    });
+
+    it('un despacho que falla no tira el webhook', async () => {
+      dispatchOrchestrator.offerToNextDriver.mockRejectedValue(
+        new Error('redis'),
+      );
+      paymentsService.confirmFromGateway.mockResolvedValue({
+        externalReference: 'ord-1',
+        gatewayPaymentId: 'pay-1',
+        status: 'approved',
+        isDeposit: false,
+        isBalance: false,
+      });
+      await expect(
+        useCase.execute({ type: 'payment', dataId: 'pay-1' }),
+      ).resolves.toBeUndefined();
     });
   });
 

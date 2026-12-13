@@ -1,4 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { FleetExpirationsService } from './fleet-expirations.service';
 import { FleetExpirationsQueryDto } from './dto/expirations-query.dto';
@@ -10,7 +11,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 
 @ApiTags('Fleet · Expirations')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('fleet/expirations')
+@Controller({ path: 'fleet/expirations', version: V1_Y_V3 })
 export class FleetExpirationsController {
   constructor(private readonly expirations: FleetExpirationsService) {}
 

@@ -1054,9 +1054,9 @@ describe('CreateOrderUseCase', () => {
     );
 
     it.each([
-      { isReservation: true, scheduledDate: '2026-12-01' },
+      { isReservation: true, scheduledDate: '2099-12-01' },
       { timeSlotId: '3f1c3c1e-0f0f-4f0f-8f0f-0f0f0f0f0f0f' },
-      { scheduledDate: '2026-12-01' },
+      { scheduledDate: '2099-12-01' },
     ])('no se combina con lo agendado (%o): 400', async (agenda) => {
       await expect(useCase.execute({ ...express, ...agenda })).rejects.toThrow(
         /no se agenda/,

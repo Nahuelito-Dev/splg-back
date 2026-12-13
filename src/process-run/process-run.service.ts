@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, SelectQueryBuilder } from 'typeorm';
+import { In, IsNull, Repository, SelectQueryBuilder } from 'typeorm';
 import {
   CATALOGO,
   periodoEsperadoSeg,
@@ -15,12 +15,16 @@ import {
   RunTrigger,
 } from './domain/process-catalog';
 import {
+  cortesDelServidor,
   evaluarSalud,
   proximaEsperada,
   SALUD_CON_ALERTA,
+  vigenteConSinTrabajo,
+  type CorteDelServidor,
 } from './domain/process-health';
 import {
   ProcessRunDetailResponseDto,
+  ProcessRunDetailV2ResponseDto,
   ProcessRunListResponseDto,
   ProcessSummaryItemDto,
   ProcessSummaryResponseDto,
@@ -30,11 +34,15 @@ import { ProcessRun } from './entities/process-run.entity';
 import { ProcessRunMapper } from './process-run.mapper';
 import { AdminNotification } from '../admin-notifications/entities/admin-notification.entity';
 import { conCodigo } from '../common/errors/con-codigo';
+import { User } from '../users/entities/user.entity';
 
 /** Cuántos avisos de la misma traza trae el detalle de una corrida. */
 export const AVISOS_DEL_DETALLE = 50;
 
 export const CUELGA_POR_DEFECTO_MIN = 30;
+
+/** Cuántas corridas de la vigilancia se miran para hallar cortes (una cada 5 minutos: ~50 horas de servidor prendido). */
+export const CORRIDAS_PARA_LOS_CORTES = 600;
 
 /** La última corrida de cada proceso (y distribuidora) con su salud. */
 export interface EstadoDeProceso {
@@ -53,6 +61,8 @@ export class ProcessRunService {
     private readonly config: ConfigService,
     @InjectRepository(AdminNotification)
     private readonly avisos: Repository<AdminNotification>,
+    @InjectRepository(User)
+    private readonly usuarios: Repository<User>,
   ) {}
 
   get cuelgaMinutos(): number {
@@ -132,6 +142,40 @@ export class ProcessRunService {
       distributorId,
     ).getMany();
 
+    // La corrida que anduvo bien sin tener nada para hacer (`counters.idle`): resuelve una falla anterior,
+    // a diferencia de la salteada por cerrojo o por pausa.
+    const sinTrabajo = await this.delAlcance(
+      this.runs
+        .createQueryBuilder('r')
+        .distinctOn(['r.process', 'r.distributorId'])
+        .where(
+          `r.status = :saltada AND r.trigger <> :webhook AND r.counters ->> 'idle' = '1'`,
+          {
+            saltada: ProcessRunStatus.SKIPPED,
+            webhook: RunTrigger.WEBHOOK,
+          },
+        )
+        .orderBy('r.process')
+        .addOrderBy('r.distributorId')
+        .addOrderBy('r.startedAt', 'DESC'),
+      distributorId,
+    ).getMany();
+    const cortes = await this.cortes(ahora);
+    const masNueva = (
+      filas: ProcessRun[],
+      proceso: ProcessName,
+      d: string | null,
+    ): Date | null =>
+      filas
+        .filter(
+          (s) =>
+            s.process === proceso && (distributorId || s.distributorId === d),
+        )
+        .reduce<Date | null>(
+          (max, s) => (!max || s.startedAt > max ? s.startedAt : max),
+          null,
+        );
+
     const grupos = new Map<string, ProcessRun[]>();
     for (const run of ultimas) {
       const clave = distributorId
@@ -169,24 +213,26 @@ export class ProcessRunService {
         const ultima = filas.reduce((a, b) =>
           b.startedAt > a.startedAt ? b : a,
         );
-        let salud = evaluarSalud(ultima, proceso, ahora, this.cuelgaMinutos);
+        const vigente = vigenteConSinTrabajo(
+          ultima,
+          masNueva(sinTrabajo, proceso, ultima.distributorId),
+        );
+        let salud = evaluarSalud(
+          vigente,
+          proceso,
+          ahora,
+          this.cuelgaMinutos,
+          cortes,
+        );
         if (salud === ProcessHealth.LATE) {
-          const viva = salteadas
-            .filter(
-              (s) =>
-                s.process === proceso &&
-                (distributorId || s.distributorId === ultima.distributorId),
-            )
-            .reduce<Date | null>(
-              (max, s) => (!max || s.startedAt > max ? s.startedAt : max),
-              null,
-            );
-          if (viva && viva > ultima.startedAt) {
+          const viva = masNueva(salteadas, proceso, ultima.distributorId);
+          if (viva && viva > vigente.startedAt) {
             salud = evaluarSalud(
-              { ...ultima, startedAt: viva },
+              { ...vigente, startedAt: viva },
               proceso,
               ahora,
               this.cuelgaMinutos,
+              cortes,
             );
           }
         }
@@ -200,6 +246,35 @@ export class ProcessRunService {
       }
     }
     return estados;
+  }
+
+  /** De esas claves, las que ya tienen su aviso guardado en la bandeja de la plataforma. */
+  async avisosGuardados(dedupeKeys: readonly string[]): Promise<Set<string>> {
+    if (dedupeKeys.length === 0) return new Set();
+    const filas = await this.avisos.find({
+      where: { distributorId: IsNull(), dedupeKey: In([...dedupeKeys]) },
+      select: { notificationId: true, dedupeKey: true },
+    });
+    return new Set(filas.map((f) => f.dedupeKey));
+  }
+
+  /**
+   * Los cortes del servidor de las últimas ~50 horas prendido, del más viejo al más
+   * nuevo (huecos de más de 15 minutos entre corridas seguidas de la vigilancia).
+   * Alcanza para el atraso del proceso más lento, que es diario (36 horas prendido).
+   */
+  async cortes(ahora: Date = new Date()): Promise<CorteDelServidor[]> {
+    const filas = await this.runs
+      .createQueryBuilder('r')
+      .select('r.startedAt', 'startedAt')
+      .where('r.process = :vigilancia AND r.distributorId IS NULL', {
+        vigilancia: ProcessName.PROCESS_RUN_WATCH,
+      })
+      .andWhere('r.startedAt <= :ahora', { ahora })
+      .orderBy('r.startedAt', 'DESC')
+      .limit(CORRIDAS_PARA_LOS_CORTES)
+      .getRawMany<{ startedAt: Date }>();
+    return cortesDelServidor(filas.map((f) => new Date(f.startedAt)));
   }
 
   /**
@@ -314,11 +389,57 @@ export class ProcessRunService {
   }
 
   /**
-   * Una corrida con todo su detalle (DISENO-OBSERVABILIDAD §7.1) y los avisos
-   * de la bandeja que salieron de su misma traza. 404 `PROCESS_RUN_NOT_FOUND`
-   * si no existe (o ya se purgó).
+   * Si hay una corrida del proceso en curso (de cualquier disparo). Una
+   * `running` más vieja que el plazo de cuelgue no cuenta: quedó trabada y no
+   * tiene que impedir que se pida otra.
+   */
+  async estaCorriendo(
+    proceso: ProcessName,
+    ahora: Date = new Date(),
+  ): Promise<boolean> {
+    const desde = new Date(ahora.getTime() - this.cuelgaMinutos * 60_000);
+    const n = await this.runs
+      .createQueryBuilder('r')
+      .where('r.process = :proceso AND r.status = :corriendo', {
+        proceso,
+        corriendo: ProcessRunStatus.RUNNING,
+      })
+      .andWhere('r.startedAt >= :desde', { desde })
+      .getCount();
+    return n > 0;
+  }
+
+  async existe(runId: string): Promise<boolean> {
+    return (await this.runs.count({ where: { runId } })) > 0;
+  }
+
+  /**
+   * Una corrida con todo su detalle (DISENO-OBSERVABILIDAD §7.1), los avisos
+   * de la bandeja que salieron de su misma traza y quién la pidió. 404
+   * `PROCESS_RUN_NOT_FOUND` si no existe (o ya se purgó).
    */
   async detalle(runId: string): Promise<ProcessRunDetailResponseDto> {
+    const { run, avisos } = await this.corridaConAvisos(runId);
+    // `withDeleted`: una cuenta dada de baja sigue siendo quien la pidió.
+    const solicitante = run.requestedBy
+      ? await this.usuarios.findOne({
+          where: { userId: run.requestedBy },
+          select: { userId: true, fullName: true, email: true },
+          withDeleted: true,
+        })
+      : null;
+    return ProcessRunMapper.toDetailDto(run, avisos, solicitante);
+  }
+
+  /** El detalle de la v2 (congelada): sin los datos de quien la pidió. */
+  async detalleV2(runId: string): Promise<ProcessRunDetailV2ResponseDto> {
+    const { run, avisos } = await this.corridaConAvisos(runId);
+    return ProcessRunMapper.toDetailV2Dto(run, avisos);
+  }
+
+  private async corridaConAvisos(
+    runId: string,
+  ): Promise<{ run: ProcessRun; avisos: AdminNotification[] }> {
     const run = await this.runs.findOne({ where: { runId } });
     if (!run) {
       throw conCodigo(
@@ -335,6 +456,6 @@ export class ProcessRunService {
           take: AVISOS_DEL_DETALLE,
         })
       : [];
-    return ProcessRunMapper.toDetailDto(run, avisos);
+    return { run, avisos };
   }
 }

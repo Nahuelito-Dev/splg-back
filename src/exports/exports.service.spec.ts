@@ -69,7 +69,7 @@ describe('ExportsService', () => {
     expect(texto.trim().split('\n')).toHaveLength(total + 1);
     expect(exporte.total).toBe(total);
     expect(exporte.nombreDeArchivo).toMatch(/^pedidos-\d{4}-\d{2}-\d{2}\.csv$/);
-    expect(fuente.preparar).toHaveBeenCalledWith({ status: 'x' }, 'd1');
+    expect(fuente.preparar).toHaveBeenCalledWith({ status: 'x' }, 'd1', '3');
   });
 
   it('responde 400 antes de enviar nada si hay más filas que el tope', async () => {

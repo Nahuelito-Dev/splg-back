@@ -20,6 +20,11 @@ declare module 'express-serve-static-core' {
     user?: AuthenticatedUser;
     distributorId?: string | null;
     supportSession?: SesionDeSoporteEnCurso;
+    /**
+     * Lo ya asentado de este request en modo soporte (`''` en HTTP, el campo
+     * raíz en GraphQL): evita duplicar la fila entre interceptor y filtro.
+     */
+    supportReadLogged?: Set<string>;
     ownedCompanyId?: string;
     /** El token de Firebase ya verificado con el que se identificó la request. */
     tokenDeAcceso?: TokenDecodificado;

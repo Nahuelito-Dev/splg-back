@@ -69,7 +69,7 @@ function etiquetaADto(l: ConversationLabel): ChatLabelResponseDto {
   'mensajes.supervisar',
 )
 @Auth(RoleType.ADMIN)
-@Controller({ path: 'chat/labels', version: '2' })
+@Controller({ path: 'chat/labels', version: ['2', '3'] })
 export class CompanyChatLabelsController {
   constructor(private readonly etiquetas: ChatLabelsService) {}
 

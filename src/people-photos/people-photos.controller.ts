@@ -20,7 +20,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 
 @ApiTags('People')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'people', version: '2' })
+@Controller({ path: 'people', version: ['2', '3'] })
 export class PeoplePhotosController {
   constructor(private readonly service: PeoplePhotosService) {}
 

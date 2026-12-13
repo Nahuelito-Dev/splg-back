@@ -54,7 +54,7 @@ import { CarDocumentsService } from './car-documents.service';
 /** Cargas de documentos de vehículo que se escanean al subirlas (F13, API v2). */
 @ApiTags('Fleet · Vehicle documents (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'cars/:carId/documents', version: '2' })
+@Controller({ path: 'cars/:carId/documents', version: ['2', '3'] })
 export class CarDocumentsV2Controller {
   constructor(private readonly documents: CarDocumentsService) {}
 

@@ -51,7 +51,7 @@ import { SupportSessionPresenter } from './support-session.presenter';
 @ApiTags('Support sessions')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'support-sessions', version: '2' })
+@Controller({ path: 'support-sessions', version: ['2', '3'] })
 export class SupportSessionsController {
   constructor(
     private readonly service: SupportSessionsService,

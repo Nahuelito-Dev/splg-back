@@ -49,6 +49,11 @@ import { AttachmentModule } from '../attachment/attachment.module';
     EmployeeAttachmentOwnerResolver,
     TerminateEmployeeUseCase,
   ],
-  exports: [EmployeeService, EmployeePhotoService, EmployeeRulesRegistry],
+  exports: [
+    EmployeeService,
+    EmployeePhotoService,
+    EmployeeRulesRegistry,
+    JobPositionSeedListener, // el alta guiada siembra los puestos en su transacción
+  ],
 })
 export class EmployeeModule {}

@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -40,7 +41,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Rendición diaria del chofer (CU-231, 232, 233, 330). */
 @ApiTags('Rendiciones del chofer')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('driver-settlements')
+@Controller({ path: 'driver-settlements', version: V1_Y_V3 })
 export class DriverSettlementController {
   constructor(
     private readonly rendiciones: DriverSettlementService,

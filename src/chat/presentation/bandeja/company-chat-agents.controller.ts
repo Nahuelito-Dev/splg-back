@@ -37,7 +37,7 @@ import { agenteADto } from '../equipo.mapper';
 @RequiereModulo('chat')
 @Permiso('mensajes.supervisar', 'mensajes.configurar')
 @Auth(RoleType.ADMIN)
-@Controller({ path: 'chat/agents', version: '2' })
+@Controller({ path: 'chat/agents', version: ['2', '3'] })
 export class CompanyChatAgentsController {
   constructor(private readonly estado: EstadoDelEquipoService) {}
 

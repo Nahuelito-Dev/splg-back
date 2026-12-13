@@ -1,3 +1,4 @@
+import { SOLO_V1, V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -8,6 +9,7 @@ import {
   Patch,
   Post,
   Query,
+  Version,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -45,7 +47,7 @@ const NO_ENCONTRADA = 'No existe o es de otra distribuidora';
 /** Recepciones de compra: el remito de ingreso de garrafas (CU-217). */
 @ApiTags('Compras · Recepciones')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('purchase-receipts')
+@Controller({ path: 'purchase-receipts', version: V1_Y_V3 })
 export class PurchaseReceiptController {
   constructor(
     private readonly receive: ReceivePurchaseUseCase,
@@ -117,6 +119,7 @@ export class PurchaseReceiptController {
 
   @Permiso('stock.ver')
   @Get(':id')
+  @Version(SOLO_V1)
   @ApiOperation({ summary: 'Ver una recepción con sus renglones' })
   @ApiParam({ name: 'id', description: 'Recepción UUID' })
   @ApiOkResponse({ type: PurchaseReceiptResponseDto })

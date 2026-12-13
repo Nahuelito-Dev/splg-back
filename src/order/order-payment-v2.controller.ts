@@ -38,7 +38,7 @@ const MAXIMO_EN_LOTE = 50;
 
 /** Estado del pago de los pedidos de Mercado Pago (API v2). */
 @ApiTags('Pedidos · Estado del pago (v2)')
-@Controller({ path: 'orders', version: '2' })
+@Controller({ path: 'orders', version: ['2', '3'] })
 export class OrderPaymentV2Controller {
   constructor(
     private readonly orders: OrderService,

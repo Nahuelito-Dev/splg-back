@@ -12,8 +12,14 @@ import {
   CoverageZoneSurchargeType,
   PoligonoGeoJson,
 } from './entities/coverage-zone.entity';
-import { CreateCoverageZoneDto } from './dto/create-coverage-zone.dto';
-import { UpdateCoverageZoneDto } from './dto/update-coverage-zone.dto';
+import {
+  CreateCoverageZoneDto,
+  CreateCoverageZoneV1Dto,
+} from './dto/create-coverage-zone.dto';
+import {
+  UpdateCoverageZoneDto,
+  UpdateCoverageZoneV1Dto,
+} from './dto/update-coverage-zone.dto';
 import {
   CoverageCheckResponseDto,
   CoverageZoneResumenDto,
@@ -21,12 +27,27 @@ import {
 import { CoverageZonePricingService } from './coverage-zone-pricing.service';
 import { traducirErrorDeBase } from '../common/errors/db-exceptions';
 import { instanteDeVigencia } from './vigencia';
+import { RECARGO_MAXIMO } from './validators/es-recargo-valido.validator';
 import { sinIndefinidos } from '../common/utils/sin-indefinidos.util';
 
 /** Resultado de chequear si una dirección está cubierta por la distribuidora. */
 export type CoverageResult = CoverageCheckResponseDto;
 
 /** Lo que devuelve la consulta de PostGIS de la zona ganadora. */
+/** Una zona ya validada, lista para guardar (sin prioridad: se le asigna la siguiente). */
+interface ZonaNueva {
+  name: string;
+  area: PoligonoGeoJson;
+  surchargeType: CoverageZoneSurchargeType;
+  surchargeValue: number;
+  label: string | null;
+  color: string | null;
+  priority: number | undefined;
+  validFrom: Date | null;
+  validUntil: Date | null;
+  isActive: boolean;
+}
+
 interface FilaZonaGanadora {
   coverage_zone_id: string;
   name: string;
@@ -87,9 +108,27 @@ export class CoverageZoneService {
     }
   }
 
+  /** El nombre no puede quedar vacío (aunque el DTO ya lo recorta). */
+  private validarNombre(name: string): void {
+    if (!name || name.trim() === '') {
+      throw new BadRequestException(
+        'Nombre: tiene que tener al menos un carácter',
+      );
+    }
+  }
+
   /** `percentage` sólo admite 0-100; `fixed` sólo no puede ser negativo. */
-  private validarRecargo(type: CoverageZoneSurchargeType, value: number): void {
-    if (value < 0) {
+  private validarRecargo(
+    type: CoverageZoneSurchargeType,
+    value: number,
+    conTopes: boolean,
+  ): void {
+    if (conTopes && (value < 0 || value > RECARGO_MAXIMO)) {
+      throw new BadRequestException(
+        `Valor del recargo: un recargo tiene que estar entre 0 y ${RECARGO_MAXIMO}`,
+      );
+    }
+    if (!conTopes && value < 0) {
       throw new BadRequestException(
         'Valor del recargo: un recargo no puede ser negativo',
       );
@@ -138,55 +177,100 @@ export class CoverageZoneService {
     }
   }
 
+  /**
+   * `conTopes` (por omisión) aplica las reglas de la v3: nombre no vacío y
+   * recargo hasta el máximo de la columna. `POST /v1/coverage-zones`, congelada,
+   * pasa `false` y deja que la base resuelva lo que antes resolvía ella.
+   */
   async create(
+    dto: CreateCoverageZoneDto | CreateCoverageZoneV1Dto,
+    distributorId: string,
+    conTopes = true,
+  ): Promise<CoverageZone> {
+    const zona = await this.prepararAlta(dto, conTopes);
+    return this.repo.manager.transaction((manager) =>
+      this.guardarNueva(manager, zona, distributorId),
+    );
+  }
+
+  /**
+   * Las mismas reglas que `create` (las de la v3), dentro de la transacción de
+   * quien llama (el alta guiada copia las zonas de una plantilla junto con la
+   * empresa: todo o nada).
+   */
+  async crearEn(
+    manager: EntityManager,
     dto: CreateCoverageZoneDto,
     distributorId: string,
   ): Promise<CoverageZone> {
+    const zona = await this.prepararAlta(dto, true);
+    return this.guardarNueva(manager, zona, distributorId);
+  }
+
+  /** 400 si el anillo no arma un polígono válido (lo usan las plantillas de zonas). */
+  async assertPoligonoValido(polygon: number[][]): Promise<void> {
+    await this.validarPoligono(this.toGeoJsonPolygon(polygon));
+  }
+
+  /** Lo que se valida sin tocar las zonas de la distribuidora. */
+  private async prepararAlta(
+    dto: CreateCoverageZoneDto | CreateCoverageZoneV1Dto,
+    conTopes: boolean,
+  ): Promise<ZonaNueva> {
+    if (conTopes) this.validarNombre(dto.name);
     const area = this.toGeoJsonPolygon(dto.polygon);
     await this.validarPoligono(area);
 
     const surchargeType =
       dto.surchargeType ?? CoverageZoneSurchargeType.PERCENTAGE;
     const surchargeValue = dto.surchargeValue ?? 0;
-    this.validarRecargo(surchargeType, surchargeValue);
+    this.validarRecargo(surchargeType, surchargeValue, conTopes);
 
     const validFrom = this.parseFechaVigencia(dto.validFrom, 'desde');
     const validUntil = this.parseFechaVigencia(dto.validUntil, 'hasta');
     this.validarVigencia(validFrom, validUntil);
     this.validarNoVencida(validUntil, dto.isActive ?? true);
 
-    const activa = dto.isActive ?? true;
-    return this.repo.manager.transaction(async (manager) => {
-      await this.bloquearZonasDe(manager, distributorId);
-      // Sin prioridad en el alta: la zona queda por encima de las que ya hay.
-      const priority =
-        dto.priority ?? (await this.siguientePrioridad(manager, distributorId));
-      if (activa) {
-        await this.asegurarNombreYPrioridadLibres(manager, distributorId, {
-          id: null,
-          name: dto.name,
-          priority,
-        });
-      }
-      const zone = manager.create(CoverageZone, {
-        name: dto.name,
-        distributorId,
-        area,
-        surchargeType,
-        surchargeValue,
-        label: dto.label ?? null,
-        color: dto.color ?? null,
+    return {
+      name: dto.name,
+      area,
+      surchargeType,
+      surchargeValue,
+      label: dto.label ?? null,
+      color: dto.color ?? null,
+      priority: dto.priority,
+      validFrom,
+      validUntil,
+      isActive: dto.isActive ?? true,
+    };
+  }
+
+  private async guardarNueva(
+    manager: EntityManager,
+    zona: ZonaNueva,
+    distributorId: string,
+  ): Promise<CoverageZone> {
+    await this.bloquearZonasDe(manager, distributorId);
+    // Sin prioridad en el alta: la zona queda por encima de las que ya hay.
+    const priority =
+      zona.priority ?? (await this.siguientePrioridad(manager, distributorId));
+    if (zona.isActive) {
+      await this.asegurarNombreYPrioridadLibres(manager, distributorId, {
+        id: null,
+        name: zona.name,
         priority,
-        validFrom,
-        validUntil,
-        isActive: activa,
       });
-      try {
-        return await manager.save(zone);
-      } catch (error) {
-        return this.handleDBExceptions(error);
-      }
+    }
+    const zone = manager.create(CoverageZone, {
+      ...zona,
+      distributorId,
+      priority,
     });
+    try {
+      return await manager.save(zone);
+    } catch (error) {
+      return this.handleDBExceptions(error);
+    }
   }
 
   /**
@@ -279,12 +363,14 @@ export class CoverageZoneService {
 
   async update(
     id: string,
-    dto: UpdateCoverageZoneDto,
+    dto: UpdateCoverageZoneDto | UpdateCoverageZoneV1Dto,
     distributorId: string,
+    conTopes = true,
   ): Promise<CoverageZone> {
     // Pertenencia al tenant: de otra distribuidora, no existe (404).
     const actual = await this.findOne(id, distributorId);
 
+    if (conTopes && dto.name !== undefined) this.validarNombre(dto.name);
     const area = dto.polygon ? this.toGeoJsonPolygon(dto.polygon) : undefined;
     if (area) await this.validarPoligono(area);
 
@@ -301,7 +387,7 @@ export class CoverageZoneService {
     // seguir respetando el rango 0-100.
     const surchargeType = dto.surchargeType ?? actual.surchargeType;
     const surchargeValue = dto.surchargeValue ?? actual.surchargeValue;
-    this.validarRecargo(surchargeType, surchargeValue);
+    this.validarRecargo(surchargeType, surchargeValue, conTopes);
 
     const validFrom =
       dto.validFrom !== undefined

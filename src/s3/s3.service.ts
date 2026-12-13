@@ -121,6 +121,8 @@ export class S3Service {
     const { expiration } = await this.client.config.credentials();
     if (expiration && expiration < expiresAt) expiresAt = expiration;
     const url = await getSignedUrl(this.client, command, { expiresIn });
+    const soporte = auditContext.getStore()?.soporte;
+    if (soporte) soporte.archivos = (soporte.archivos ?? 0) + 1;
     return { url, expiresAt };
   }
 }

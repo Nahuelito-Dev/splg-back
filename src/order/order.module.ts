@@ -51,6 +51,7 @@ import { DispatchOfferTypeormRepository } from './infrastructure/dispatch-offer.
 import { ConfirmPaymentUseCase } from './application/confirm-payment.use-case';
 import { OrderFraudHoldService } from './application/order-fraud-hold.service';
 import { OrderPaymentV2Controller } from './order-payment-v2.controller';
+import { OrderPaymentV3Controller } from './order-payment-v3.controller';
 import { DispatchMetricsController } from './dispatch-metrics.controller';
 import { DispatchMetricsService } from './application/dispatch-metrics.service';
 import { DeliveryCodeV2Controller } from './delivery-code-v2.controller';
@@ -58,6 +59,7 @@ import { DeliveryCodeV3Controller } from './delivery-code-v3.controller';
 import { ReservationV2Controller } from './reservation-v2.controller';
 import { ConciliacionMercadoPagoService } from './application/conciliacion-mercadopago.service';
 import { ReservationService } from './application/reservation.service';
+import { CheckoutDelPedidoService } from './application/checkout-del-pedido.service';
 import { PagoNotificadoListener } from './application/pago-notificado.listener';
 import { AttachmentModule } from '../attachment/attachment.module';
 import { OrderAttachmentOwnerResolver } from './application/order-attachment-owner.resolver';
@@ -122,14 +124,17 @@ import { ROUTES_FETCH } from '../routes/routes.service';
     TruckLoadModule, // D5: con control de carga activo, el despacho exige carga abierta (TruckLoadGatePort)
     CustomerContainerModule,
   ],
-  // ExpressOrderController va primero: `GET /orders/delivery-options` no puede caer en `GET /orders/:id`.
+  // ExpressOrderController y OrderPaymentV2Controller van antes que
+  // OrderController: `GET /orders/delivery-options` y `GET /orders/payments`
+  // no pueden caer en `GET /orders/:id`.
   controllers: [
     ExpressOrderController,
+    OrderPaymentV2Controller,
     OrderController,
     ReservationV2Controller,
     DeliveryCodeV2Controller,
     DeliveryCodeV3Controller,
-    OrderPaymentV2Controller,
+    OrderPaymentV3Controller,
     DispatchMetricsController,
     CustomerPurchaseStatsController,
   ],
@@ -178,6 +183,7 @@ import { ROUTES_FETCH } from '../routes/routes.service';
     ReintegroListener,
     ConfirmPaymentUseCase,
     ReservationService,
+    CheckoutDelPedidoService,
     ConciliacionMercadoPagoService,
     CustomerPurchaseStatsService,
     // Puerto de tiempo real → adapter concreto (Redis GEO + Socket.io gateways).

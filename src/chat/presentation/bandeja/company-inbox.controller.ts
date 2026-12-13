@@ -11,6 +11,7 @@ import {
   Put,
   Query,
   Res,
+  Version,
 } from '@nestjs/common';
 import {
   ApiAcceptedResponse,
@@ -65,6 +66,7 @@ import {
   CsatSummaryResponseDto,
   ClaimFromConversationResponseDto,
   InboxAssigneeListResponseDto,
+  InboxAssigneeListResponseV2Dto,
   InboxConversationDto,
   InboxListResponseDto,
   InboxMessageDto,
@@ -93,7 +95,7 @@ const SIN_CANAL_NI_MODULO =
 @RequiereModulo('chat')
 @Permiso('mensajes.clientes', 'mensajes.choferes')
 @Auth(RoleType.ADMIN)
-@Controller({ path: 'conversations', version: '2' })
+@Controller({ path: 'conversations', version: ['2', '3'] })
 export class CompanyInboxController {
   constructor(
     private readonly acceso: BandejaAcceso,
@@ -290,10 +292,31 @@ export class CompanyInboxController {
   }
 
   @Get(':id/assignees')
+  @Version('2')
   @ApiOperation({
     summary: 'A quién se le puede asignar',
     description:
       'El personal vigente de la empresa (sin baja ni bloqueo, con un rol vigente) que atiende el canal de la conversación: `mensajes.clientes` para las de clientes, `mensajes.choferes` para las de choferes (un rol de sistema atiende los dos). Es la misma regla con que `assign` valida. Ordenado por nombre; nadie de otra empresa.',
+  })
+  @ApiOkResponse({ type: InboxAssigneeListResponseV2Dto })
+  @ApiBadRequestResponse({ description: 'Id que no es uuid (`INVALID_ID`)' })
+  @ApiForbiddenResponse({ description: SIN_CANAL_NI_MODULO })
+  @ApiNotFoundResponse({ description: NO_EXISTE })
+  async personasParaAsignarV2(
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentDistributor({ required: true }) distributorId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<InboxAssigneeListResponseV2Dto> {
+    const actor = await this.acceso.delPersonal(user, distributorId);
+    return { items: await this.equipo.paraAsignar(actor, id) };
+  }
+
+  @Get(':id/assignees')
+  @Version('3')
+  @ApiOperation({
+    summary: 'A quién se le puede asignar',
+    description:
+      'El personal vigente de la empresa (sin baja ni bloqueo, con un rol vigente) que atiende el canal de la conversación: `mensajes.clientes` para las de clientes, `mensajes.choferes` para las de choferes (un rol de sistema atiende los dos). Es la misma regla con que `assign` valida. Ordenado por nombre; nadie de otra empresa. Cada opción trae el correo (`email`) para distinguir a dos con el mismo nombre.',
   })
   @ApiOkResponse({ type: InboxAssigneeListResponseDto })
   @ApiBadRequestResponse({ description: 'Id que no es uuid (`INVALID_ID`)' })
@@ -305,7 +328,7 @@ export class CompanyInboxController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<InboxAssigneeListResponseDto> {
     const actor = await this.acceso.delPersonal(user, distributorId);
-    return { items: await this.equipo.paraAsignar(actor, id) };
+    return { items: await this.equipo.paraAsignar(actor, id, true) };
   }
 
   @Get(':id/messages')

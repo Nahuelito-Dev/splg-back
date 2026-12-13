@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { SOLO_V1, V1_Y_V3 } from '../common/constants/versiones';
 import { ApiTotal, informarTotal } from '../common/http/total';
 // delivery/delivery.controller.ts
 import {
@@ -14,6 +15,7 @@ import {
   ParseUUIDPipe,
   HttpStatus,
   HttpCode,
+  Version,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -34,7 +36,10 @@ import { ToggleDeliveryAvailabilityDto } from './dto/toggle-delivery-availabilit
 import { CurrentDistributor } from '../common/decorators/current-distributor.decorator';
 import { UpdateDeliveryDto } from './dto/update-delivery.dto';
 import { QueryDeliveryDto } from './dto/query-delivery.dto';
-import { DeliveryResponseDto } from './dto/delivery-response.dto';
+import {
+  DeliveryResponseDto,
+  DeliveryResponseV3Dto,
+} from './dto/delivery-response.dto';
 import { DisponibilidadDelChoferDto } from './dto/disponibilidad-response.dto';
 import { DeliveryMapper } from './delivery.mapper';
 import { Delivery } from './entities/delivery.entity';
@@ -50,7 +55,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 
 @ApiTags('Delivery')
 @ApiBearerAuth()
-@Controller('delivery')
+@Controller({ path: 'delivery', version: V1_Y_V3 })
 export class DeliveryController {
   constructor(
     private readonly deliveryService: DeliveryService,
@@ -70,7 +75,22 @@ export class DeliveryController {
     return deliveries.map((d) => DeliveryMapper.toDto(d));
   }
 
+  private async aDtoV3(delivery: Delivery): Promise<DeliveryResponseV3Dto> {
+    await this.userPhoto.firmar(delivery.user);
+    return DeliveryMapper.toV3Dto(delivery);
+  }
+
+  private async aDtosV3(
+    deliveries: Delivery[],
+  ): Promise<DeliveryResponseV3Dto[]> {
+    await this.userPhoto.firmar(
+      deliveries.flatMap((d) => (d.user ? [d.user] : [])),
+    );
+    return deliveries.map((d) => DeliveryMapper.toV3Dto(d));
+  }
+
   @Get()
+  @Version(SOLO_V1)
   @ApiBadRequestResponse({ description: 'Filtro o paginación inválidos' })
   @Permiso('personal.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
@@ -102,9 +122,43 @@ export class DeliveryController {
     return this.aDtos(deliveries);
   }
 
+  @Get()
+  @Version('3')
+  @ApiBadRequestResponse({ description: 'Filtro o paginación inválidos' })
+  @Permiso('personal.ver')
+  @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
+  @ApiOperation({
+    summary: 'Get all deliveries with pagination (scopeado por distribuidora)',
+    description:
+      '`term` busca por nombre, email o teléfono del chofer, y por la ' +
+      'patente de su vehículo. `status` filtra por uno de los cuatro grupos ' +
+      'administrativos (`enabled`/`disabled`/`online`/`unvalidated`); con ' +
+      '`limit=1` y sin mirar el array, `X-Total-Count` da el total de cada uno.',
+  })
+  @ApiOkResponse({
+    type: DeliveryResponseV3Dto,
+    isArray: true,
+    description: 'Lista de choferes, sin `isActive`',
+  })
+  @ApiTotal()
+  async findAllV3(
+    @Query() query: QueryDeliveryDto,
+    @Res({ passthrough: true }) res: Response,
+    @CurrentDistributor() distributorId?: string | null,
+  ): Promise<DeliveryResponseV3Dto[]> {
+    const [deliveries, total] = await this.deliveryService.findAll(
+      query,
+      distributorId,
+      query.status,
+    );
+    informarTotal(res, total);
+    return this.aDtosV3(deliveries);
+  }
+
   // H-64: los choferes activos (con su ubicación) los ve un administrador, y el
   // de empresa sólo los de su distribuidora.
   @Get('active')
+  @Version(SOLO_V1)
   @ApiBadRequestResponse({ description: 'Paginación inválida' })
   @Permiso('personal.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
@@ -135,7 +189,40 @@ export class DeliveryController {
     return this.aDtos(deliveries);
   }
 
+  @Get('active')
+  @Version('3')
+  @ApiBadRequestResponse({ description: 'Paginación inválida' })
+  @Permiso('personal.ver')
+  @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
+  @ApiOperation({
+    summary: 'Get all active deliveries',
+    description:
+      '"Activo" significa en línea y listo para recibir pedidos: habilitado ' +
+      '+ validado + conectado en su app (`isEnabled && validated && ' +
+      'isAvailable`). `term` busca por nombre, email o teléfono del chofer, ' +
+      'y por la patente de su vehículo.',
+  })
+  @ApiOkResponse({
+    type: DeliveryResponseV3Dto,
+    isArray: true,
+    description: 'List of active deliveries',
+  })
+  @ApiTotal()
+  async findActiveV3(
+    @Query() paginationDto: PaginationDto,
+    @Res({ passthrough: true }) res: Response,
+    @CurrentDistributor() distributorId: string | null,
+  ): Promise<DeliveryResponseV3Dto[]> {
+    const [deliveries, total] = await this.deliveryService.findActiveDeliveries(
+      paginationDto,
+      distributorId,
+    );
+    informarTotal(res, total);
+    return this.aDtosV3(deliveries);
+  }
+
   @Get(':id')
+  @Version(SOLO_V1)
   @ApiBadRequestResponse({ description: 'El id no es un UUID' })
   @Permiso('personal.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN, RoleType.DELIVERY)
@@ -159,7 +246,33 @@ export class DeliveryController {
     return this.aDto(delivery);
   }
 
+  @Get(':id')
+  @Version('3')
+  @ApiBadRequestResponse({ description: 'El id no es un UUID' })
+  @Permiso('personal.ver')
+  @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN, RoleType.DELIVERY)
+  @ApiOperation({ summary: 'Get delivery by ID' })
+  @ApiParam({ name: 'id', description: 'Delivery UUID' })
+  @ApiOkResponse({ type: DeliveryResponseV3Dto, description: 'Delivery found' })
+  @ApiNotFoundResponse({
+    description: 'Chofer no encontrado (o de otra distribuidora)',
+  })
+  async findOneV3(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentDistributor() distributorId: string | null,
+  ): Promise<DeliveryResponseV3Dto> {
+    const delivery = await this.deliveryService.findOne(id);
+    this.deliveryService.assertAlcance(
+      delivery,
+      alcanceDelDueño(user),
+      distributorId,
+    );
+    return this.aDtoV3(delivery);
+  }
+
   @Get('user/:userId')
+  @Version(SOLO_V1)
   @ApiBadRequestResponse({ description: 'El id no es un UUID' })
   @Permiso('personal.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN, RoleType.DELIVERY)
@@ -181,6 +294,31 @@ export class DeliveryController {
       distributorId,
     );
     return this.aDto(delivery);
+  }
+
+  @Get('user/:userId')
+  @Version('3')
+  @ApiBadRequestResponse({ description: 'El id no es un UUID' })
+  @Permiso('personal.ver')
+  @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN, RoleType.DELIVERY)
+  @ApiOperation({ summary: 'Get delivery by user ID' })
+  @ApiParam({ name: 'userId', description: 'User UUID' })
+  @ApiOkResponse({ type: DeliveryResponseV3Dto, description: 'Delivery found' })
+  @ApiNotFoundResponse({
+    description: 'Chofer no encontrado (o de otra distribuidora)',
+  })
+  async findOneByUserIdV3(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentDistributor() distributorId: string | null,
+  ): Promise<DeliveryResponseV3Dto> {
+    const delivery = await this.deliveryService.findOneByUserId(userId);
+    this.deliveryService.assertAlcance(
+      delivery,
+      alcanceDelDueño(user),
+      distributorId,
+    );
+    return this.aDtoV3(delivery);
   }
 
   @Patch(':id')

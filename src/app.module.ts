@@ -13,7 +13,10 @@ import {
   AppThrottlerGuard,
   THROTTLER_ALTA_POR_IP,
   THROTTLER_CUENTA,
-  esAltaConGoogle,
+  esAltaDeCuenta,
+  esAltaDeLeadFirmada,
+  THROTTLER_LEADS_GLOBAL,
+  THROTTLER_LEADS_POR_IP,
   esRutaDeAcceso,
   esRutaDeSubida,
   THROTTLER_SUBIDAS,
@@ -22,6 +25,7 @@ import { RolesGuard } from './common/guards/roles.guard';
 import { PermissionGuard } from './admin/guards/permission.guard';
 import { AlcanceGuard } from './common/guards/alcance.guard';
 import { SupportModule } from './support/support.module';
+import { SupportMaskingInterceptor } from './support/masking/support-masking.interceptor';
 import { ChatModule } from './chat/chat.module';
 import { AssistantModule } from './assistant/assistant.module';
 import { AsistenteIaModule } from './assistant-ai/asistente-ia.module';
@@ -87,6 +91,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { enteroPositivoDeEnv } from './common/config/entero-positivo';
 import { EnvConfiguration } from './common/config/env.config';
 import { plataformaConfig } from './common/config/plataforma.config';
+import { leadsConfig } from './common/config/leads.config';
+import { LeadModule } from './lead/lead.module';
 import { consentimientoConfig } from './common/config/consentimiento.config';
 import { JoiValidationSchema } from './common/config/joi.validation';
 import { RedisModule } from './redis/redis.module';
@@ -115,7 +121,12 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
     // `SENTRY_DSN` el SDK no se inicializa y esto no manda nada.
     SentryModule.forRoot(),
     ConfigModule.forRoot({
-      load: [EnvConfiguration, plataformaConfig, consentimientoConfig],
+      load: [
+        EnvConfiguration,
+        plataformaConfig,
+        consentimientoConfig,
+        leadsConfig,
+      ],
       validationSchema: JoiValidationSchema,
       isGlobal: true,
       // Los tests de integración reciben el entorno de sus contenedores: el
@@ -152,13 +163,28 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
           limit: Number(process.env.THROTTLE_UPLOAD_LIMIT ?? 10),
           skipIf: (context) => !esRutaDeSubida(context),
         },
-        // Cuarto cupo, SOLO en el alta con Google: va con token y el cupo
-        // general cuenta por sesión, así que se suma un techo por IP (10/min).
+        // Cuarto cupo, SOLO en las altas de cuenta: con un `Authorization`
+        // cualquiera el cupo general cuenta por sesión y no tendría techo, así
+        // que se suma uno por IP (10/min) compartido entre todas las altas.
         {
           name: THROTTLER_ALTA_POR_IP,
           ttl: 60_000,
           limit: 10,
-          skipIf: (context) => !esAltaConGoogle(context),
+          skipIf: (context) => !esAltaDeCuenta(context),
+        },
+        // Quinto y sexto cupo, SOLO en el alta pública de leads con firma
+        // válida: por IP del visitante (5/min) y global (60/min).
+        {
+          name: THROTTLER_LEADS_POR_IP,
+          ttl: 60_000,
+          limit: 5,
+          skipIf: (context) => !esAltaDeLeadFirmada(context),
+        },
+        {
+          name: THROTTLER_LEADS_GLOBAL,
+          ttl: 60_000,
+          limit: 60,
+          skipIf: (context) => !esAltaDeLeadFirmada(context),
         },
       ],
       // Storage en Redis: con más de una instancia, el rate-limit se cuenta de
@@ -325,6 +351,7 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
     PlatformAccessModule,
     ChatModule,
     PlatformModule,
+    LeadModule,
     ObservabilityModule,
     // TEMPORAL: ruta de prueba de Sentry, sólo en development y test.
     AssistantModule,
@@ -396,6 +423,12 @@ import { GraphqlApiModule } from './graphql/graphql-api.module';
       // el header `Idempotency-Key`, el handler se ejecuta normalmente.
       provide: APP_INTERCEPTOR,
       useClass: IdempotencyInterceptor,
+    },
+    {
+      // Modo soporte: oculta los datos personales. Va antes que el serializador
+      // porque en la vuelta el orden se invierte: enmascara lo ya serializado.
+      provide: APP_INTERCEPTOR,
+      useClass: SupportMaskingInterceptor,
     },
     {
       // Serializacion global de la salida. Hasta ahora solo `order` la

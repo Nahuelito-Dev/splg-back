@@ -17,7 +17,10 @@ import { CatalogQueryDto } from '../../gascylinder/dto/catalog-query.dto';
 import type { GasCylinderResponseDto } from '../../gascylinder/dto/gascylinder-response.dto';
 import { GasCylinderMapper } from '../../gascylinder/gascylinder.mapper';
 import { GasCylinderService } from '../../gascylinder/gascylinder.service';
-import { QueryOrdersDto } from '../../order/dto/query-orders.dto';
+import {
+  QueryOrdersDto,
+  QueryOrdersV1Dto,
+} from '../../order/dto/query-orders.dto';
 import type { OrderResponseDto } from '../../order/dto/order-response.dto';
 import { OrderMapper } from '../../order/order.mapper';
 import { OrderService } from '../../order/order.service';
@@ -63,6 +66,8 @@ export function fuentesComerciales(s: ServiciosComerciales): FuenteDeExporte[] {
       recurso: 'pedidos',
       descripcion: 'Pedidos (mismos filtros que GET /orders)',
       query: QueryOrdersDto,
+      // La v2 quedó con los filtros de GET /v1/orders: «esperando al admin» se exporta por la v3.
+      queryV2: QueryOrdersV1Dto,
       paginar: porOffset,
       leer: async (query, distribuidoraId) => {
         const r = await s.orders.findAll(query, distribuidoraId);

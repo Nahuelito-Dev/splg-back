@@ -2,6 +2,11 @@ import { MaintenancePlannerCron } from './maintenance-planner.cron';
 import { MaintenancePlannerService } from './maintenance-planner.service';
 import { RedisService } from '../../redis/redis.service';
 import { empresasDePrueba } from '../../process-run/testing/empresas-de-prueba';
+import {
+  conCorridaManual,
+  dentroDeCorrida,
+  nuevaCorrida,
+} from '../../process-run/process-run.context';
 
 // 03:00 en Argentina.
 const A_LAS_3 = new Date('2026-10-30T06:00:00Z');
@@ -67,6 +72,27 @@ describe('MaintenancePlannerCron', () => {
     expect(n).toBe(1);
     expect(planner.ejecutar).toHaveBeenCalledTimes(1);
     expect(planner.ejecutar).toHaveBeenCalledWith('d1', A_LAS_3);
+  });
+
+  it('pedida a mano desde la plataforma corre aunque no sea la hora, y sólo la empresa pedida', async () => {
+    const fueraDeHora = new Date('2026-10-30T15:00:00Z');
+    const n = await conCorridaManual(
+      { runId: 'run-1', requestedBy: 'super-1', distributorId: 'd2' },
+      () => cron.planificarLasQueTocan(fueraDeHora),
+    );
+    expect(n).toBe(1);
+    expect(planner.ejecutar).toHaveBeenCalledTimes(1);
+    expect(planner.ejecutar).toHaveBeenCalledWith('d2', fueraDeHora);
+  });
+
+  it('deja anotado en la corrida cuántas propuestas armó para cada empresa', async () => {
+    const corrida = nuevaCorrida();
+    await dentroDeCorrida(corrida, () => cron.planificarLasQueTocan(A_LAS_3));
+    expect(corrida.porEmpresa[0]).toMatchObject({
+      estado: 'ok',
+      counters: { proposals: 1 },
+      actividad: true,
+    });
   });
 
   it('a otra hora no corre ninguna', async () => {

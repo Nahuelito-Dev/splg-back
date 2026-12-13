@@ -1,19 +1,21 @@
 import { PATH_METADATA, VERSION_METADATA } from '@nestjs/common/constants';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import { ReportsController } from './reports.controller';
 import { ReportsV2Controller } from './reports-v2.controller';
 import { ReportsService } from './reports.service';
 
 describe('informes en la API v2', () => {
-  it('vive en `/reports` versión 2 y la v1 sigue sin versión', () => {
-    expect(Reflect.getMetadata(VERSION_METADATA, ReportsV2Controller)).toBe(
+  it('vive en `/reports` versiones 2 y 3, y los informes de la v1 publicados en la v3', () => {
+    expect(Reflect.getMetadata(VERSION_METADATA, ReportsV2Controller)).toEqual([
       '2',
-    );
+      '3',
+    ]);
     expect(Reflect.getMetadata(PATH_METADATA, ReportsV2Controller)).toBe(
       'reports',
     );
-    expect(
-      Reflect.getMetadata(VERSION_METADATA, ReportsController),
-    ).toBeUndefined();
+    expect(Reflect.getMetadata(VERSION_METADATA, ReportsController)).toEqual(
+      V1_Y_V3,
+    );
   });
 
   it('el resumen pide el período y el inmediato anterior de la misma cantidad de días', async () => {

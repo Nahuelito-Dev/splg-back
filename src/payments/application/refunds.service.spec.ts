@@ -375,6 +375,72 @@ describe('RefundsService (CU-168)', () => {
     });
   });
 
+  describe('C3: pedidos de devolución del webhook (registrar ya, pasarela en segundo plano)', () => {
+    /** Deja correr lo que quedó en segundo plano. */
+    const enSegundoPlano = () => new Promise((r) => setImmediate(r));
+
+    it('pedirReintegroPorCancelacion registra la solicitud ANTES de volver y la ejecuta después', async () => {
+      pagos.push(pago());
+      let liberar: () => void = () => undefined;
+      gateway.refundPayment.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            liberar = () => resolve({ id: 'mp-refund-1', status: 'approved' });
+          }),
+      );
+
+      await expect(service.pedirReintegroPorCancelacion('ord-1')).resolves.toBe(
+        1,
+      );
+
+      // Volvió sin esperar a la pasarela: la solicitud ya está, todavía pendiente.
+      expect(solicitudes).toHaveLength(1);
+      expect(solicitudes[0]).toMatchObject({
+        kind: RefundKind.FULL,
+        amount: 3000,
+      });
+      await enSegundoPlano();
+      expect(gateway.refundPayment).toHaveBeenCalledTimes(1);
+      liberar();
+      await enSegundoPlano();
+    });
+
+    it('sin pagos aprobados no registra nada', async () => {
+      await expect(service.pedirReintegroPorCancelacion('ord-1')).resolves.toBe(
+        0,
+      );
+      expect(solicitudes).toHaveLength(0);
+    });
+
+    it('una pasarela que rechaza en segundo plano no tira a quien pidió la devolución', async () => {
+      pagos.push(pago());
+      gateway.refundPayment.mockRejectedValueOnce(new Error('MP caído'));
+      await expect(service.pedirReintegroPorCancelacion('ord-1')).resolves.toBe(
+        1,
+      );
+      await enSegundoPlano();
+      await enSegundoPlano();
+      expect(solicitudes).toHaveLength(1);
+    });
+
+    it('pedirReintegroDePagoDuplicado registra la devolución de ESE pago', async () => {
+      pagos.push(
+        pago({ paymentId: 'pay-1', gatewayPaymentId: 'mp-1' }),
+        pago({ paymentId: 'pay-2', gatewayPaymentId: 'mp-2' }),
+      );
+      await service.pedirReintegroDePagoDuplicado('mp-2');
+      expect(solicitudes).toHaveLength(1);
+      expect(solicitudes[0]).toMatchObject({ paymentId: 'pay-2' });
+      await enSegundoPlano();
+    });
+
+    it('pedirReintegroDePagoDuplicado lanza si el pago no está aprobado en el ledger (503 y reintento)', async () => {
+      await expect(
+        service.pedirReintegroDePagoDuplicado('mp-x'),
+      ).rejects.toThrow(/no está aprobado en el ledger/);
+    });
+  });
+
   describe('reintegrarPorCancelacion', () => {
     it('devuelve con la cuenta con la que se cobró el pago, aunque ya esté desactivada', async () => {
       pagos.push(pago({ credentialId: 'cred-vieja' }));

@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Put } from '@nestjs/common';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   ApiBadRequestResponse,
   ApiOkResponse,
@@ -24,7 +25,7 @@ const FALTA_DISTRIBUIDORA =
 @RequiereModulo('express')
 @ApiTags('Configuración · Parámetros por distribuidora')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('module-config/express_dispatch')
+@Controller({ path: 'module-config/express_dispatch', version: V1_Y_V3 })
 export class ExpressConfigController {
   constructor(private readonly express: ExpressSettingsService) {}
 

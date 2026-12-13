@@ -1,6 +1,8 @@
+import { categoriaDelAviso } from './categorias-de-avisos';
 import {
   AdminNotificationLiveDto,
   AdminNotificationResponseDto,
+  AdminNotificationV3ResponseDto,
 } from './dto/admin-notification-response.dto';
 import { AdminNotification } from './entities/admin-notification.entity';
 
@@ -21,6 +23,17 @@ export class AdminNotificationMapper {
         : null;
     dto.createdAt = aviso.createdAt;
     dto.readAt = readAt;
+    return dto;
+  }
+
+  /** La forma de la v3: la misma más el tema del aviso. */
+  static toV3Dto(
+    aviso: AdminNotification,
+    readAt: Date | null,
+  ): AdminNotificationV3ResponseDto {
+    const dto = new AdminNotificationV3ResponseDto();
+    Object.assign(dto, AdminNotificationMapper.toDto(aviso, readAt));
+    dto.category = categoriaDelAviso(aviso.kind);
     return dto;
   }
 

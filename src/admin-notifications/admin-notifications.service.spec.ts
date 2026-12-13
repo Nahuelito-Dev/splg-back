@@ -1,6 +1,11 @@
 import { ContextoDeTraza } from '../common/traza/contexto-de-traza';
 import { NotFoundException } from '@nestjs/common';
-import { IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
+import { AdminService } from '../admin/admin.service';
+import { EmailSenderPort } from '../email/ports/email-sender.port';
+import { EnlacesDeLaApp } from '../email/enlaces-de-la-app';
+import { MarcasDeCorreo } from '../email/marcas-de-correo.service';
+import { marcaDeDistribuidora } from '../email/layout/marca-de-correo';
 import { NotificarAdminEvent } from '../common/events/notificar-admin.event';
 import { AdminNotificationsService } from './admin-notifications.service';
 import { AdminNotification } from './entities/admin-notification.entity';
@@ -90,6 +95,11 @@ describe('AdminNotificationsService', () => {
     insert: jest.Mock;
   };
   let service: AdminNotificationsService;
+  let emailSender: { send: jest.Mock };
+  let admins: { emailsDeAdminsActivos: jest.Mock };
+  let manager: EntityManager;
+  let savepoints: jest.Mock;
+  let orden: string[];
 
   beforeEach(() => {
     avisos = {
@@ -108,13 +118,184 @@ describe('AdminNotificationsService', () => {
       save: jest.fn((x: unknown) => Promise.resolve(x)),
       insert: jest.fn().mockResolvedValue({}),
     };
+    orden = [];
+    savepoints = jest.fn((fn: (tx: EntityManager) => Promise<unknown>) =>
+      fn(manager),
+    );
+    manager = {
+      getRepository: jest.fn(() => avisos),
+      transaction: savepoints,
+    } as unknown as EntityManager;
+    const dataSource = {
+      transaction: (fn: (tx: EntityManager) => Promise<unknown>) => {
+        orden.push('transaccion');
+        return fn(manager);
+      },
+    } as unknown as DataSource;
+    admins = {
+      emailsDeAdminsActivos: jest.fn(() => {
+        orden.push('admins');
+        return Promise.resolve([]);
+      }),
+    };
+    emailSender = { send: jest.fn().mockResolvedValue(undefined) };
     service = new AdminNotificationsService(
+      dataSource,
       avisos as unknown as Repository<AdminNotification>,
       lecturas as unknown as Repository<AdminNotificationRead>,
+      admins as unknown as AdminService,
+      emailSender as unknown as EmailSenderPort,
+      {
+        panel: (ruta: string) => `https://panel.test/${ruta}`,
+      } as unknown as EnlacesDeLaApp,
+      {
+        deDistribuidora: jest
+          .fn()
+          .mockResolvedValue(marcaDeDistribuidora('Gas del Sur', {})),
+      } as unknown as MarcasDeCorreo,
     );
   });
 
   describe('registrar', () => {
+    it('con un manager guarda en la transacción de quien llama, no con el repositorio propio', async () => {
+      const enLaTransaccion = {
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn((x: Partial<AdminNotification>) => x),
+        save: jest.fn((x: Partial<AdminNotification>) =>
+          Promise.resolve({ ...x, notificationId: 'n-tx' }),
+        ),
+      };
+      const savepoint = { getRepository: jest.fn(() => enLaTransaccion) };
+      const transaccion = jest.fn(
+        (fn: (m: typeof savepoint) => Promise<unknown>) => fn(savepoint),
+      );
+      const manager = {
+        getRepository: jest.fn(() => enLaTransaccion),
+        transaction: transaccion,
+      } as unknown as EntityManager;
+
+      const guardado = await service.registrar(evento(), manager);
+
+      expect(guardado?.notificationId).toBe('n-tx');
+      expect(enLaTransaccion.save).toHaveBeenCalledTimes(1);
+      expect(transaccion).toHaveBeenCalledTimes(1);
+      expect(avisos.save).not.toHaveBeenCalled();
+      expect(avisos.findOne).not.toHaveBeenCalled();
+    });
+
+    it('con un manager, un aviso repetido (23505) se descarta en su savepoint y no rompe la transacción de quien llama', async () => {
+      const duplicado = Object.assign(new Error('duplicate key'), {
+        driverError: { code: '23505' },
+        code: '23505',
+      });
+      const enLaTransaccion = {
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn((x: Partial<AdminNotification>) => x),
+        save: jest.fn().mockRejectedValue(duplicado),
+      };
+      const transaccion = jest.fn(
+        (
+          fn: (m: {
+            getRepository: () => typeof enLaTransaccion;
+          }) => Promise<unknown>,
+        ) => fn({ getRepository: () => enLaTransaccion }),
+      );
+      const manager = {
+        getRepository: jest.fn(() => enLaTransaccion),
+        transaction: transaccion,
+      } as unknown as EntityManager;
+
+      await expect(service.registrar(evento(), manager)).resolves.toBeNull();
+      // El guardado fue dentro del savepoint, no directo sobre la transacción de quien llama.
+      expect(transaccion).toHaveBeenCalledTimes(1);
+    });
+
+    it('encola un correo por admin con la transacción del aviso, sin marcar emailed_at (lo marca la cola al enviar)', async () => {
+      admins.emailsDeAdminsActivos.mockResolvedValue(['A@x.com', 'b@x.com']);
+
+      const guardado = await service.registrar(evento({ email: true }));
+
+      expect(emailSender.send).toHaveBeenCalledTimes(2);
+      expect(emailSender.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          manager,
+          adminNotificationId: 'n-1',
+          dedupeKey: 'admin-notification:n-1:a@x.com',
+        }),
+      );
+      expect(avisos.save).toHaveBeenCalledTimes(1);
+      expect(guardado?.emailedAt).toBeNull();
+    });
+
+    it('lee los admins antes de abrir la transacción (dentro, otra conexión del pool podría no llegar nunca)', async () => {
+      admins.emailsDeAdminsActivos.mockImplementation(() => {
+        orden.push('admins');
+        return Promise.resolve(['a@x.com']);
+      });
+
+      await service.registrar(evento({ email: true }));
+
+      expect(orden).toEqual(['admins', 'transaccion']);
+    });
+
+    it('si encolar falla, el aviso queda en la bandeja igual (sin correo) y no se propaga', async () => {
+      admins.emailsDeAdminsActivos.mockResolvedValue(['a@x.com']);
+      emailSender.send.mockRejectedValue(new Error('cola caída'));
+
+      const guardado = await service.registrar(evento({ email: true }));
+
+      expect(guardado?.notificationId).toBe('n-1');
+      // El encolado fue en su savepoint: deshacerlo no deshace el aviso.
+      expect(savepoints).toHaveBeenCalledTimes(1);
+    });
+
+    it('el correo lleva el enlace al panel; sin destino, sin enlace', async () => {
+      admins.emailsDeAdminsActivos.mockResolvedValue(['a@x.com']);
+      await service.registrar(evento({ email: true }));
+      await service.registrar(evento({ email: true, link: null }));
+
+      const [conDestino, sinDestino] = emailSender.send.mock.calls.map(
+        ([correo]: [{ text: string }]) => correo.text,
+      );
+      expect(conDestino).toContain('https://panel.test/');
+      expect(sinDestino).not.toContain('https://panel.test/');
+    });
+
+    it('un fallo al encolar que no es un Error también se registra sin romper', async () => {
+      admins.emailsDeAdminsActivos.mockResolvedValue(['a@x.com']);
+      emailSender.send.mockRejectedValue('cola caída');
+
+      await expect(service.registrar(evento({ email: true }))).resolves.toEqual(
+        expect.objectContaining({ notificationId: 'n-1' }),
+      );
+    });
+
+    it('si no se pueden leer los admins, el aviso se guarda igual, sin correo', async () => {
+      admins.emailsDeAdminsActivos.mockRejectedValue(new Error('base caída'));
+
+      const guardado = await service.registrar(evento({ email: true }));
+
+      expect(guardado?.notificationId).toBe('n-1');
+      expect(emailSender.send).not.toHaveBeenCalled();
+    });
+
+    it('un aviso sin correo, para una persona o de la plataforma no busca admins ni encola', async () => {
+      await service.registrar(evento());
+      await service.registrar(evento({ email: true, recipientUserId: 'u2' }));
+      await service.registrar(evento({ email: true, distributorId: null }));
+
+      expect(admins.emailsDeAdminsActivos).not.toHaveBeenCalled();
+      expect(emailSender.send).not.toHaveBeenCalled();
+    });
+
+    it('un aviso repetido no lee admins ni abre transacción', async () => {
+      avisos.findOne.mockResolvedValue({ notificationId: 'previo' });
+
+      await service.registrar(evento({ email: true }));
+
+      expect(admins.emailsDeAdminsActivos).not.toHaveBeenCalled();
+      expect(orden).toEqual([]);
+    });
     it('guarda el aviso con save (así lo audita la base) y devuelve la fila', async () => {
       const guardado = await service.registrar(evento());
 
@@ -229,17 +410,6 @@ describe('AdminNotificationsService', () => {
 
       const [guardado] = avisos.save.mock.calls[0] as [AdminNotification];
       expect(guardado.title).toHaveLength(160);
-    });
-  });
-
-  describe('marcarCorreoEnviado', () => {
-    it('guarda emailedAt con save', async () => {
-      const a = fila('n-1');
-      await service.marcarCorreoEnviado(a);
-
-      expect(avisos.save).toHaveBeenCalledWith(
-        expect.objectContaining({ emailedAt: expect.any(Date) as unknown }),
-      );
     });
   });
 
@@ -368,6 +538,148 @@ describe('AdminNotificationsService', () => {
       await service.listar('u1', 'd1', { limit: 20, offset: 0 });
 
       expect(lecturas.find).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('la bandeja por tema (v3)', () => {
+    it('cada aviso lleva su category según el registro; un tipo desconocido es operations', async () => {
+      const proceso = { ...fila('n-1'), kind: 'server_gap' };
+      const desconocido = { ...fila('n-2'), kind: 'algo_que_no_existe' };
+      avisos.createQueryBuilder.mockReturnValue(
+        qbFalso({ getManyAndCount: [[proceso, desconocido, fila('n-3')], 3] }),
+      );
+      const r = await service.listarV3('u1', null, { limit: 20, offset: 0 });
+      expect(r.items.map((i) => i.category)).toEqual([
+        'processes',
+        'operations',
+        'operations',
+      ]);
+    });
+
+    it('la v2 está congelada: sus avisos no traen category ni el conteo byCategory', async () => {
+      avisos.createQueryBuilder.mockReturnValueOnce(
+        qbFalso({ getManyAndCount: [[fila('n-1')], 1] }),
+      );
+      const lista = await service.listar('u1', 'd1', { limit: 20, offset: 0 });
+      expect(lista.items[0]).not.toHaveProperty('category');
+      avisos.createQueryBuilder.mockReturnValueOnce(qbFalso({ getCount: 2 }));
+      expect(await service.contarSinLeer('u1', 'd1')).toEqual({ count: 2 });
+    });
+
+    it('category=processes filtra por los tipos del tema y se combina con unread y la paginación', async () => {
+      const qb = qbFalso({});
+      avisos.createQueryBuilder.mockReturnValue(qb);
+      await service.listarV3('u1', null, {
+        category: 'processes',
+        unread: true,
+        limit: 5,
+        offset: 10,
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('n.kind IN (:...tiposDelTema)', {
+        tiposDelTema: expect.arrayContaining([
+          'process_run_alert',
+          'server_gap',
+        ]) as string[],
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        expect.stringMatching(/^NOT EXISTS/),
+        { userId: 'u1' },
+      );
+      expect(qb.take).toHaveBeenCalledWith(5);
+      expect(qb.skip).toHaveBeenCalledWith(10);
+    });
+
+    it('category=operations incluye lo que el registro no conoce: se pide por exclusión', async () => {
+      const qb = qbFalso({});
+      avisos.createQueryBuilder.mockReturnValue(qb);
+      await service.listarV3('u1', 'd1', {
+        category: 'operations',
+        limit: 20,
+        offset: 0,
+      });
+      const [sql, params] = qb.andWhere.mock.calls.find(([s]) =>
+        String(s).includes('NOT IN'),
+      ) as [string, { tiposDeOtrosTemas: string[] }];
+      expect(sql).toBe('n.kind NOT IN (:...tiposDeOtrosTemas)');
+      expect(params.tiposDeOtrosTemas).toContain('server_gap');
+      expect(params.tiposDeOtrosTemas).not.toContain('claim_created');
+    });
+
+    it('sin category no agrega ningún filtro por tipo', async () => {
+      const qb = qbFalso({});
+      avisos.createQueryBuilder.mockReturnValue(qb);
+      await service.listarV3('u1', 'd1', { limit: 20, offset: 0 });
+      expect(qb.andWhere).not.toHaveBeenCalledWith(
+        expect.stringContaining('n.kind'),
+        expect.anything(),
+      );
+    });
+
+    it('unread-count trae las seis categorías (en 0 si no hay) y la suma', async () => {
+      const qb = qbFalso({});
+      qb.addSelect = jest.fn(() => qb);
+      qb.groupBy = jest.fn(() => qb);
+      qb.getRawMany = jest.fn().mockResolvedValue([
+        { kind: 'process_run_alert', cantidad: '3' },
+        { kind: 'server_gap', cantidad: '1' },
+        { kind: 'lead_created', cantidad: '2' },
+        { kind: 'claim_created', cantidad: '4' },
+        { kind: 'algo_que_no_existe', cantidad: '1' },
+      ]);
+      avisos.createQueryBuilder.mockReturnValue(qb);
+      expect(await service.contarSinLeerV3('u1', null)).toEqual({
+        count: 11,
+        byCategory: {
+          processes: 4,
+          leads: 2,
+          support: 0,
+          companies: 0,
+          integrations: 0,
+          operations: 5,
+        },
+      });
+      expect(qb.where).toHaveBeenCalledWith('n.distributorId IS NULL');
+    });
+
+    it('unread-count sin avisos trae todo en 0', async () => {
+      const qb = qbFalso({});
+      qb.addSelect = jest.fn(() => qb);
+      qb.groupBy = jest.fn(() => qb);
+      qb.getRawMany = jest.fn().mockResolvedValue([]);
+      avisos.createQueryBuilder.mockReturnValue(qb);
+      const r = await service.contarSinLeerV3('u1', 'd1');
+      expect(r.count).toBe(0);
+      expect(Object.keys(r.byCategory)).toHaveLength(6);
+    });
+
+    it('read-all con category marca sólo ese tema; sin category, todos', async () => {
+      const conTema = qbFalso({ getMany: [fila('n-1')] });
+      avisos.createQueryBuilder.mockReturnValueOnce(conTema);
+      await service.marcarTodosLeidos('u1', null, 'leads');
+      expect(conTema.andWhere).toHaveBeenCalledWith(
+        'n.kind IN (:...tiposDelTema)',
+        {
+          tiposDelTema: ['lead_created', 'lead_resubmitted', 'lead_untouched'],
+        },
+      );
+      const sinTema = qbFalso({ getMany: [fila('n-1')] });
+      avisos.createQueryBuilder.mockReturnValueOnce(sinTema);
+      await service.marcarTodosLeidos('u1', null);
+      expect(sinTema.andWhere).not.toHaveBeenCalledWith(
+        expect.stringContaining('n.kind'),
+        expect.anything(),
+      );
+    });
+
+    it('marcarLeidoV3 devuelve el aviso con su category', async () => {
+      avisos.createQueryBuilder.mockReturnValue(
+        qbFalso({ getOne: { ...fila('n-1'), kind: 'lead_created' } }),
+      );
+      lecturas.findOneBy.mockResolvedValue({
+        readAt: new Date('2026-10-28T13:00:00Z'),
+      });
+      const r = await service.marcarLeidoV3('u1', 'd1', 'n-1');
+      expect(r.category).toBe('leads');
     });
   });
 

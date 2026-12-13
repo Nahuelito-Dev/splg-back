@@ -1,4 +1,4 @@
-import { Repository } from 'typeorm';
+import type { EntityManager, Repository } from 'typeorm';
 import { MaintenancePlan } from './entities/maintenance-plan.entity';
 import { FleetPlanSeedListener } from './fleet-plan-seed.listener';
 import { BASE_PLAN_DEFINITIONS } from './domain/base-plans';
@@ -14,9 +14,9 @@ describe('FleetPlanSeedListener', () => {
       create: jest.fn((p: Partial<MaintenancePlan>) => p),
       save: jest.fn((p: MaintenancePlan[]) => Promise.resolve(p)),
     };
-    listener = new FleetPlanSeedListener(
-      plans as unknown as Repository<MaintenancePlan>,
-    );
+    listener = new FleetPlanSeedListener({
+      manager: { getRepository: () => plans },
+    } as unknown as Repository<MaintenancePlan>);
   });
 
   it('siembra los 4 planes base para una distribuidora nueva', async () => {
@@ -38,5 +38,21 @@ describe('FleetPlanSeedListener', () => {
     await listener.handle(new DistribuidoraCreadaEvent('d1'));
 
     expect(plans.save).not.toHaveBeenCalled();
+  });
+
+  it('si el alta ya sembró los datos base, no hace nada', async () => {
+    await listener.handle(new DistribuidoraCreadaEvent('d1', true));
+    expect(plans.count).not.toHaveBeenCalled();
+  });
+
+  it('sembrar usa el manager de quien llama y dice cuántos creó', async () => {
+    plans.count.mockResolvedValue(0);
+    const getRepository = jest.fn(() => plans);
+    const creados = await listener.sembrar(
+      { getRepository } as unknown as EntityManager,
+      'd2',
+    );
+    expect(getRepository).toHaveBeenCalledWith(MaintenancePlan);
+    expect(creados).toBe(BASE_PLAN_DEFINITIONS.length);
   });
 });

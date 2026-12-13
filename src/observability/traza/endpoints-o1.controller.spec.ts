@@ -50,7 +50,7 @@ class AuthDePrueba implements CanActivate {
 describe('Endpoints del monitor O1: GET /v2/process-runs/:runId y GET /v2/platform/traces/:traceId', () => {
   let app: INestApplication<Server>;
   const procesos = {
-    detalle: jest.fn(),
+    detalleV2: jest.fn(),
     resumen: jest.fn(),
     listar: jest.fn(),
   };
@@ -84,7 +84,7 @@ describe('Endpoints del monitor O1: GET /v2/process-runs/:runId y GET /v2/platfo
 
   beforeEach(() => {
     jest.clearAllMocks();
-    procesos.detalle.mockResolvedValue({ id: RUN, traceId: 'prueba-o1' });
+    procesos.detalleV2.mockResolvedValue({ id: RUN, traceId: 'prueba-o1' });
     trazas.traza.mockResolvedValue({ traceId: 'prueba-o1', items: [] });
   });
 
@@ -101,7 +101,7 @@ describe('Endpoints del monitor O1: GET /v2/process-runs/:runId y GET /v2/platfo
         200,
       );
       expect(r.body).toEqual({ id: RUN, traceId: 'prueba-o1' });
-      expect(procesos.detalle).toHaveBeenCalledWith(RUN);
+      expect(procesos.detalleV2).toHaveBeenCalledWith(RUN);
     });
 
     it('400 INVALID_ID: el id no es un UUID', async () => {
@@ -110,24 +110,24 @@ describe('Endpoints del monitor O1: GET /v2/process-runs/:runId y GET /v2/platfo
         RoleType.SUPER_ADMIN,
       ).expect(400);
       expect(r.body).toMatchObject({ code: 'INVALID_ID' });
-      expect(procesos.detalle).not.toHaveBeenCalled();
+      expect(procesos.detalleV2).not.toHaveBeenCalled();
     });
 
     it('401: sin token', async () => {
       await get(`/process-runs/${RUN}`, null).expect(401);
-      expect(procesos.detalle).not.toHaveBeenCalled();
+      expect(procesos.detalleV2).not.toHaveBeenCalled();
     });
 
     it.each([RoleType.ADMIN, RoleType.DELIVERY, RoleType.CUSTOMER])(
       '403: %s (aun de su propia empresa) no ve corridas',
       async (rol) => {
         await get(`/process-runs/${RUN}`, rol, 'empresa-a').expect(403);
-        expect(procesos.detalle).not.toHaveBeenCalled();
+        expect(procesos.detalleV2).not.toHaveBeenCalled();
       },
     );
 
     it('404 PROCESS_RUN_NOT_FOUND: no existe', async () => {
-      procesos.detalle.mockRejectedValue(
+      procesos.detalleV2.mockRejectedValue(
         conCodigo(
           NotFoundException,
           404,
@@ -148,7 +148,7 @@ describe('Endpoints del monitor O1: GET /v2/process-runs/:runId y GET /v2/platfo
         generatedAt: new Date(),
       });
       await get('/process-runs/summary', RoleType.SUPER_ADMIN).expect(200);
-      expect(procesos.detalle).not.toHaveBeenCalled();
+      expect(procesos.detalleV2).not.toHaveBeenCalled();
       expect(procesos.resumen).toHaveBeenCalled();
     });
   });

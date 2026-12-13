@@ -1,4 +1,7 @@
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { ROLES_KEY } from '../../common/decorators/roles.decorator';
+import { PERMISO_KEY } from '../../common/decorators/permiso.decorator';
+import { RoleType } from '../../common/constants/role-type.enum';
 import { IDEMPOTENT_KEY } from '../../common/decorators/idempotent.decorator';
 import { InsuranceInstallmentController } from './insurance-installment.controller';
 import { InsurancePolicyController } from './insurance-policy.controller';
@@ -51,6 +54,24 @@ describe('endpoints de seguros', () => {
     (clase, metodo) => {
       const handler = (clase.prototype as Record<string, object>)[metodo];
       expect(Reflect.getMetadata(IDEMPOTENT_KEY, handler)).toBe(true);
+    },
+  );
+
+  it.each(
+    ENDPOINTS.flatMap(([clase, metodos]) =>
+      metodos.map((m) => [`${clase.name}.${m}`, clase, m] as const),
+    ),
+  )(
+    '%s sólo entra el personal (401 sin token y 403 por rol y permiso)',
+    (_n, clase, metodo) => {
+      const handler = (clase.prototype as Record<string, object>)[metodo];
+      expect(Reflect.getMetadata(ROLES_KEY, clase)).toEqual([
+        RoleType.ADMIN,
+        RoleType.SUPER_ADMIN,
+      ]);
+      const permisos = Reflect.getMetadata(PERMISO_KEY, handler) as string[];
+      expect(permisos).toHaveLength(1);
+      expect(permisos[0]).toMatch(/^flota\.(ver|gestionar)$/);
     },
   );
 });

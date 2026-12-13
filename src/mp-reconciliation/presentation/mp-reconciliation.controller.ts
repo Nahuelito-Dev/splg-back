@@ -58,7 +58,7 @@ import {
 @RequiereModulo('mercadopago')
 @ApiTags('Finanzas · Conciliación con Mercado Pago (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'mercadopago/reconciliations', version: '2' })
+@Controller({ path: 'mercadopago/reconciliations', version: ['2', '3'] })
 export class MpReconciliationController {
   constructor(
     private readonly conciliaciones: MpReconciliationService,

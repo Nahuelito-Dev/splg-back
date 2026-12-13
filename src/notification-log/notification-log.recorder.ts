@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import {
   AvisoContexto,
   enmascararCorreo,
@@ -29,6 +29,8 @@ export interface AvisoAEnviar {
   destino: string;
   titulo?: string | null;
   contexto?: AvisoContexto;
+  /** El correo de la cola del que esta fila es el resultado final. */
+  emailOutboxId?: string | null;
 }
 
 /**
@@ -92,6 +94,49 @@ export class NotificationLogRecorder {
     );
   }
 
+  /**
+   * Inserta la fila del aviso con el `manager` que le pasan, para que quede en
+   * la MISMA transacción que el cierre del correo. A diferencia de `registrar`,
+   * NO traga el error (si la fila no se puede guardar, el cierre se deshace) y
+   * no busca la distribuidora por el pedido: la trae el `contexto`.
+   */
+  async registrarEn(
+    manager: EntityManager,
+    aviso: AvisoAEnviar,
+    status: NotificationStatus,
+    error: string | null,
+  ): Promise<void> {
+    await manager.insert(
+      NotificationLog,
+      this.fila(aviso, status, error, aviso.contexto?.distributorId ?? null),
+    );
+  }
+
+  private fila(
+    aviso: AvisoAEnviar,
+    status: NotificationStatus,
+    error: string | null,
+    distributorId: string | null,
+  ) {
+    const contexto = aviso.contexto ?? {};
+    return {
+      distributorId,
+      channel: aviso.channel,
+      type: normalizarTipo(contexto.type),
+      recipientUserId: contexto.recipientUserId ?? null,
+      recipientMasked:
+        aviso.channel === NotificationChannel.EMAIL
+          ? enmascararCorreo(aviso.destino)
+          : enmascararToken(aviso.destino),
+      subject: recortarTitulo(aviso.titulo),
+      status,
+      error:
+        status === NotificationStatus.SENT ? null : (error ?? 'Sin detalle'),
+      relatedOrderId: contexto.orderId ?? null,
+      emailOutboxId: aviso.emailOutboxId ?? null,
+    };
+  }
+
   async registrar(
     aviso: AvisoAEnviar,
     status: NotificationStatus,
@@ -107,21 +152,7 @@ export class NotificationLogRecorder {
         );
         distributorId = await this.distribuidoraDelPedido(orderId);
       }
-      await this.repo.insert({
-        distributorId,
-        channel: aviso.channel,
-        type: normalizarTipo(contexto.type),
-        recipientUserId: contexto.recipientUserId ?? null,
-        recipientMasked:
-          aviso.channel === NotificationChannel.EMAIL
-            ? enmascararCorreo(aviso.destino)
-            : enmascararToken(aviso.destino),
-        subject: recortarTitulo(aviso.titulo),
-        status,
-        error:
-          status === NotificationStatus.SENT ? null : (error ?? 'Sin detalle'),
-        relatedOrderId: orderId,
-      });
+      await this.repo.insert(this.fila(aviso, status, error, distributorId));
     } catch (fallo) {
       this.logger.error(
         `No se pudo registrar el aviso ${aviso.channel}/${normalizarTipo(aviso.contexto?.type)}: ${recortarError(fallo)}`,

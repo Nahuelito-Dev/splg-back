@@ -3,6 +3,10 @@ import type { DataSource } from 'typeorm';
 import { EVENTO_NOTIFICAR_ADMIN } from '../../common/events/notificar-admin.event';
 import type { ProcessConfigService } from '../../distributor/process-config.service';
 import type { EmpresasParaProceso } from '../../process-run/empresas-para-proceso';
+import {
+  dentroDeCorrida,
+  nuevaCorrida,
+} from '../../process-run/process-run.context';
 import type { RedisService } from '../../redis/redis.service';
 import {
   AVISO_EFECTIVO_SIN_RENDIR,
@@ -107,6 +111,18 @@ describe('DriverCashAlertCron', () => {
     (efectivoSinRendirPorChofer as jest.Mock).mockResolvedValue([]);
     await cron.ejecutarSinCerrojo(cierre);
     expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('una corrida sin nada para avisar queda sin trabajo; con un aviso, no', async () => {
+    const correr = async () => {
+      const corrida = nuevaCorrida();
+      await dentroDeCorrida(corrida, () => cron.ejecutarSinCerrojo(cierre));
+      return corrida;
+    };
+    (efectivoSinRendirPorChofer as jest.Mock).mockResolvedValue([]);
+    expect(await correr()).toMatchObject({ skipped: true, idle: true });
+    (efectivoSinRendirPorChofer as jest.Mock).mockResolvedValue(choferes);
+    expect(await correr()).toMatchObject({ skipped: false, idle: false });
   });
 
   it('la clave de deduplicación cambia con el día (un aviso por día)', async () => {

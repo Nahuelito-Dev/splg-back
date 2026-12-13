@@ -1,16 +1,17 @@
 import {
+  GoneException,
   HttpException,
   HttpStatus,
   UnauthorizedException,
 } from '@nestjs/common';
-import type { Request, Response } from 'express';
+import type { Request } from 'express';
 import { SesionAuditService } from '../audit/data/sesion-audit.service';
 import { AuthController } from './auth.controller';
 import { AuthService, MENSAJE_CREDENCIALES } from './auth.service';
 import { LoginDto, SesionIniciadaDto } from './dto';
 
 describe('AuthController: auditoría de ingresos', () => {
-  let authService: { login: jest.Mock; loginDashboard: jest.Mock };
+  let authService: { login: jest.Mock };
   let registrarIngreso: jest.Mock;
   let controller: AuthController;
   const dto = { email: 'a@b.com', password: 'secreta' } as LoginDto;
@@ -18,13 +19,11 @@ describe('AuthController: auditoría de ingresos', () => {
     ip: '10.0.0.1',
     headers: { 'x-client-source': 'dashboard' },
   } as unknown as Request;
-  const res = { cookie: jest.fn() } as unknown as Response;
   const sesion = { accessToken: 'tok' } as SesionIniciadaDto;
 
   beforeEach(() => {
     authService = {
       login: jest.fn().mockResolvedValue(sesion),
-      loginDashboard: jest.fn().mockResolvedValue(undefined),
     };
     registrarIngreso = jest.fn().mockResolvedValue(undefined);
     controller = new AuthController(
@@ -72,27 +71,20 @@ describe('AuthController: auditoría de ingresos', () => {
     );
   });
 
-  it('el panel: una cuenta que no es admin es un ingreso fallido del canal panel', async () => {
-    authService.loginDashboard.mockRejectedValue(
-      new UnauthorizedException('Administrador no encontrado'),
-    );
-    await expect(controller.dashboardLogin(dto, req, res)).rejects.toThrow(
-      UnauthorizedException,
-    );
-    expect(registrarIngreso).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ok: false,
-        canal: 'panel',
-        motivo: 'la cuenta no es de un administrador',
-      }),
-    );
-  });
-
-  it('el panel: un admin entra y queda asentado una sola vez', async () => {
-    await controller.dashboardLogin(dto, req, res);
-    expect(registrarIngreso).toHaveBeenCalledTimes(1);
-    expect(registrarIngreso).toHaveBeenCalledWith(
-      expect.objectContaining({ ok: true, canal: 'panel' }),
-    );
+  it('POST /auth/login/dashboard está retirada: 410 con su code y sin tocar Firebase', () => {
+    let error: unknown;
+    try {
+      controller.dashboardLogin();
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(GoneException);
+    expect((error as GoneException).getStatus()).toBe(410);
+    expect((error as GoneException).getResponse()).toMatchObject({
+      statusCode: 410,
+      code: 'USE_V3_AUTH_SESSION',
+    });
+    expect(authService.login).not.toHaveBeenCalled();
+    expect(registrarIngreso).not.toHaveBeenCalled();
   });
 });

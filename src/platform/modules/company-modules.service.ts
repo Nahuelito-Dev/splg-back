@@ -29,11 +29,14 @@ import {
 } from './catalogo-de-modulos';
 import type {
   CompanyModuleDto,
+  CompanyModuleV3Dto,
   FeaturesDto,
   OwnModuleDto,
+  OwnModuleV3Dto,
   PublicFeaturesDto,
   SetCompanyModuleDto,
 } from './dto/modules.dto';
+import { EstadoDeLosModulos } from './estado-de-los-modulos.service';
 import {
   type ExcepcionDeModulo,
   ModulosDeLaEmpresaRepository,
@@ -107,6 +110,7 @@ export class CompanyModulesService {
     private readonly procesos: ProcessConfigService,
     private readonly express: ExpressSettingsService,
     private readonly eventos: EventEmitter2,
+    private readonly estadoDeModulos: EstadoDeLosModulos,
   ) {}
 
   /** `GET /v2/platform/companies/:id/modules`. */
@@ -114,6 +118,21 @@ export class CompanyModulesService {
     const empresa = await this.empresa(distributorId);
     const estados = await this.estados(empresa);
     return Promise.all(estados.map((e) => this.aDtoDePlataforma(empresa, e)));
+  }
+
+  /** `GET /v3/platform/companies/:id/modules`: suma la operación de cada módulo. */
+  async deLaPlataformaV3(distributorId: string): Promise<CompanyModuleV3Dto[]> {
+    const empresa = await this.empresa(distributorId);
+    const [estados, lectura] = await Promise.all([
+      this.estados(empresa),
+      this.estadoDeModulos.leer(distributorId),
+    ]);
+    return Promise.all(
+      estados.map(async (e) => ({
+        ...(await this.aDtoDePlataforma(empresa, e)),
+        operation: this.estadoDeModulos.operacion(lectura, e.key),
+      })),
+    );
   }
 
   /** `PUT /v2/platform/companies/:id/modules/:key`. */
@@ -168,6 +187,27 @@ export class CompanyModulesService {
       enabled: e.enabled,
       effective: e.effective,
     }));
+  }
+
+  /**
+   * `GET /v3/company/modules`: suma el estado de cada módulo como lo puede ver
+   * la empresa (sin error, traza, corrida ni instancia).
+   */
+  async deLaEmpresaV3(distributorId: string): Promise<OwnModuleV3Dto[]> {
+    const empresa = await this.empresa(distributorId);
+    const [estados, lectura] = await Promise.all([
+      this.estados(empresa),
+      this.estadoDeModulos.leer(distributorId),
+    ]);
+    return Promise.all(
+      estados.map(async (e) => ({
+        key: e.key,
+        label: CATALOGO_DE_MODULOS[e.key].label,
+        enabled: e.enabled,
+        effective: e.effective,
+        status: await this.estadoDeModulos.estado(lectura, e),
+      })),
+    );
   }
 
   /** `GET /v2/me/features`. */

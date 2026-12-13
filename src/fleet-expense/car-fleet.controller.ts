@@ -1,4 +1,12 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Query,
+  Version,
+} from '@nestjs/common';
+import { SOLO_V1, V1_Y_V3 } from '../common/constants/versiones';
 import {
   ApiBadRequestResponse,
   ApiNotFoundResponse,
@@ -22,7 +30,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 /** Lo que se consulta desde la ficha de un vehículo: rendimiento, costo y neumáticos. */
 @ApiTags('Fleet · Costos')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller()
+@Controller({ version: V1_Y_V3 })
 export class CarFleetController {
   constructor(
     private readonly fuel: FuelLoadService,
@@ -79,6 +87,7 @@ export class CarFleetController {
 
   @Permiso('flota.ver')
   @Get('fleet/costs')
+  @Version(SOLO_V1)
   @ApiOperation({
     summary: 'Tablero de costos de la flota',
     description:

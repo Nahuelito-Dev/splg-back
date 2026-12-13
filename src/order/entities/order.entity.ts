@@ -465,6 +465,20 @@ export class Order {
   gatewayPaymentId!: string | null;
 
   /**
+   * ID del pago en la pasarela que cobró el SALDO de una reserva con la seña paga por
+   * Mercado Pago (`gatewayPaymentId` es el de la seña). Con él se distingue un
+   * reintento del aviso del saldo de un segundo cobro. Único cuando no es null.
+   */
+  @Index({ unique: true, where: '"balance_gateway_payment_id" IS NOT NULL' })
+  @Column({
+    name: 'balance_gateway_payment_id',
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+  })
+  balanceGatewayPaymentId!: string | null;
+
+  /**
    * Código secreto de la prueba de entrega con QR. Se genera al ACEPTAR el
    * pedido (ver UpdateOrderStatusUseCase) y viaja embebido en el QR que el
    * chofer muestra en su app. El cliente lo obtiene ÚNICAMENTE escaneando ese

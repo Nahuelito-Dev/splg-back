@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Version,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -54,7 +55,7 @@ const CAJA_SIN_SESION =
 /** Neumáticos con el estado de pago de su compra (API v2). */
 @ApiTags('Fleet · Neumáticos (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'fleet/tires', version: '2' })
+@Controller({ path: 'fleet/tires', version: ['2', '3'] })
 export class TireV2Controller {
   constructor(
     private readonly tires: TireService,
@@ -63,6 +64,7 @@ export class TireV2Controller {
 
   @Permiso('flota.ver')
   @Get()
+  @Version('2')
   @ApiOperation({ summary: 'Listar los neumáticos, con su estado de pago' })
   @ApiOkResponse({ type: TireV2PageDto })
   async findAll(
@@ -121,12 +123,13 @@ export class TireV2Controller {
 /** Cargas de combustible con el estado de pago (API v2). */
 @ApiTags('Fleet · Combustible (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'fleet/fuel-loads', version: '2' })
+@Controller({ path: 'fleet/fuel-loads', version: ['2', '3'] })
 export class FuelLoadV2Controller {
   constructor(private readonly loads: FuelLoadService) {}
 
   @Permiso('flota.ver')
   @Get()
+  @Version('2')
   @ApiOperation({
     summary: 'Consultar las cargas vigentes, con su estado de pago',
   })
@@ -208,7 +211,7 @@ export class FuelLoadV2Controller {
 /** Siniestros con lo que pagó la empresa y el reintegro del seguro (API v2). */
 @ApiTags('Fleet · Siniestros (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'fleet/accidents', version: '2' })
+@Controller({ path: 'fleet/accidents', version: ['2', '3'] })
 export class VehicleAccidentV2Controller {
   constructor(
     private readonly accidents: VehicleAccidentService,
@@ -217,6 +220,7 @@ export class VehicleAccidentV2Controller {
 
   @Permiso('flota.ver')
   @Get()
+  @Version('2')
   @ApiOperation({
     summary: 'Consultar los siniestros, con su pago y reintegro',
   })

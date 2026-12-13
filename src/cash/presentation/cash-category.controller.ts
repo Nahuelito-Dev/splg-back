@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -36,7 +37,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Categorías de ingresos y gastos (CU-230, CU-265). */
 @ApiTags('Finanzas · Categorías de caja')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('cash-categories')
+@Controller({ path: 'cash-categories', version: V1_Y_V3 })
 export class CashCategoryController {
   constructor(private readonly categorias: CashCategoryService) {}
 

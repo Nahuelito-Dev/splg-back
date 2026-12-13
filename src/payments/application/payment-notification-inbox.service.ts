@@ -182,6 +182,10 @@ export class PaymentNotificationInboxService {
    * Pago son poco volumen. Sólo si se configura `PAYMENT_INBOX_RETENTION_DAYS` (7 o más), una vez por
    * día borra los procesados de más de esos días. Los `failed` NO se purgan nunca: son la evidencia
    * (`raw_body` y `credential_id`) de una alerta que el sistema no pudo procesar.
+   *
+   * Excepción técnica documentada a la regla de borrado lógico (decisión 6 de C3): la bandeja es
+   * una cola de entrada, no datos de negocio (lo que el aviso cambió queda en el pago y en su
+   * historial, auditados). Queda apagada por omisión y, si alguien la prende, cada purga sale en el log.
    */
   @Cron('0 20 4 * * *')
   @ConRegistro(ProcessName.PAYMENT_INBOX_PURGE)
@@ -196,7 +200,13 @@ export class PaymentNotificationInboxService {
       status: EstadoDelAvisoGuardado.PROCESSED,
       processedAt: LessThan(corte),
     });
-    return r.affected ?? 0;
+    const borrados = r.affected ?? 0;
+    if (borrados > 0) {
+      this.logger.warn(
+        `Purga de la bandeja de avisos de Mercado Pago (PAYMENT_INBOX_RETENTION_DAYS=${dias}): ${borrados} aviso(s) procesado(s) de antes del ${corte.toISOString().slice(0, 10)} borrados`,
+      );
+    }
+    return borrados;
   }
 
   /** La alerta no se pudo procesar tras todos los intentos: el administrador la mira a mano en Mercado Pago. */

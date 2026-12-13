@@ -82,6 +82,7 @@ describe('PlatformConsoleController (API v2)', () => {
     tablero: jest.fn().mockResolvedValue({ ok: true }),
     listar: jest.fn().mockResolvedValue({ items: [], total: 0 }),
     ficha: jest.fn().mockResolvedValue({ ok: true }),
+    fichaV3: jest.fn().mockResolvedValue({ v3: true }),
   };
   const processes = { resumen: jest.fn().mockResolvedValue({ items: [] }) };
   const usage = { porEmpresa: jest.fn().mockResolvedValue({ items: [] }) };
@@ -171,6 +172,20 @@ describe('PlatformConsoleController (API v2)', () => {
       { dispatchRetrySeconds: 30 },
       'super-1',
     );
+  });
+
+  it('la ficha de la v3 es la suya; la de la v2 no cambia', async () => {
+    const v3 = await request(app.getHttpServer())
+      .get(`/api/v3/platform/companies/${ID}?to=2026-11-10`)
+      .expect(200);
+    expect(v3.body).toEqual({ v3: true });
+    expect(companies.fichaV3).toHaveBeenLastCalledWith(
+      ID,
+      undefined,
+      '2026-11-10',
+    );
+    const v2 = await get(`/companies/${ID}`).expect(200);
+    expect(v2.body).toEqual({ ok: true });
   });
 
   it('uso del lector arma el mes; actividad pasa sus filtros', async () => {

@@ -29,7 +29,7 @@ import { AlcanceGuard } from '../common/guards/alcance.guard';
 import {
   AppThrottlerGuard,
   THROTTLER_ALTA_POR_IP,
-  esAltaConGoogle,
+  esAltaDeCuenta,
 } from '../common/guards/app-throttler.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { crearValidationPipe } from '../common/validation/validation-pipe';
@@ -41,6 +41,7 @@ import { DistributorService } from '../distributor/distributor.service';
 import { EmployeeService } from '../employee/employee.service';
 import { FirebaseAuthPort } from '../firebase/ports/firebase-auth.port';
 import { TopesDelPlanService } from '../platform/access/topes-del-plan.service';
+import { EmailService } from '../email/email.service';
 import { ConsumptionService } from '../repurchase/consumption.service';
 import { RoleService } from '../role/role.service';
 import { StaffRoleService } from '../admin/staff-role.service';
@@ -99,6 +100,11 @@ let fallarElConsentimiento: boolean;
 let chequeosCiegos: boolean;
 /** Cuántos pedidos llegaron a la creación de la fila (para probar la carrera). */
 let cerrojos: Map<string, Promise<void>>;
+
+const correos = {
+  sendWelcomeEmail: jest.fn(),
+  sendVerificationEmail: jest.fn(),
+};
 
 const firebase = {
   verifyIdToken: jest.fn(),
@@ -316,7 +322,7 @@ beforeAll(async () => {
             name: THROTTLER_ALTA_POR_IP,
             ttl: 60_000,
             limit: 10,
-            skipIf: (context) => !esAltaConGoogle(context),
+            skipIf: (context) => !esAltaDeCuenta(context),
           },
         ],
       }),
@@ -329,7 +335,6 @@ beforeAll(async () => {
         useFactory: () =>
           new AuthService(
             { get: () => undefined } as unknown as ConfigService,
-            {} as AdminService,
             usuarios as unknown as UsersService,
             firebase as unknown as FirebaseAuthPort,
           ),
@@ -387,6 +392,7 @@ beforeAll(async () => {
         },
       },
       { provide: TopesDelPlanService, useValue: {} },
+      { provide: EmailService, useValue: correos },
       IdentidadDeSesionService,
       CONTROL_DE_SESION_INERTE,
       { provide: SupportSessionResolver, useValue: { vigente: jest.fn() } },
@@ -513,6 +519,8 @@ describe('POST /v3/auth/registro/google', () => {
       expect(firebase.createUserSafe).not.toHaveBeenCalled();
       expect(firebase.createUser).not.toHaveBeenCalled();
       expect(eventos.emit).not.toHaveBeenCalled();
+      expect(correos.sendWelcomeEmail).not.toHaveBeenCalled();
+      expect(correos.sendVerificationEmail).not.toHaveBeenCalled();
     });
 
     it('el nombre del cuerpo gana sobre el del token', async () => {

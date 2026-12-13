@@ -96,7 +96,7 @@ const VERSION =
 @RequiereModulo('route_planning')
 @ApiTags('Route sheets (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'route-sheets', version: '2' })
+@Controller({ path: 'route-sheets', version: ['2', '3'] })
 export class RouteSheetsController {
   constructor(
     private readonly editing: RouteSheetEditingService,

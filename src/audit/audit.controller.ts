@@ -1,4 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   ApiBearerAuth,
   ApiOkResponse,
@@ -18,7 +19,7 @@ import { Alcance } from '../common/decorators/alcance.decorator';
 @ApiTags('Audit')
 @ApiBearerAuth()
 @Alcance('ambos')
-@Controller('audit')
+@Controller({ path: 'audit', version: V1_Y_V3 })
 export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 

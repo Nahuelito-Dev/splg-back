@@ -48,6 +48,15 @@ const unir = (...partes: string[]): string =>
 
 type Respuestas = Record<string, { description?: string } | undefined>;
 
+/**
+ * El prefijo con que se lista un handler. Publicado además en la v3 cuenta una
+ * sola vez: es el mismo handler, con el mismo módulo.
+ */
+const prefijo = (version: unknown): string => {
+  const primera = [version].flat()[0];
+  return typeof primera === 'string' ? `v${primera}` : '';
+};
+
 function inventario(): Ruta[] {
   const reflector = new Reflector();
   const rutas: Ruta[] = [];
@@ -82,7 +91,7 @@ function inventario(): Ruta[] {
         ) as Respuestas | undefined;
         rutas.push({
           ruta: `${RequestMethod[metodo as RequestMethod]} ${unir(
-            typeof version === 'string' ? `v${version}` : '',
+            prefijo(version),
             camino(base),
             camino(subruta),
           )}`,
@@ -238,6 +247,7 @@ const ATADAS: Record<string, string> = {
   'GET /v2/conversations/summary': 'chat',
   'GET /v2/conversations/:id': 'chat',
   'GET /v2/conversations/:id/assignees': 'chat',
+  'GET /v3/conversations/:id/assignees': 'chat',
   'GET /v2/conversations/:id/messages': 'chat',
   'GET /v2/conversations/:id/suggestions': 'chat',
   'POST /v2/conversations/:id/mentions/read': 'chat',
@@ -377,7 +387,9 @@ const EXCEPCIONES: Record<string, string> = {
 /** Deciden el módulo en el servicio (el proceso viene en la ruta) y documentan su 403. */
 const DINAMICAS = [
   'GET /module-config/:process',
+  'GET /v3/module-config/:process',
   'PUT /module-config/:process',
+  'PUT /v3/module-config/:process',
 ];
 
 const ordenar = (o: Record<string, string>) =>

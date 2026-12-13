@@ -146,6 +146,7 @@ describe('BandejaReadModel: el personal de la empresa (para asignar)', () => {
       {
         user_id: 'adm-1',
         full_name: 'Lucía Gómez',
+        email: 'lucia@empresa.com',
         photo_key: 'fotos/adm-1.jpg',
         is_system: false,
         permissions: ['mensajes.clientes'],
@@ -162,6 +163,7 @@ describe('BandejaReadModel: el personal de la empresa (para asignar)', () => {
       {
         userId: 'adm-1',
         fullName: 'Lucía Gómez',
+        email: 'lucia@empresa.com',
         photoKey: 'fotos/adm-1.jpg',
         todos: false,
         permisos: ['mensajes.clientes'],
@@ -169,6 +171,7 @@ describe('BandejaReadModel: el personal de la empresa (para asignar)', () => {
       {
         userId: 'adm-2',
         fullName: 'Sin nombre',
+        email: undefined,
         photoKey: null,
         todos: true,
         permisos: [],
@@ -176,6 +179,7 @@ describe('BandejaReadModel: el personal de la empresa (para asignar)', () => {
     ]);
     const { sql, params } = consultas[0];
     expect(params).toEqual(['dist-a']);
+    expect(sql).toContain(`u."email"`);
     expect(sql).toContain(`a."distributor_id" = $1`);
     expect(sql).toContain(`u."deletedAt" IS NULL AND u."blocked" = false`);
     expect(sql).toContain(`sr."deletedAt" IS NULL`);

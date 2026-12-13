@@ -194,6 +194,16 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
     return res === 'OK';
   }
 
+  /**
+   * Reserva un turno de `ms` milisegundos: `SET NX PX`. Devuelve true si el
+   * caller es el primero en tomarlo (el siguiente tiene que esperar a que
+   * pase). Es lo que reparte un tope por segundo entre varias instancias.
+   */
+  async reservarTurno(key: string, ms: number): Promise<boolean> {
+    const res = await this.client.set(key, '1', 'PX', Math.max(1, ms), 'NX');
+    return res === 'OK';
+  }
+
   /** Incrementa un contador sin vencimiento y devuelve el valor nuevo. */
   async incr(key: string): Promise<number> {
     return this.client.incr(key);

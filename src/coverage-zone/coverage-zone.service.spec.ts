@@ -192,6 +192,62 @@ describe('CoverageZoneService', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it.each(['', '   '])(
+      'un nombre vacío (%j) se rechaza antes de tocar la base',
+      async (name) => {
+        await expect(
+          service.create({ name, polygon: poligono }, 'd1'),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(repo.manager.transaction).not.toHaveBeenCalled();
+      },
+    );
+
+    it('con los topes de la v3, un recargo mayor al de la columna se rechaza antes de tocar la base', async () => {
+      await expect(
+        service.create(
+          {
+            name: 'Centro',
+            polygon: poligono,
+            surchargeType: CoverageZoneSurchargeType.FIXED,
+            surchargeValue: 100_000_000,
+          },
+          'd1',
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(repo.manager.transaction).not.toHaveBeenCalled();
+    });
+
+    it('sin los topes (v1) no se valida el nombre ni el máximo del recargo: lo resuelve la base', async () => {
+      await expect(
+        service.create(
+          {
+            name: '',
+            polygon: poligono,
+            surchargeType: CoverageZoneSurchargeType.FIXED,
+            surchargeValue: 100_000_000,
+          },
+          'd1',
+          false,
+        ),
+      ).resolves.toBeDefined();
+      expect(repo.manager.transaction).toHaveBeenCalled();
+    });
+
+    it('sin los topes (v1) un recargo negativo se rechaza con el mensaje de siempre', async () => {
+      await expect(
+        service.create(
+          {
+            name: 'Centro',
+            polygon: poligono,
+            surchargeType: CoverageZoneSurchargeType.FIXED,
+            surchargeValue: -5,
+          },
+          'd1',
+          false,
+        ),
+      ).rejects.toThrow('un recargo no puede ser negativo');
+    });
+
     it('un monto fijo negativo también se rechaza', async () => {
       await expect(
         service.create(

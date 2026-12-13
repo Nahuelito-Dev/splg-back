@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -44,7 +45,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Cajas de la distribuidora y apertura de sus sesiones (CU-225, 226, 264). */
 @ApiTags('Finanzas · Cajas')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('cash-boxes')
+@Controller({ path: 'cash-boxes', version: V1_Y_V3 })
 export class CashBoxController {
   constructor(
     private readonly cajas: CashBoxService,

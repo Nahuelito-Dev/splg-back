@@ -21,7 +21,7 @@ import { TrazasService } from './trazas.service';
 @ApiTags('Plataforma · Monitoreo')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'platform/traces', version: '2' })
+@Controller({ path: 'platform/traces', version: ['2', '3'] })
 export class TrazasController {
   constructor(private readonly service: TrazasService) {}
 

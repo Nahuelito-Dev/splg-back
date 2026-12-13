@@ -67,6 +67,30 @@ const RANGOS_DEL_PLANIFICADOR: ReadonlyArray<[string, number, number]> = [
   ['calibrationMaxDays', 0, 60],
 ];
 
+/**
+ * Los ajustes técnicos de cada proceso los fija la plataforma
+ * (`platform_technical_setting`): no se guardan con los de la empresa.
+ */
+const AJUSTES_DE_LA_PLATAFORMA: ReadonlyArray<[string, readonly string[]]> = [
+  [
+    'scheduled_tasks',
+    [
+      'dispatchRetrySeconds',
+      'reservationActivationSeconds',
+      'unpaidReservationExpirySeconds',
+      'unpaidMercadoPagoExpirySeconds',
+    ],
+  ],
+  ['route_batching', ['evaluationFrequencyMinutes']],
+  ['route_planning', ['etaRecalcMinSeconds', 'etaRecalcMinMeters']],
+  ['document_reading', ['frequencyMinutes', 'batchSize', 'maxAttempts']],
+];
+
+export const CHECK_SIN_TECNICOS = AJUSTES_DE_LA_PLATAFORMA.map(
+  ([proceso, campos]) =>
+    `("module"::text <> '${proceso}' OR NOT ("params" ?| ARRAY[${campos.map((c) => `'${c}'`).join(', ')}]))`,
+).join(' AND ');
+
 /** Los parámetros enteros del planificador: `decay` es el único con decimales. */
 const CHECK_PLANIFICADOR = [
   ...RANGOS_DEL_PLANIFICADOR.map(
@@ -239,6 +263,7 @@ const CHECK_COBRO_ENVASES =
  * Los parámetros de un proceso automático para una distribuidora.
  * Casos: CU-105 a CU-108, CU-149, CU-171 y CU-173 (parametrización)
  */
+@Check('CHK_module_config_sin_tecnicos', CHECK_SIN_TECNICOS)
 @Check(
   'CHK_module_config_despacho',
   `"module" <> 'dispatch' OR (${CHECK_DESPACHO})`,

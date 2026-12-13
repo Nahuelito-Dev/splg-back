@@ -79,6 +79,118 @@ export const PLANTILLAS_DE_CORREO: Readonly<Record<string, PlantillaDeCorreo>> =
       ],
     }),
 
+    'company-onboarding': (data, { marca }) => ({
+      asunto: `${data.companyName ?? 'Tu empresa'} ya está en ${marca.nombre}: creá tu contraseña`,
+      preheader: 'Creá tu contraseña para entrar al panel de tu empresa.',
+      etiqueta: 'Alta de la empresa',
+      titulo: 'Tu empresa ya está dada de alta',
+      bloques: [
+        { tipo: 'parrafo', texto: ['Hola ', { fuerte: nombreDe(data) }, ','] },
+        {
+          tipo: 'parrafo',
+          texto: data.companyName
+            ? [
+                'Dimos de alta a ',
+                { fuerte: data.companyName },
+                ` en ${marca.nombre} y vos sos su primer administrador. Para entrar al panel, creá tu contraseña.`,
+              ]
+            : `Dimos de alta a tu empresa en ${marca.nombre} y vos sos su primer administrador. Para entrar al panel, creá tu contraseña.`,
+        },
+        ...(data.setPasswordLink
+          ? ([
+              {
+                tipo: 'boton',
+                texto: 'Crear mi contraseña',
+                url: data.setPasswordLink,
+              },
+              {
+                tipo: 'nota',
+                tono: 'aviso',
+                titulo: 'Ojo',
+                texto:
+                  'Este enlace vence en 1 hora. Si venció, pedí uno nuevo con «Olvidé mi contraseña» en el ingreso de tu empresa.',
+              },
+              { tipo: 'enlace-alternativo', url: data.setPasswordLink },
+            ] satisfies BloqueDeCorreo[])
+          : []),
+        ...(data.loginUrl
+          ? ([
+              {
+                tipo: 'parrafo',
+                texto: [
+                  'El ingreso de tu empresa es ',
+                  { enlace: data.loginUrl, url: data.loginUrl },
+                  '.',
+                ],
+              },
+            ] satisfies BloqueDeCorreo[])
+          : []),
+        {
+          tipo: 'parrafo',
+          suave: true,
+          texto:
+            'Nunca te vamos a mandar una contraseña por correo: la elegís vos.',
+        },
+        firma(marca),
+      ],
+    }),
+
+    'company-admin-access': (data, { marca }) => ({
+      asunto: `Tu acceso al panel de ${data.companyName ?? 'tu empresa'}: creá tu contraseña`,
+      preheader: 'Creá tu contraseña para entrar al panel de tu empresa.',
+      etiqueta: 'Acceso al panel',
+      titulo: 'Tu acceso al panel',
+      bloques: [
+        { tipo: 'parrafo', texto: ['Hola ', { fuerte: nombreDe(data) }, ','] },
+        {
+          tipo: 'parrafo',
+          texto: data.companyName
+            ? [
+                'Tenés una cuenta de administrador de ',
+                { fuerte: data.companyName },
+                ` en ${marca.nombre}. Para entrar al panel, creá tu contraseña.`,
+              ]
+            : `Tenés una cuenta de administrador en ${marca.nombre}. Para entrar al panel, creá tu contraseña.`,
+        },
+        ...(data.setPasswordLink
+          ? ([
+              {
+                tipo: 'boton',
+                texto: 'Crear mi contraseña',
+                url: data.setPasswordLink,
+              },
+              {
+                tipo: 'nota',
+                tono: 'aviso',
+                titulo: 'Ojo',
+                texto:
+                  'Este enlace vence en 1 hora. Si venció, pedí uno nuevo con «Olvidé mi contraseña» en el ingreso de tu empresa.',
+              },
+              { tipo: 'enlace-alternativo', url: data.setPasswordLink },
+            ] satisfies BloqueDeCorreo[])
+          : []),
+        ...(data.loginUrl
+          ? ([
+              {
+                tipo: 'parrafo',
+                texto: [
+                  'El ingreso de tu empresa es ',
+                  { enlace: data.loginUrl, url: data.loginUrl },
+                  '.',
+                ],
+              },
+            ] satisfies BloqueDeCorreo[])
+          : []),
+        {
+          tipo: 'parrafo',
+          suave: true,
+          texto:
+            'Nunca te vamos a mandar una contraseña por correo: la elegís vos.',
+        },
+        firma(marca),
+      ],
+    }),
+
     'email-verification': (data, { marca }) => ({
       asunto: `Verificá tu correo de ${marca.nombre}`,
       preheader: 'Confirmá tu dirección para empezar a usar tu cuenta.',

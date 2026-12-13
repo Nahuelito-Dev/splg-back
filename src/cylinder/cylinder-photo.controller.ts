@@ -36,7 +36,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 /** Foto principal del envase (API v2). */
 @ApiTags('Cylinders')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'cylinders', version: '2' })
+@Controller({ path: 'cylinders', version: ['2', '3'] })
 export class CylinderPhotoController {
   constructor(private readonly photo: CylinderPhotoService) {}
 

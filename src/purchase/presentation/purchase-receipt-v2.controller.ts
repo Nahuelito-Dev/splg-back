@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Version,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -45,7 +46,7 @@ const NO_ENCONTRADA = 'No existe o es de otra distribuidora';
  */
 @ApiTags('Compras · Recepciones (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'purchase-receipts', version: '2' })
+@Controller({ path: 'purchase-receipts', version: ['2', '3'] })
 export class PurchaseReceiptV2Controller {
   constructor(
     private readonly receipts: PurchaseReceiptService,
@@ -54,6 +55,7 @@ export class PurchaseReceiptV2Controller {
 
   @Permiso('stock.ver')
   @Get()
+  @Version('2')
   @ApiOperation({
     summary: 'Listar las recepciones, con su estado de pago',
   })

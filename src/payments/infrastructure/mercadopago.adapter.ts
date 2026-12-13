@@ -161,6 +161,7 @@ export class MercadoPagoAdapter extends PaymentGatewayPort {
         },
         binary_mode: MODO_BINARIO,
         external_reference: input.orderId,
+        ...(input.intentId && { metadata: { intent_id: input.intentId } }),
         notification_url: this.notificationUrl(cuenta.credentialId),
         back_urls: this.backUrls(),
         auto_return: 'approved',
@@ -186,6 +187,10 @@ export class MercadoPagoAdapter extends PaymentGatewayPort {
       initPoint: preference.init_point,
       preferenceId: preference.id,
       credentialId: cuenta.credentialId,
+      accountSource: cuenta.source,
+      ...(cuenta.systemReason && {
+        systemAccountReason: cuenta.systemReason,
+      }),
     };
   }
 
@@ -545,6 +550,7 @@ function aPagoDeLaPasarela(
     status?: string;
     status_detail?: string;
     external_reference?: string;
+    metadata?: Record<string, unknown> | null;
     transaction_amount?: number;
     transaction_amount_refunded?: number;
     transaction_details?: { net_received_amount?: number };
@@ -557,6 +563,10 @@ function aPagoDeLaPasarela(
     status: payment.status || 'unknown',
     statusDetail: normalizarDetalleDelEstado(payment.status_detail),
     externalReference: payment.external_reference || null,
+    intentId:
+      typeof payment.metadata?.intent_id === 'string'
+        ? payment.metadata.intent_id
+        : null,
     amount: payment.transaction_amount ?? null,
     refundedAmount: payment.transaction_amount_refunded ?? null,
     feeAmount: comisionDelCobro(payment),

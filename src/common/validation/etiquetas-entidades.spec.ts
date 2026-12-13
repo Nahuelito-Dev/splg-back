@@ -12,9 +12,13 @@ describe('etiquetas de las entidades auditadas', () => {
 
   it('no hay etiquetas para entidades que ya no se auditan, ni repetidas', () => {
     // «Sesion» no sale de un trigger de tabla: la escribe `SesionAuditService` al iniciar y cerrar sesión.
+    // «ProcessRun» tampoco: la escribe `ControlDeProcesos` al pedir una corrida manual.
+    // «CompanyAdmin» tampoco: la escribe `CompanyAdminsService` con el motivo de la plataforma.
     const auditadas = new Set([
       ...mapa.entities.map((e) => e.entity),
       'Sesion',
+      'ProcessRun',
+      'CompanyAdmin',
     ]);
     const huerfanas = Object.keys(ETIQUETAS_ENTIDADES).filter(
       (e) => !auditadas.has(e),

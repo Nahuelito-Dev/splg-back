@@ -48,7 +48,7 @@ const MENSAJE_NO_EXISTE =
 @ApiTags('Support attachments (platform)')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'platform', version: '2' })
+@Controller({ path: 'platform', version: ['2', '3'] })
 export class PlatformSupportAttachmentsController {
   constructor(
     private readonly adjuntos: SoporteAdjuntos,

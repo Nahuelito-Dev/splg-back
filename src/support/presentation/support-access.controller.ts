@@ -55,7 +55,7 @@ import { SupportSessionPresenter } from './support-session.presenter';
 @ApiTags('Support access')
 @Auth(RoleType.ADMIN)
 @SinControlDeAcceso()
-@Controller({ path: 'support-access', version: '2' })
+@Controller({ path: 'support-access', version: ['2', '3'] })
 export class SupportAccessController {
   constructor(
     private readonly service: SupportAccessService,

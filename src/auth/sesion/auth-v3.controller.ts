@@ -149,7 +149,8 @@ export class AuthV3Controller {
   @ApiServiceUnavailableResponse({
     description:
       '`SESSION_CACHE_UNAVAILABLE`: había otras sesiones que cerrar y la caché de sesiones no respondió; no se ' +
-      'cerró ni se abrió nada. Se puede reintentar',
+      'cerró ni se abrió nada. Se puede reintentar. `FIREBASE_LINK_UNAVAILABLE`: la cuenta se iba a vincular por su ' +
+      'correo verificado y no se pudo confirmar que siga vigente (Redis no respondió); no se vinculó nada',
   })
   async session(
     @Body() dto: AbrirSesionDto,

@@ -50,6 +50,10 @@ export enum ProcessName {
   CHAT_INACTIVITY_CLOSE = 'chat_inactivity_close',
   CHAT_AUTO_ASSIGN = 'chat_auto_assign',
   USER_SESSION_EXPIRY = 'user_session_expiry',
+  EMAIL_OUTBOX_PROCESS = 'email_outbox_process',
+  ONBOARDING_CLEANUP = 'onboarding_cleanup',
+  LEAD_REMINDER = 'lead_reminder',
+  COMPANY_TRIAL_WATCH = 'company_trial_watch',
 }
 
 export enum ProcessRunStatus {
@@ -216,7 +220,7 @@ export const CATALOGO: Readonly<Record<ProcessName, ProcessCatalogEntry>> = {
   [ProcessName.ORDERS_EXPIRE_MP_UNPAID]: {
     module: null,
     title: 'Vencimiento de pedidos de Mercado Pago sin pagar',
-    periodSeconds: 30 * MIN,
+    periodSeconds: 5 * MIN,
   },
   [ProcessName.PAYMENT_INBOX_PROCESS]: {
     module: null,
@@ -299,6 +303,22 @@ export const CATALOGO: Readonly<Record<ProcessName, ProcessCatalogEntry>> = {
     title: 'Modo soporte: vencimiento de sesiones y pedidos',
     periodSeconds: 5 * MIN,
   },
+  [ProcessName.EMAIL_OUTBOX_PROCESS]: {
+    module: null,
+    title: 'Cola de correos: envío con reintentos',
+    periodSeconds: 10,
+    recordEverySeconds: 5 * MIN,
+  },
+  [ProcessName.LEAD_REMINDER]: {
+    module: null,
+    title: 'Leads: aviso de los nuevos sin tocar en 24 horas',
+    periodSeconds: HORA,
+  },
+  [ProcessName.COMPANY_TRIAL_WATCH]: {
+    module: null,
+    title: 'Empresas: pruebas por vencer y empresas sin administrador',
+    periodSeconds: DIA,
+  },
   [ProcessName.USER_SESSION_EXPIRY]: {
     module: null,
     title: 'Sesiones de usuario: cierre de las vencidas',
@@ -330,6 +350,11 @@ export const CATALOGO: Readonly<Record<ProcessName, ProcessCatalogEntry>> = {
     title:
       'Chat: asignación automática de las conversaciones que esperan a una persona',
     periodSeconds: MIN,
+  },
+  [ProcessName.ONBOARDING_CLEANUP]: {
+    module: null,
+    title: 'Alta guiada: limpieza de cuentas de altas fallidas o abandonadas',
+    periodSeconds: 10 * MIN,
   },
   [ProcessName.PROCESS_RUN_PURGE]: {
     module: null,

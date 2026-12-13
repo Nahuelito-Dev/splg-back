@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   BadRequestException,
   Body,
@@ -69,7 +70,7 @@ const OWNER_TYPE_PARAM = {
  */
 @ApiTags('Attachments')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN, RoleType.DELIVERY)
-@Controller('attachments')
+@Controller({ path: 'attachments', version: V1_Y_V3 })
 export class AttachmentController {
   constructor(private readonly attachmentsService: AttachmentService) {}
 

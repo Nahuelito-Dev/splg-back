@@ -1,4 +1,5 @@
-import { Body, Controller, Post, Req } from '@nestjs/common';
+import { Body, Controller, Post, Req, Version } from '@nestjs/common';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import type { Request } from 'express';
 import {
   ApiBadRequestResponse,
@@ -126,6 +127,7 @@ export class RegistroController {
   }
 
   @Post('users')
+  @Version(V1_Y_V3)
   // Alguno de los tres para entrar; el servicio exige el del rol que se crea.
   @Permiso(
     'clientes.gestionar',

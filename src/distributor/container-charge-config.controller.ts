@@ -20,7 +20,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 /** Cobro opcional de envases por distribuidora (API v2). */
 @ApiTags('Configuración · Cobro de envases (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'container-charge', version: '2' })
+@Controller({ path: 'container-charge', version: ['2', '3'] })
 export class ContainerChargeConfigController {
   constructor(private readonly settings: ContainerChargeSettingsService) {}
 

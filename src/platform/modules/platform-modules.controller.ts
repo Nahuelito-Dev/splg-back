@@ -5,6 +5,7 @@ import {
   Param,
   ParseUUIDPipe,
   Put,
+  Version,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -34,11 +35,12 @@ const NO_EXISTE =
 @ApiTags('Platform')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'platform/companies', version: '2' })
+@Controller({ path: 'platform/companies', version: ['2', '3'] })
 export class PlatformModulesController {
   constructor(private readonly modulos: CompanyModulesService) {}
 
   @Get(':id/modules')
+  @Version('2')
   @ApiOperation({
     summary: 'Módulos de una empresa',
     description:

@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Controller,
   Get,
@@ -56,7 +57,7 @@ import { esSuperAdminDePlataforma } from '../common/utils/alcance.util';
 @ApiTags('Distributors')
 @ApiBearerAuth()
 @Auth(RoleType.SUPER_ADMIN)
-@Controller('distributor')
+@Controller({ path: 'distributor', version: V1_Y_V3 })
 export class DistributorController {
   constructor(
     private readonly distributorService: DistributorService,

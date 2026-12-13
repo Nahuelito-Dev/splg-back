@@ -32,7 +32,7 @@ describe('DeliveryController — alcance', () => {
     distributorId: 'dB',
     userId: 'u-chofer',
     validated: true,
-    isActive: true,
+    isEnabled: true,
     balance: 0,
     notificationToken: 'token-del-dispositivo',
   } as Delivery;

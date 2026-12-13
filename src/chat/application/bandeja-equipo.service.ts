@@ -17,6 +17,8 @@ import {
 export interface PersonaParaAsignar {
   userId: string;
   fullName: string;
+  /** Para distinguir a dos personas con el mismo nombre. */
+  email?: string;
   /** Foto de perfil firmada; sin foto (o si no se pudo firmar), no viene. */
   photoUrl?: string;
 }
@@ -49,10 +51,12 @@ export class BandejaEquipoService {
    * conversación: la misma regla que valida `assign` (de otra empresa, dado
    * de baja, bloqueado o sin el permiso del canal, no aparece). Una
    * conversación de otra empresa o de un canal que quien pide no atiende → 404.
+   * `conEmail` (v3) suma el correo de cada persona.
    */
   async paraAsignar(
     actor: ActorDeLaBandeja,
     conversationId: string,
+    conEmail = false,
   ): Promise<PersonaParaAsignar[]> {
     const c = await this.acceso.buscar(actor, conversationId);
     const atienden = await this.quienesAtienden(
@@ -65,6 +69,7 @@ export class BandejaEquipoService {
         return {
           userId: p.userId,
           fullName: p.fullName,
+          ...(conEmail && p.email ? { email: p.email } : {}),
           ...(photoUrl ? { photoUrl } : {}),
         };
       }),

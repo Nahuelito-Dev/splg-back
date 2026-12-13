@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'os';
@@ -12,11 +12,16 @@ import {
   ProcessRunStatus,
   RunTrigger,
 } from './domain/process-catalog';
+import { PausasDeProcesos } from './control/pausas-de-procesos';
+import { EstadoPorEmpresaService } from './por-empresa/estado-por-empresa.service';
 import {
   dentroDeCorrida,
   disparoActual,
+  marcarPausada,
   nuevaCorrida,
+  pedidoManual,
   type CorridaEnCurso,
+  type FilaPorEmpresa,
 } from './process-run.context';
 import { sanitizarError } from './domain/sanitizar-error';
 import { ProcessRun } from './entities/process-run.entity';
@@ -82,7 +87,11 @@ export function resolverCierre(
   estado: CorridaEnCurso,
 ): CierreDeCorrida {
   if (estado.skipped) {
-    return { status: ProcessRunStatus.SKIPPED, counters: {}, error: null };
+    return {
+      status: ProcessRunStatus.SKIPPED,
+      counters: estado.paused ? { paused: 1 } : estado.idle ? { idle: 1 } : {},
+      error: null,
+    };
   }
   const { counters, status } = resultadoDeCorrida(valor);
   if (estado.fatal) {
@@ -141,6 +150,8 @@ export class ProcessRunRecorder implements OnModuleInit {
   constructor(
     @InjectRepository(ProcessRun)
     private readonly runs: Repository<ProcessRun>,
+    @Optional() private readonly pausas?: PausasDeProcesos,
+    @Optional() private readonly porEmpresa?: EstadoPorEmpresaService,
   ) {}
 
   static instalado(): ProcessRunRecorder | null {
@@ -164,6 +175,13 @@ export class ProcessRunRecorder implements OnModuleInit {
    *
    * Una corrida disparada desde un request se registra siempre, aun en los
    * procesos con muestreo: es la que alguien va a buscar por su traza.
+   *
+   * Con el proceso en pausa (`process_control`, pausa del proceso entero) `fn`
+   * no se llama: la corrida se cierra `skipped` con `counters.paused = 1` y
+   * devuelve `undefined`, igual que cuando otra instancia tiene el cerrojo.
+   *
+   * Lo que el proceso anotó de cada empresa se publica después de cerrar la
+   * corrida (O2): nunca demora ni rompe al proceso.
    */
   async ejecutar<T>(
     proceso: ProcessName,
@@ -172,13 +190,28 @@ export class ProcessRunRecorder implements OnModuleInit {
     disparo: RunTrigger = disparoActual(),
     requestedBy: string | null = null,
   ): Promise<T> {
+    // Pedida a mano desde el panel: el id ya se le respondió a quien la pidió
+    // y, si es el reintento de una empresa, la corrida es de esa empresa.
+    const manual = disparo === RunTrigger.MANUAL ? pedidoManual() : null;
+    const propio = manual && !manual.tomado ? manual : null;
+    if (propio) {
+      propio.tomado = true;
+      distributorId = distributorId ?? propio.distributorId;
+    }
+    requestedBy = requestedBy ?? manual?.requestedBy ?? null;
+    if (await this.enPausa(proceso)) {
+      fn = () => {
+        marcarPausada();
+        return Promise.resolve(undefined as T);
+      };
+    }
     const clave = `${proceso}:${distributorId ?? ''}:${disparo}`;
     const cadaMs = (CATALOGO[proceso].recordEverySeconds ?? 0) * 1000;
     const inicio = new Date();
     const ultima = this.ultimaApertura.get(clave);
     const estado = nuevaCorrida(proceso, distributorId);
     const heredada = ContextoDeTraza.actual();
-    const runId = randomUUID();
+    const runId = propio?.runId ?? randomUUID();
     const traza: Traza = {
       traceId: heredada?.traceId ?? runId,
       origen: disparo,
@@ -207,13 +240,29 @@ export class ProcessRunRecorder implements OnModuleInit {
       try {
         const valor = await correr();
         await this.rachas(proceso, distributorId, estado);
-        if (estado.fatal) {
-          await this.registrarFalloSuelto(clave, apertura, estado.fatal);
-        }
+        const suelta = estado.fatal
+          ? await this.registrarFalloSuelto(clave, apertura, estado.fatal)
+          : null;
+        await this.publicarSinRegistro(
+          apertura,
+          resolverCierre(valor, estado),
+          estado,
+          suelta,
+        );
         return valor;
       } catch (error) {
         await this.rachas(proceso, distributorId, estado);
-        await this.registrarFalloSuelto(clave, apertura, error);
+        const suelta = await this.registrarFalloSuelto(clave, apertura, error);
+        await this.publicarSinRegistro(
+          apertura,
+          {
+            status: ProcessRunStatus.FAILED,
+            counters: {},
+            error: sanitizarError(errorMessage(error)),
+          },
+          estado,
+          suelta,
+        );
         throw error;
       }
     }
@@ -230,6 +279,7 @@ export class ProcessRunRecorder implements OnModuleInit {
       if (cierre.status === ProcessRunStatus.SKIPPED && cadaMs > 0) {
         await this.soltarMuestreo(clave, ultima, registrada, inicio, cadaMs);
       }
+      this.publicar(registrada, proceso, estado.porEmpresa);
       return valor;
     } catch (error) {
       await this.rachas(proceso, distributorId, estado);
@@ -243,8 +293,72 @@ export class ProcessRunRecorder implements OnModuleInit {
         },
         estado.companies,
       );
+      this.publicar(registrada, proceso, estado.porEmpresa);
       throw error;
     }
+  }
+
+  /** Si el proceso entero está en pausa. Sin lector de pausas (pruebas), nunca. */
+  private async enPausa(proceso: ProcessName): Promise<boolean> {
+    if (!this.pausas) return false;
+    return (await this.pausas.delProceso(proceso)) !== null;
+  }
+
+  /**
+   * Corrida registrada: todas las empresas van al historial y al estado. Si no
+   * se pudo abrir el registro, igual se actualiza el estado.
+   */
+  private publicar(
+    runId: string | null,
+    proceso: ProcessName,
+    filas: readonly FilaPorEmpresa[],
+  ): void {
+    if (!this.porEmpresa || filas.length === 0) return;
+    this.porEmpresa.publicar({
+      proceso,
+      runId,
+      historial: runId ? filas : [],
+      estado: filas,
+    });
+  }
+
+  /**
+   * Tic que el muestreo no registró (D-O2): las empresas que salieron bien no
+   * dejan fila. Las que fallaron sí, siempre: para eso se registra la corrida
+   * (el cortacircuito acota cuántas veces puede pasar). Además se actualiza el
+   * estado de la que volvió a andar o hizo trabajo, que no puede esperar a la
+   * próxima corrida registrada.
+   */
+  private async publicarSinRegistro(
+    apertura: Apertura,
+    cierre: CierreDeCorrida,
+    estado: CorridaEnCurso,
+    yaRegistrada: string | null,
+  ): Promise<void> {
+    if (!this.porEmpresa || estado.porEmpresa.length === 0) return;
+    const fallidas = estado.porEmpresa.filter(
+      (f) => f.estado === 'failed' || f.estado === 'timeout',
+    );
+    const notables = estado.porEmpresa.filter(
+      (f) =>
+        f.estado === 'failed' ||
+        f.estado === 'timeout' ||
+        f.estado === 'partial' ||
+        f.recuperada ||
+        f.actividad,
+    );
+    if (notables.length === 0) return;
+    let runId = yaRegistrada;
+    if (fallidas.length > 0 && !runId) {
+      runId = await this.abrir(apertura);
+      await this.cerrar(runId, apertura.proceso, cierre, estado.companies);
+    }
+    this.porEmpresa.publicar({
+      proceso: apertura.proceso,
+      runId,
+      historial: runId ? fallidas : [],
+      estado: notables,
+    });
   }
 
   /**
@@ -356,15 +470,16 @@ export class ProcessRunRecorder implements OnModuleInit {
     }
   }
 
+  /** Devuelve el id de la corrida si la registró (el muestreo de fallas puede saltearla). */
   private async registrarFalloSuelto(
     clave: string,
     apertura: Apertura,
     error: unknown,
-  ): Promise<void> {
+  ): Promise<string | null> {
     const cadaMs = (CATALOGO[apertura.proceso].recordEverySeconds ?? 0) * 1000;
     const previo = this.ultimoFallo.get(clave);
     if (previo !== undefined && apertura.inicio.getTime() - previo < cadaMs) {
-      return;
+      return null;
     }
     this.ultimoFallo.set(clave, apertura.inicio.getTime());
     const runId = await this.abrir(apertura);
@@ -378,8 +493,12 @@ export class ProcessRunRecorder implements OnModuleInit {
       },
       null,
     );
+    return runId;
   }
 }
+
+/** Metadato que `@ConRegistro` deja en el método: qué proceso corre. */
+export const PROCESO_REGISTRADO = 'splg:proceso-registrado';
 
 /**
  * Registra cada corrida del método como corrida global del proceso. Va debajo
@@ -398,6 +517,12 @@ export function ConRegistro(proceso: ProcessName): MethodDecorator {
         original.apply(this, args),
       );
     } as unknown as typeof descriptor.value;
+    // Para que `ProcesosEjecutables` encuentre el método de cada proceso.
+    Reflect.defineMetadata(
+      PROCESO_REGISTRADO,
+      proceso,
+      descriptor.value as object,
+    );
     return descriptor;
   };
 }

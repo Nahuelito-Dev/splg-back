@@ -20,7 +20,12 @@ describe('ProcessRunController (API v2)', () => {
   let role: RoleType;
 
   beforeAll(async () => {
-    service = { resumen: jest.fn(), listar: jest.fn() };
+    service = {
+      resumen: jest.fn(),
+      listar: jest.fn(),
+      detalle: jest.fn(),
+      detalleV2: jest.fn(),
+    };
     const modulo = await Test.createTestingModule({
       controllers: [ProcessRunController],
       providers: [{ provide: ProcessRunService, useValue: service }],
@@ -98,6 +103,20 @@ describe('ProcessRunController (API v2)', () => {
       limit: 20,
       offset: 0,
     });
+  });
+
+  it.each([
+    ['v2', 'detalleV2', 'detalle'],
+    ['v3', 'detalle', 'detalleV2'],
+  ])('el detalle en %s lo arma %s', async (version, usado, otro) => {
+    service.detalle.mockReset().mockResolvedValue({});
+    service.detalleV2.mockReset().mockResolvedValue({});
+    const runId = '8c2f5b2e-1d3a-4c5b-9e6f-0a1b2c3d4e5f';
+    await request(app.getHttpServer())
+      .get(`/api/${version}/process-runs/${runId}`)
+      .expect(200);
+    expect(service[usado]).toHaveBeenCalledWith(runId);
+    expect(service[otro]).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -30,7 +31,7 @@ import { RoleType } from '../common/constants/role-type.enum';
 @ApiTags('Role')
 @ApiBearerAuth()
 @Auth(RoleType.SUPER_ADMIN)
-@Controller('role')
+@Controller({ path: 'role', version: V1_Y_V3 })
 export class RoleController {
   constructor(private readonly roleService: RoleService) {}
 

@@ -39,10 +39,10 @@ describe('CashCollectionSettingsController', () => {
     controller = new CashCollectionSettingsController(servicio as never);
   });
 
-  it('las rutas son de la API v2', () => {
+  it('las rutas son de las API v2 y v3', () => {
     expect(
       Reflect.getMetadata(VERSION_METADATA, CashCollectionSettingsController),
-    ).toBe('2');
+    ).toEqual(['2', '3']);
     const ruta = (metodo: keyof CashCollectionSettingsController) => {
       const handler = CashCollectionSettingsController.prototype[
         metodo

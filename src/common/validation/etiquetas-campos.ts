@@ -6,6 +6,19 @@
  * (`etiquetas.spec.ts`) falla si un DTO valida un campo que no figura acá.
  */
 export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
+  // Leads de OrixTech.
+  companyName: 'Empresa',
+  discardNote: 'Explicación del descarte',
+  discardReason: 'Motivo del descarte',
+  driversCount: 'Cantidad de choferes',
+  message: 'Mensaje',
+  ordersPerDay: 'Pedidos por día',
+  referrer: 'Sitio de origen',
+  source: 'Origen',
+  utm: 'Datos de la visita',
+  utmCampaign: 'Campaña',
+  utmMedium: 'Medio',
+  utmSource: 'Fuente',
   // Mensajería: chat con la plataforma y tickets (CH1).
   active: 'Activa',
   afterId: 'Tarjeta anterior',
@@ -55,6 +68,7 @@ export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
   assistantName: 'Nombre del asistente',
   assistantAiEnabled: 'Asistente con IA',
   awaiting: 'Esperando a una persona',
+  awaitingAdmin: 'Esperando al administrador',
   assistantRepliesPerConversation:
     'Respuestas del asistente con IA por conversación',
   assistantMonthlyTokenLimit: 'Tokens por mes del asistente con IA',
@@ -93,6 +107,19 @@ export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
   primaryColor: 'Color principal',
   accentColor: 'Color de acento',
   displayName: 'Nombre para mostrar',
+  // Alta guiada de empresas y sus plantillas.
+  company: 'Empresa',
+  firstAdmin: 'Primer administrador',
+  legalName: 'Razón social',
+  templates: 'Plantillas',
+  catalog: 'Plantilla de catálogo',
+  coverageZones: 'Plantilla de zonas',
+  processParams: 'Plantilla de parámetros',
+  modules: 'Módulos',
+  theme: 'Apariencia',
+  payload: 'Contenido',
+  region: 'Región',
+  zones: 'Zonas',
   permissions: 'Permisos',
   staffRoleId: 'Rol de personal',
   // Asistente del chat: base de conocimiento (CH-BOT B2).
@@ -362,6 +389,7 @@ export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
   latitude: 'Latitud',
   accuracyMeters: 'Precisión del GPS',
   agreed: 'Acuerdo con el cliente',
+  leadId: 'Lead',
   leadTimeDays: 'Días de anticipación',
   legajo: 'Legajo',
   legal_name: 'Razón social',
@@ -423,6 +451,9 @@ export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
   paymentMethod: 'Medio de pago',
   paymentStatus: 'Estado del pago',
   paymentTermsDays: 'Plazo de pago (días)',
+  paymentAlias: 'Alias para transferir',
+  paymentCbu: 'CBU para transferir',
+  paymentHolder: 'Titular de la cuenta',
   paymentUrl: 'Enlace de pago',
   pending: 'Pendientes',
   performedAt: 'Fecha de realización',
@@ -467,8 +498,12 @@ export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
   quantityFull: 'Cantidad de llenos',
   quantityPerMonth: 'Cantidad por mes',
   radiusStepsKm: 'Escalones de radio (km)',
+  action: 'Acción',
   reason: 'Motivo',
   expiresAt: 'Vencimiento',
+  // Pausa de un proceso automático (monitor O3).
+  publicMessage: 'Mensaje para la empresa',
+  until: 'Vencimiento',
   // Planes y módulos de la plataforma (auditoría).
   planCode: 'Plan',
   planSnapshot: 'Condiciones del plan',

@@ -9,7 +9,23 @@ import {
  * ya se muestra ahí. Una clave `campo:valor` pisa a la del valor suelto.
  */
 export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
+  // Leads de OrixTech.
+  'status:in_review': 'En revisión',
+  'status:contacted': 'Contactado',
+  'status:won': 'Ganado',
+  'source:landing_form': 'Formulario de la landing',
+  'source:whatsapp': 'WhatsApp',
+  'discardReason:not_interested': 'No le interesa',
+  'discardReason:no_budget': 'Sin presupuesto',
+  'discardReason:unreachable': 'No se pudo contactar',
+  'discardReason:out_of_scope': 'Fuera de alcance',
   // Mensajería: tickets de soporte (CH1).
+  'category:processes': 'Procesos',
+  'category:leads': 'Leads',
+  'category:support': 'Soporte',
+  'category:companies': 'Empresas',
+  'category:integrations': 'Integraciones',
+  'category:operations': 'Operación',
   'category:billing': 'Facturación',
   'category:technical': 'Técnico',
   'category:module': 'Módulos',
@@ -20,8 +36,16 @@ export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
   'priority:normal': 'Normal',
   'priority:high': 'Alta',
   'priority:urgent': 'Urgente',
+  'kind:catalog': 'Catálogo',
+  'kind:coverage_zones': 'Zonas de cobertura',
+  'kind:process_params': 'Parámetros de procesos',
   'status:new': 'Nuevo',
   'status:waiting_company': 'Esperando a la empresa',
+  // Monitor de procesos: qué pasó con una empresa en una corrida.
+  'status:timeout': 'Tardó demasiado',
+  'status:locked': 'Ocupada por otra instancia',
+  'status:circuit_open': 'Pausa automática',
+  'status:paused': 'En pausa',
   'scope:platform_reply': 'Respuesta rápida del soporte',
   'scope:auto_reply': 'Respuesta automática',
   // Bandeja de la empresa (CH3).
@@ -316,6 +340,8 @@ export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
   payment: 'Cobro de Mercado Pago',
   payment_external_refund: 'Devolución de Mercado Pago',
   payment_fee: 'Comisión de Mercado Pago',
+  email_outbox_process: 'Envío de correos de la cola',
+  onboarding_cleanup: 'Limpieza de cuentas del alta guiada',
   payment_inbox_process: 'Procesamiento de pagos recibidos',
   payment_inbox_purge: 'Limpieza de pagos recibidos',
   payment_refund: 'Devolución a cliente',
@@ -434,6 +460,8 @@ export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
   'minutes:120': '120 minutos',
   support_session_expiry: 'Vencimiento de sesiones de soporte',
   user_session_expiry: 'Cierre de sesiones de usuario vencidas',
+  lead_reminder: 'Leads nuevos sin tocar',
+  company_trial_watch: 'Pruebas por vencer y empresas sin administrador',
   support_housekeeping: 'Mantenimiento del soporte (chats y tickets)',
   assistant_ai_sweep: 'Asistente con IA: mensajes sin atender',
   'scope:personal_data': 'Datos personales',

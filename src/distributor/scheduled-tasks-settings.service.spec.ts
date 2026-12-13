@@ -1,8 +1,10 @@
 import { ScheduledTasksSettingsService } from './scheduled-tasks-settings.service';
 import { ModuleConfigService } from './module-config.service';
+import { TechnicalSettingsService } from './technical-settings/technical-settings.service';
 import { RedisService } from '../redis/redis.service';
 import { ConfigurableProcess } from './entities/module-config.entity';
 import {
+  FRECUENCIAS_POR_DEFECTO,
   scheduledTasksDesde,
   scheduledTasksPorDefecto,
 } from './scheduled-tasks-settings';
@@ -46,12 +48,54 @@ function entorno() {
       },
     ),
   };
+  const general: Record<string, number> = {};
+  const propios: Record<string, Record<string, number>> = {};
+  const cambiar = async (cambio: () => void) => {
+    cambio();
+    await redis.incr('technical-settings:gen');
+  };
+  const tecnicos = {
+    vigentes: jest.fn((d: string) =>
+      Promise.resolve({
+        valores: { ...FRECUENCIAS_POR_DEFECTO, ...general, ...propios[d] },
+        updatedAt: null,
+        updatedByUserId: null,
+      }),
+    ),
+    generacion: jest.fn(async () =>
+      String((await redis.get('technical-settings:gen')) ?? 0),
+    ),
+    fijar: jest.fn(
+      (
+        cambios: Array<{ key: string; distributorId: string; value: number }>,
+      ) =>
+        cambios.length === 0
+          ? Promise.resolve()
+          : cambiar(() => {
+              for (const c of cambios) {
+                (propios[c.distributorId] ??= {})[c.key.split('.')[1]] =
+                  c.value;
+              }
+            }),
+    ),
+  };
+  const fijarGeneral = (valores: Record<string, number>) =>
+    cambiar(() => Object.assign(general, valores));
   const nuevaInstancia = () =>
     new ScheduledTasksSettingsService(
       configs as unknown as ModuleConfigService,
       redis as unknown as RedisService,
+      tecnicos as unknown as TechnicalSettingsService,
     );
-  return { claves, ttls, redis, configs, nuevaInstancia };
+  return {
+    claves,
+    ttls,
+    redis,
+    configs,
+    tecnicos,
+    fijarGeneral,
+    nuevaInstancia,
+  };
 }
 
 describe('ScheduledTasksSettingsService (CU-173)', () => {
@@ -65,19 +109,19 @@ describe('ScheduledTasksSettingsService (CU-173)', () => {
   });
   afterEach(() => jest.useRealTimers());
 
-  it('los valores por omisión son los que regían: 60 s, 10 min, 2 h, 1 h y las 8', () => {
+  it('los valores por omisión: 60 s, 10 min, 2 h, 15 min y las 8', () => {
     expect(scheduledTasksPorDefecto()).toEqual({
       dispatchRetrySeconds: 60,
       reservationActivationSeconds: 600,
       unpaidReservationExpirySeconds: 7200,
-      unpaidMercadoPagoExpirySeconds: 3600,
+      unpaidMercadoPagoExpirySeconds: 900,
       fleetAlertHour: 8,
     });
   });
 
   describe('distribuidorasQueCorren', () => {
     it('con el intervalo configurado igual al tic corre siempre y no usa marcas', async () => {
-      await service.guardar('d1', { dispatchRetrySeconds: 15 }, 'u1');
+      await e.fijarGeneral({ dispatchRetrySeconds: 15 });
       const corren = await service.distribuidorasQueCorren(
         'dispatchRetrySeconds',
         ['d1', 'd2'],
@@ -86,8 +130,12 @@ describe('ScheduledTasksSettingsService (CU-173)', () => {
       expect(e.redis.setIfAbsentMs).not.toHaveBeenCalled();
     });
 
-    it('con intervalo mayor le toca si no hay marca; la deja con vencimiento medio tic antes del intervalo y bajo la generación', async () => {
-      await service.guardar('d1', { dispatchRetrySeconds: 60 }, 'u1');
+    it('con intervalo mayor le toca si no hay marca; la deja con vencimiento medio tic antes del intervalo y con el intervalo en la clave', async () => {
+      await service.guardarDeLaPlataforma(
+        'd1',
+        { dispatchRetrySeconds: 60 },
+        'u1',
+      );
 
       const corren = await service.distribuidorasQueCorren(
         'dispatchRetrySeconds',
@@ -96,13 +144,17 @@ describe('ScheduledTasksSettingsService (CU-173)', () => {
 
       expect([...corren]).toEqual(['d1']);
       expect(e.redis.setIfAbsentMs).toHaveBeenCalledWith(
-        'scheduled-task:dispatchRetrySeconds:d1:1',
+        'scheduled-task:dispatchRetrySeconds:d1:60',
         60_000 - 7_500,
       );
     });
 
     it('no le toca mientras la marca siga viva', async () => {
-      await service.guardar('d1', { dispatchRetrySeconds: 60 }, 'u1');
+      await service.guardarDeLaPlataforma(
+        'd1',
+        { dispatchRetrySeconds: 60 },
+        'u1',
+      );
       await service.distribuidorasQueCorren('dispatchRetrySeconds', ['d1']);
 
       const segundo = await service.distribuidorasQueCorren(
@@ -113,7 +165,11 @@ describe('ScheduledTasksSettingsService (CU-173)', () => {
     });
 
     it('cada distribuidora se decide una sola vez aunque venga repetida', async () => {
-      await service.guardar('d1', { dispatchRetrySeconds: 60 }, 'u1');
+      await service.guardarDeLaPlataforma(
+        'd1',
+        { dispatchRetrySeconds: 60 },
+        'u1',
+      );
       await service.distribuidorasQueCorren('dispatchRetrySeconds', [
         'd1',
         'd1',
@@ -122,7 +178,7 @@ describe('ScheduledTasksSettingsService (CU-173)', () => {
     });
 
     it('la marca es por tarea y por distribuidora', async () => {
-      await service.guardar(
+      await service.guardarDeLaPlataforma(
         'd1',
         {
           reservationActivationSeconds: 600,
@@ -141,15 +197,19 @@ describe('ScheduledTasksSettingsService (CU-173)', () => {
           (c) => c[0],
         ),
       ).toEqual([
-        'scheduled-task:reservationActivationSeconds:d1:1',
-        'scheduled-task:unpaidReservationExpirySeconds:d1:1',
+        'scheduled-task:reservationActivationSeconds:d1:600',
+        'scheduled-task:unpaidReservationExpirySeconds:d1:7200',
       ]);
     });
   });
 
   describe('liberarMarca', () => {
     it('borra la marca de esa distribuidora: no pierde un intervalo entero', async () => {
-      await service.guardar('d1', { dispatchRetrySeconds: 60 }, 'u1');
+      await service.guardarDeLaPlataforma(
+        'd1',
+        { dispatchRetrySeconds: 60 },
+        'u1',
+      );
       await service.distribuidorasQueCorren('dispatchRetrySeconds', ['d1']);
 
       await service.liberarMarca('dispatchRetrySeconds', 'd1');
@@ -162,80 +222,78 @@ describe('ScheduledTasksSettingsService (CU-173)', () => {
     });
   });
 
-  describe('generación (varias instancias)', () => {
-    it('guardar sube la generación y descarta la marca de la generación anterior', async () => {
-      await service.guardar('d1', { dispatchRetrySeconds: 60 }, 'u1');
-      await service.distribuidorasQueCorren('dispatchRetrySeconds', ['d1']);
-      expect(e.claves.has('scheduled-task:dispatchRetrySeconds:d1:1')).toBe(
-        true,
-      );
-
-      await service.guardar('d1', { dispatchRetrySeconds: 120 }, 'u1');
-
-      expect(e.claves.get('scheduled-task:gen:d1')).toBe('2');
-      expect(e.claves.has('scheduled-task:dispatchRetrySeconds:d1:1')).toBe(
-        false,
-      );
-    });
-
-    it('un PUT en una instancia: el tic de OTRA con la caché vieja respeta el intervalo nuevo', async () => {
+  describe('cambios en caliente (varias instancias)', () => {
+    it('un cambio en una instancia: el tic de OTRA con la copia vieja respeta el intervalo nuevo', async () => {
       const a = e.nuevaInstancia();
       const b = e.nuevaInstancia();
-      // B carga la configuración vieja (por omisión) en su caché.
       expect((await b.obtener('d1')).dispatchRetrySeconds).toBe(60);
 
-      await a.guardar('d1', { dispatchRetrySeconds: 120 }, 'u1');
+      await a.guardarDeLaPlataforma('d1', { dispatchRetrySeconds: 120 }, 'u1');
 
-      // Sin esperar el minuto de la caché de B: ve la generación nueva y relee.
       expect((await b.obtener('d1')).dispatchRetrySeconds).toBe(120);
-      const primero = await b.distribuidorasQueCorren('dispatchRetrySeconds', [
-        'd1',
-      ]);
-      const segundo = await b.distribuidorasQueCorren('dispatchRetrySeconds', [
-        'd1',
-      ]);
-      expect([...primero]).toEqual(['d1']);
-      expect(segundo.size).toBe(0);
+      const corre = () =>
+        b.distribuidorasQueCorren('dispatchRetrySeconds', ['d1']);
+      expect([...(await corre())]).toEqual(['d1']);
+      expect((await corre()).size).toBe(0);
     });
 
-    it('una marca creada con la configuración vieja después del PUT no frena el intervalo nuevo', async () => {
-      const a = e.nuevaInstancia();
-      const b = e.nuevaInstancia();
-      await a.guardar('d1', { dispatchRetrySeconds: 60 }, 'u1');
-      await b.obtener('d1');
-
-      await a.guardar('d1', { dispatchRetrySeconds: 30 }, 'u1');
-      // Un tic en curso de B escribe una marca bajo la generación vieja (1).
-      e.claves.set('scheduled-task:dispatchRetrySeconds:d1:1', '1');
-
-      const corren = await b.distribuidorasQueCorren('dispatchRetrySeconds', [
+    it('la marca del intervalo anterior no frena al nuevo', async () => {
+      await service.distribuidorasQueCorren('dispatchRetrySeconds', ['d1']);
+      await service.guardarDeLaPlataforma(
         'd1',
-      ]);
+        { dispatchRetrySeconds: 30 },
+        'u1',
+      );
+      const corren = await service.distribuidorasQueCorren(
+        'dispatchRetrySeconds',
+        ['d1'],
+      );
       expect([...corren]).toEqual(['d1']);
+    });
+
+    it('el valor general alcanza a todas las empresas sin valor propio', async () => {
+      await service.guardarDeLaPlataforma(
+        'd1',
+        { dispatchRetrySeconds: 45 },
+        'u1',
+      );
+      await service.obtener('d2');
+
+      await e.fijarGeneral({ dispatchRetrySeconds: 30 });
+
+      expect((await service.obtener('d1')).dispatchRetrySeconds).toBe(45);
+      expect((await service.obtener('d2')).dispatchRetrySeconds).toBe(30);
+    });
+
+    it('la excepción de una empresa no cambia ni adelanta el ciclo de otra', async () => {
+      await service.distribuidorasQueCorren('dispatchRetrySeconds', ['d2']);
+      await service.guardarDeLaPlataforma(
+        'd1',
+        { dispatchRetrySeconds: 30 },
+        'u1',
+      );
+      expect((await service.obtener('d2')).dispatchRetrySeconds).toBe(60);
+      const otra = await service.distribuidorasQueCorren(
+        'dispatchRetrySeconds',
+        ['d2'],
+      );
+      expect(otra.size).toBe(0);
     });
   });
 
-  describe('guardar', () => {
-    it('guarda sólo lo que vino, con quién modificó', async () => {
-      await service.guardar(
+  describe('lo que fija la empresa: la hora del aviso', () => {
+    it('guarda sólo la hora, con quién la modificó', async () => {
+      const r = await service.guardarHoraDeLaEmpresa(
         'd1',
-        {
-          dispatchRetrySeconds: 45,
-          fleetAlertHour: undefined,
-          reservationActivationSeconds: null as unknown as undefined,
-        },
-        'u1',
+        { fleetAlertHour: 20 },
+        'admin',
       );
-      const guardado = (
-        e.configs.guardar.mock.calls as unknown as Array<
-          [string, ConfigurableProcess, Record<string, unknown>, string]
-        >
-      )[0];
-      expect(guardado[2]).toStrictEqual({ dispatchRetrySeconds: 45 });
-    });
-
-    it('lo que falta se lee con su valor por omisión', async () => {
-      const r = await service.guardar('d1', { fleetAlertHour: 20 }, 'u1');
+      expect(e.configs.guardar).toHaveBeenCalledWith(
+        'd1',
+        ConfigurableProcess.SCHEDULED_TASKS,
+        { fleetAlertHour: 20 },
+        'admin',
+      );
       expect(r).toMatchObject({
         dispatchRetrySeconds: 60,
         fleetAlertHour: 20,
@@ -243,38 +301,29 @@ describe('ScheduledTasksSettingsService (CU-173)', () => {
       });
     });
 
-    it('un PUT sin campos restablece: isDefault true', async () => {
-      await service.guardar('d1', { fleetAlertHour: 20 }, 'u1');
-      const r = await service.guardar('d1', {}, 'u1');
+    it('sin hora en el cuerpo no escribe nada', async () => {
+      const r = await service.guardarHoraDeLaEmpresa('d1', {}, 'admin');
+      expect(e.configs.guardar).not.toHaveBeenCalled();
       expect(r.isDefault).toBe(true);
-      expect(r.fleetAlertHour).toBe(8);
     });
 
-    it('si todo lo guardado coincide con los valores por omisión, isDefault es true', async () => {
-      const r = await service.guardar(
+    it('otra instancia ve la hora nueva sin esperar el minuto', async () => {
+      const b = e.nuevaInstancia();
+      await b.obtener('d1');
+      await service.guardarHoraDeLaEmpresa(
         'd1',
-        { dispatchRetrySeconds: 60, fleetAlertHour: 8 },
-        'u1',
+        { fleetAlertHour: 6 },
+        'admin',
       );
-      expect(r.isDefault).toBe(true);
+      expect((await b.obtener('d1')).fleetAlertHour).toBe(6);
     });
   });
 
-  describe('v1 congelada y configuración de plataforma (E3)', () => {
-    it('v1 acepta las frecuencias vigentes y conserva la hora de la empresa', async () => {
-      await service.guardarDeLaPlataforma(
-        'd1',
-        { dispatchRetrySeconds: 60, unpaidMercadoPagoExpirySeconds: 3600 },
-        'super',
-      );
+  describe('rutas anteriores a la v3', () => {
+    it('v1 acepta las frecuencias vigentes y guarda sólo la hora', async () => {
+      await e.fijarGeneral({ unpaidMercadoPagoExpirySeconds: 3600 });
       const r = await service.guardarDeLaEmpresaV1(
         'd1',
-        { dispatchRetrySeconds: 60, fleetAlertHour: 20 },
-        'admin',
-      );
-      expect(e.configs.guardar).toHaveBeenLastCalledWith(
-        'd1',
-        ConfigurableProcess.SCHEDULED_TASKS,
         {
           dispatchRetrySeconds: 60,
           unpaidMercadoPagoExpirySeconds: 3600,
@@ -282,19 +331,17 @@ describe('ScheduledTasksSettingsService (CU-173)', () => {
         },
         'admin',
       );
-      expect(r).toMatchObject({
-        dispatchRetrySeconds: 60,
-        fleetAlertHour: 20,
-      });
+      expect(e.configs.guardar).toHaveBeenCalledWith(
+        'd1',
+        ConfigurableProcess.SCHEDULED_TASKS,
+        { fleetAlertHour: 20 },
+        'admin',
+      );
+      expect(e.tecnicos.fijar).not.toHaveBeenCalled();
+      expect(r.fleetAlertHour).toBe(20);
     });
 
-    it('v1 rechaza una frecuencia distinta de la vigente con un código estable', async () => {
-      await service.guardarDeLaPlataforma(
-        'd1',
-        { dispatchRetrySeconds: 60 },
-        'super',
-      );
-
+    it('v1 rechaza una frecuencia distinta de la vigente y no escribe', async () => {
       await expect(
         service.guardarDeLaEmpresaV1(
           'd1',
@@ -309,71 +356,29 @@ describe('ScheduledTasksSettingsService (CU-173)', () => {
           code: 'SCHEDULED_TASKS_PLATFORM_OWNED',
         },
       });
-      expect(e.configs.guardar).toHaveBeenCalledTimes(1);
+      expect(e.configs.guardar).not.toHaveBeenCalled();
     });
 
-    it('la plataforma actualiza las frecuencias por merge y conserva la hora de la empresa', async () => {
-      await service.guardarDeLaPlataforma(
-        'd1',
-        { reservationActivationSeconds: 900 },
-        'super',
-      );
-      await service.guardarHoraDeLaEmpresa(
-        'd1',
-        { fleetAlertHour: 6 },
-        'admin',
-      );
+    it('v2 de la plataforma: deja como excepción sólo lo que cambia y no toca la hora', async () => {
       const r = await service.guardarDeLaPlataforma(
         'd1',
-        { dispatchRetrySeconds: 45 },
-        'super',
-      );
-      expect(e.configs.guardar).toHaveBeenLastCalledWith(
-        'd1',
-        ConfigurableProcess.SCHEDULED_TASKS,
         {
-          fleetAlertHour: 6,
           dispatchRetrySeconds: 45,
-          reservationActivationSeconds: 900,
-        },
+          reservationActivationSeconds: 600,
+          fleetAlertHour: 22,
+        } as never,
         'super',
       );
-      expect(r.reservationActivationSeconds).toBe(900);
-      expect(r.fleetAlertHour).toBe(6);
-    });
-
-    it('la empresa conserva las frecuencias de plataforma cuando sólo cambia su hora', async () => {
-      await service.guardarDeLaPlataforma(
-        'd1',
-        { reservationActivationSeconds: 900 },
-        'super',
-      );
-
-      const r = await service.guardarHoraDeLaEmpresa(
-        'd1',
-        { fleetAlertHour: 6 },
-        'admin',
-      );
-
-      expect(r).toMatchObject({
-        reservationActivationSeconds: 900,
-        fleetAlertHour: 6,
-      });
-    });
-
-    it('la plataforma no toca la hora del aviso aunque se la pasen', async () => {
-      await service.guardar('d1', { fleetAlertHour: 6 }, 'admin');
-      await service.guardarDeLaPlataforma(
-        'd1',
-        { fleetAlertHour: 22 } as never,
-        'super',
-      );
-      expect(e.configs.guardar).toHaveBeenLastCalledWith(
-        'd1',
-        ConfigurableProcess.SCHEDULED_TASKS,
-        { fleetAlertHour: 6 },
-        'super',
-      );
+      expect(e.tecnicos.fijar).toHaveBeenCalledWith([
+        expect.objectContaining({
+          key: 'scheduled_tasks.dispatchRetrySeconds',
+          distributorId: 'd1',
+          value: 45,
+          actorUserId: 'super',
+        }),
+      ]);
+      expect(e.configs.guardar).not.toHaveBeenCalled();
+      expect(r).toMatchObject({ dispatchRetrySeconds: 45, fleetAlertHour: 8 });
     });
   });
 
@@ -390,7 +395,7 @@ describe('ScheduledTasksSettingsService (CU-173)', () => {
   it('esLaHoraDelAvisoDeFlota compara con la hora configurada (8 por omisión)', async () => {
     expect(await service.esLaHoraDelAvisoDeFlota('d1', 8)).toBe(true);
     expect(await service.esLaHoraDelAvisoDeFlota('d1', 9)).toBe(false);
-    await service.guardar('d2', { fleetAlertHour: 20 }, 'u1');
+    await service.guardarHoraDeLaEmpresa('d2', { fleetAlertHour: 20 }, 'u1');
     expect(await service.esLaHoraDelAvisoDeFlota('d2', 20)).toBe(true);
   });
 

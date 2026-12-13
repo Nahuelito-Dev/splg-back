@@ -9,9 +9,11 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  HttpException,
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { asegurarUidVinculable } from '../firebase/vinculo-de-uid';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   Repository,
@@ -110,7 +112,8 @@ function codigoDeLaBase(error: unknown): string | undefined {
 export interface DatosDeUsuarioNuevo {
   email: string;
   fullName: string;
-  phoneNumber: string;
+  /** Sin teléfono sólo el primer admin del alta guiada: lo completa después. */
+  phoneNumber?: string;
   firebaseUid: string;
   roleId: string;
 }
@@ -179,11 +182,16 @@ export class UsersService {
     }
   }
 
-  /** La fila del usuario, dentro de la transacción del alta. */
-  crearEnTransaccion(
+  /**
+   * La fila del usuario, dentro de la transacción del alta. Con el lock del
+   * uid tomado (`asegurarUidVinculable`): si la limpieza del alta guiada borró
+   * esa cuenta mientras tanto, 409 y no se crea la fila.
+   */
+  async crearEnTransaccion(
     manager: EntityManager,
     datos: DatosDeUsuarioNuevo,
   ): Promise<User> {
+    await asegurarUidVinculable(manager, this.redisService, datos.firebaseUid);
     const repo = manager.getRepository(User);
     return repo.save(
       repo.create({
@@ -475,16 +483,31 @@ export class UsersService {
       const resultado = await auditContext.run(
         { userId, ip: null, distributorId: null },
         () =>
-          this.dataSource.transaction((manager) =>
-            manager.update(
+          this.dataSource.transaction(async (manager) => {
+            await asegurarUidVinculable(
+              manager,
+              this.redisService,
+              firebaseUid,
+            );
+            return manager.update(
               User,
               { userId, firebaseUid: IsNull() },
               { firebaseUid },
-            ),
-          ),
+            );
+          }),
       );
       return resultado.affected === 1;
     } catch (error) {
+      if (
+        error instanceof HttpException &&
+        (error.getResponse() as { code?: string }).code ===
+          CODIGOS_DE_ERROR.FIREBASE_ACCOUNT_DELETED
+      ) {
+        this.logger.warn(
+          `La cuenta de Firebase ${firebaseUid} se borró: no se vincula a ${userId}`,
+        );
+        return false;
+      }
       if (codigoDeLaBase(error) !== UNICO_VIOLADO) throw error;
       this.logger.warn(
         `El uid de Firebase ${firebaseUid} ya es de otra cuenta: no se vincula a ${userId}`,
@@ -1259,6 +1282,46 @@ export class UsersService {
     }
 
     return user;
+  }
+
+  /**
+   * Correos de los administradores generales en actividad (no bloqueados ni
+   * dados de baja, con correo cargado): el equipo de la plataforma.
+   */
+  async emailsDeSuperAdmins(): Promise<string[]> {
+    const usuarios = await this.userRepository
+      .createQueryBuilder('u')
+      .innerJoin('u.role', 'r')
+      .where('r.type = :tipo', { tipo: RoleType.SUPER_ADMIN })
+      .andWhere('u.blocked = false')
+      .andWhere('u.email IS NOT NULL')
+      .getMany();
+    return [...new Set(usuarios.flatMap((u) => (u.email ? [u.email] : [])))];
+  }
+
+  /** `true` si es un administrador general en actividad (sin baja ni bloqueo). */
+  async esSuperAdminActivo(userId: string): Promise<boolean> {
+    return (
+      (await this.userRepository
+        .createQueryBuilder('u')
+        .innerJoin('u.role', 'r')
+        .where('u.userId = :userId', { userId })
+        .andWhere('r.type = :tipo', { tipo: RoleType.SUPER_ADMIN })
+        .andWhere('u.blocked = false')
+        .getCount()) > 0
+    );
+  }
+
+  /** Los administradores generales en actividad, ordenados por nombre. */
+  async superAdminsActivos(): Promise<User[]> {
+    return this.userRepository
+      .createQueryBuilder('u')
+      .innerJoin('u.role', 'r')
+      .where('r.type = :tipo', { tipo: RoleType.SUPER_ADMIN })
+      .andWhere('u.blocked = false')
+      .orderBy('u.fullName', 'ASC')
+      .addOrderBy('u.userId', 'ASC')
+      .getMany();
   }
 
   /** El tipo de rol de cada usuario (los que no existen no aparecen). */

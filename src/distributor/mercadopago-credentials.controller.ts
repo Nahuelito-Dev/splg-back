@@ -26,7 +26,10 @@ const FALTA_DISTRIBUIDORA =
 /** Cuenta de Mercado Pago propia de la distribuidora (API v2). */
 @ApiTags('Distributors')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'distributor/mercadopago-credentials', version: '2' })
+@Controller({
+  path: 'distributor/mercadopago-credentials',
+  version: ['2', '3'],
+})
 export class MercadoPagoCredentialsController {
   constructor(private readonly credentials: MercadoPagoCredentialsService) {}
 

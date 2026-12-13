@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -71,7 +72,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
  */
 @ApiTags('Stock')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('stock')
+@Controller({ path: 'stock', version: V1_Y_V3 })
 export class StockController {
   constructor(
     private readonly queries: StockQueryService,

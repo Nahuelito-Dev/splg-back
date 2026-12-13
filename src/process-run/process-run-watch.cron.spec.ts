@@ -10,6 +10,8 @@ import {
 import { ProcessHealth, ProcessName } from './domain/process-catalog';
 import { ProcessRun } from './entities/process-run.entity';
 import { ProcessRunService } from './process-run.service';
+import type { PausasDeProcesos } from './control/pausas-de-procesos';
+import type { RedisService } from '../redis/redis.service';
 import { ProcessRunWatchCron } from './process-run-watch.cron';
 
 const AHORA = new Date('2026-11-03T15:00:00Z'); // 12:00 en Argentina
@@ -23,6 +25,7 @@ function armar(
     salud: ProcessHealth;
     error?: string;
   }>,
+  pausas: Array<{ process: ProcessName; distributorId: string | null }> = [],
 ) {
   const qb = {
     update: jest.fn().mockReturnThis(),
@@ -37,6 +40,10 @@ function armar(
     query: jest.fn().mockResolvedValue([[], 5]),
   };
   const service = {
+    avisosGuardados: jest.fn((claves: string[]) =>
+      Promise.resolve(new Set(claves.filter((c) => bandeja.has(c)))),
+    ),
+    cortes: jest.fn().mockResolvedValue([]),
     estados: jest.fn().mockResolvedValue(
       estados.map((e) => ({
         ...e,
@@ -69,7 +76,22 @@ function armar(
       },
     ]),
   };
-  const events = { emit: jest.fn() };
+  // La bandeja: guarda cada aviso que se pide, por su clave.
+  const bandeja = new Set<string>();
+  const events = {
+    emit: jest.fn((_nombre: string, e: NotificarAdminEvent) => {
+      bandeja.add(e.dedupeKey);
+      return true;
+    }),
+  };
+  const memoria = new Map<string, string>();
+  const redis = {
+    get: jest.fn((k: string) => Promise.resolve(memoria.get(k) ?? null)),
+    setex: jest.fn((k: string, _ttl: number, v: string) => {
+      memoria.set(k, v);
+      return Promise.resolve();
+    }),
+  };
   const config = { get: jest.fn((_k: string, d: number) => d) };
   const cron = new ProcessRunWatchCron(
     repo as unknown as Repository<ProcessRun>,
@@ -77,8 +99,12 @@ function armar(
     distributors as unknown as DistributorService,
     events as unknown as EventEmitter2,
     config as unknown as ConfigService,
+    {
+      vigentes: () => Promise.resolve(pausas),
+    } as unknown as PausasDeProcesos,
+    redis as unknown as RedisService,
   );
-  return { cron, repo, events, qb };
+  return { cron, repo, events, qb, service, redis, bandeja };
 }
 
 const eventoDe = (events: { emit: jest.Mock }) =>
@@ -252,6 +278,37 @@ describe('ProcessRunWatchCron', () => {
     },
   );
 
+  it('en pausa no es atraso ni falla: no avisa del proceso pausado ni de la empresa pausada, y sí de lo demás', async () => {
+    const { cron, events } = armar(
+      [
+        {
+          proceso: ProcessName.REPURCHASE_ANTICIPATE,
+          distributorId: null,
+          salud: ProcessHealth.LATE,
+        },
+        {
+          proceso: ProcessName.CYLINDER_RECOVERY,
+          distributorId: 'd1',
+          salud: ProcessHealth.FAILED,
+        },
+        {
+          proceso: ProcessName.CYLINDER_RECOVERY,
+          distributorId: 'd2',
+          salud: ProcessHealth.FAILED,
+        },
+      ],
+      [
+        { process: ProcessName.REPURCHASE_ANTICIPATE, distributorId: null },
+        { process: ProcessName.CYLINDER_RECOVERY, distributorId: 'd1' },
+      ],
+    );
+    const r = await cron.vigilar(AHORA);
+    expect(r.alerts).toBe(1);
+    expect(emitidos(events).map(([, , clave]) => clave)).toEqual([
+      expect.stringContaining('cylinder_recovery:d2'),
+    ]);
+  });
+
   it('no se avisa a sí misma', async () => {
     const { cron, events } = armar([
       {
@@ -262,6 +319,163 @@ describe('ProcessRunWatchCron', () => {
     ]);
     await cron.vigilar(AHORA);
     expect(events.emit).not.toHaveBeenCalled();
+  });
+
+  describe('cortes del servidor y resumen (A4, A5)', () => {
+    const procesosConFalla = (n: number) =>
+      [
+        ProcessName.FLEET_ALERTS,
+        ProcessName.STOCK_LOW_ALERT,
+        ProcessName.REPURCHASE_ANTICIPATE,
+        ProcessName.DOCUMENT_READING,
+        ProcessName.DRIVER_CASH_ALERT,
+        ProcessName.IMPORT_CLEANUP,
+        ProcessName.LEAD_REMINDER,
+        ProcessName.FINANCE_RECONCILIATION,
+        ProcessName.STOCK_RECONCILIATION,
+        ProcessName.INSURANCE_ALERTS,
+      ]
+        .slice(0, n)
+        .map((proceso) => ({
+          proceso,
+          distributorId: null,
+          salud: ProcessHealth.FAILED,
+        }));
+
+    it('un corte avisa una sola vez como server_gap, con desde/hasta en hora argentina y la duración', async () => {
+      const { cron, events, service } = armar([]);
+      service.cortes.mockResolvedValue([
+        {
+          desde: new Date('2026-11-03T02:00:00Z'),
+          hasta: new Date('2026-11-03T12:05:00Z'),
+        },
+      ]);
+      const r = await cron.vigilar(AHORA);
+      expect(r.gaps).toBe(1);
+      const e = eventoDe(events);
+      expect(e).toMatchObject({
+        kind: 'server_gap',
+        distributorId: null,
+        title: 'El sistema estuvo sin correr procesos',
+        dedupeKey: 'server-gap:2026-11-03T02:00:00.000Z',
+        link: { entity: 'process-run', id: 'process_run_watch' },
+      });
+      expect(e.body).toContain('02/11/2026 23:00');
+      expect(e.body).toContain('03/11/2026 09:05');
+      expect(e.body).toContain('10 horas y 5 minutos');
+      // La pasada siguiente ve el mismo corte: no se vuelve a pedir.
+      events.emit.mockClear();
+      await cron.vigilar(AHORA);
+      expect(events.emit).not.toHaveBeenCalled();
+    });
+
+    it('un corte que terminó hace más de 24 horas no se avisa; en el borde, sí', async () => {
+      const { cron, events, service } = armar([]);
+      const corte = (hace: number) => ({
+        desde: new Date(AHORA.getTime() - hace - 3600_000),
+        hasta: new Date(AHORA.getTime() - hace),
+      });
+      service.cortes.mockResolvedValue([corte(24 * 3600_000 + 1)]);
+      expect((await cron.vigilar(AHORA)).gaps).toBe(0);
+      expect(events.emit).not.toHaveBeenCalled();
+      service.cortes.mockResolvedValue([corte(24 * 3600_000)]);
+      expect((await cron.vigilar(AHORA)).gaps).toBe(1);
+    });
+
+    it('menos de 4 avisos nuevos salen cada uno por su cuenta', async () => {
+      const { cron, events } = armar(procesosConFalla(3));
+      const r = await cron.vigilar(AHORA);
+      expect(r.alerts).toBe(3);
+      expect(events.emit).toHaveBeenCalledTimes(3);
+    });
+
+    it('4 o más avisos nuevos salen como uno solo con la cantidad y los nombres', async () => {
+      const { cron, events } = armar(procesosConFalla(4));
+      const r = await cron.vigilar(AHORA);
+      expect(r.alerts).toBe(4);
+      expect(events.emit).toHaveBeenCalledTimes(1);
+      const e = eventoDe(events);
+      expect(e.kind).toBe('process_run_alert');
+      expect(e.title).toBe('Procesos automáticos: 4 avisos');
+      expect(e.body).toContain('4 procesos necesitan atención');
+      expect(e.body).toContain('terminó con error');
+      expect(e.dedupeKey).toMatch(
+        /^process-run-resumen:2026-11-03:[0-9a-f]{16}$/,
+      );
+    });
+
+    it('con más de 8 nombres el resumen dice «y N más»', async () => {
+      const { cron, events } = armar(procesosConFalla(10));
+      await cron.vigilar(AHORA);
+      expect(eventoDe(events).body).toContain('; y 2 más.');
+    });
+
+    it('los avisos de una empresa dicen de cuál', async () => {
+      const estados = [
+        ProcessName.CYLINDER_RECOVERY,
+        ProcessName.STOCK_LOW_ALERT,
+        ProcessName.FLEET_ALERTS,
+        ProcessName.LEAD_REMINDER,
+      ].map((proceso) => ({
+        proceso,
+        distributorId: 'd2',
+        salud: ProcessHealth.FAILED,
+      }));
+      const { cron, events } = armar(estados);
+      await cron.vigilar(AHORA);
+      expect(eventoDe(events).body).toContain('de Empresa 2');
+    });
+
+    it('en las pasadas siguientes del día no repite los ya incluidos, pero sí avisa lo nuevo', async () => {
+      const { cron, events, service } = armar(procesosConFalla(4));
+      await cron.vigilar(AHORA);
+      events.emit.mockClear();
+      await cron.vigilar(AHORA);
+      expect(events.emit).not.toHaveBeenCalled();
+      // Aparece uno más: sale solo (uno nuevo no alcanza para resumir).
+      service.estados.mockResolvedValue(
+        procesosConFalla(5).map((e) => ({
+          ...e,
+          ultima: null,
+          ultimaBuena: null,
+        })),
+      );
+      await cron.vigilar(AHORA);
+      expect(events.emit).toHaveBeenCalledTimes(1);
+      expect(eventoDe(events).dedupeKey).toContain(
+        ProcessName.DRIVER_CASH_ALERT,
+      );
+    });
+
+    it('al día siguiente se vuelve a avisar', async () => {
+      const { cron, events } = armar(procesosConFalla(4));
+      await cron.vigilar(AHORA);
+      events.emit.mockClear();
+      await cron.vigilar(new Date(AHORA.getTime() + 24 * 3600_000));
+      expect(events.emit).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([2, 4])(
+      'si el aviso no llegó a guardarse, la pasada siguiente lo vuelve a pedir (%i alertas)',
+      async (n) => {
+        const { cron, events, bandeja } = armar(procesosConFalla(n));
+        await cron.vigilar(AHORA);
+        const pedidos = emitidos(events);
+        events.emit.mockClear();
+        bandeja.clear();
+        await cron.vigilar(AHORA);
+        expect(emitidos(events)).toEqual(pedidos);
+      },
+    );
+
+    it('si Redis no responde avisa igual', async () => {
+      const { cron, events, redis } = armar(procesosConFalla(4));
+      redis.get.mockRejectedValue(new Error('sin conexión'));
+      redis.setex.mockRejectedValue(new Error('sin conexión'));
+      const r = await cron.vigilar(AHORA);
+      expect(r.alerts).toBe(4);
+      expect(events.emit).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('cierra como fallidas las corridas que quedaron en curso más de un día', async () => {

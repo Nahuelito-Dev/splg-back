@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { UserResponseDto } from '../../users/dto/user-response.dto';
 
 /**
@@ -53,3 +53,8 @@ export class DeliveryResponseDto {
   })
   user?: UserResponseDto;
 }
+
+/** El perfil de chofer de la v3: sin `isActive`, que quedó sólo en las versiones congeladas. */
+export class DeliveryResponseV3Dto extends OmitType(DeliveryResponseDto, [
+  'isActive',
+] as const) {}

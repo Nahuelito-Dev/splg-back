@@ -24,7 +24,7 @@ import { Auth } from '../common/decorators/auth.decorator';
 import { SinTimeout } from '../common/decorators/sin-timeout.decorator';
 import { CurrentDistributor } from '../common/decorators/current-distributor.decorator';
 import { CABECERA_TOTAL } from '../common/http/total';
-import { ExportFormat } from './export.types';
+import { ExportFormat, type VersionDeExporte } from './export.types';
 import { ExportsService } from './exports.service';
 import { Permiso } from '../common/decorators/permiso.decorator';
 import { RequiereAlcanceDeSoporte } from '../common/decorators/alcance-de-soporte.decorator';
@@ -83,6 +83,62 @@ export class ExportsController {
     @CurrentDistributor({ required: true }) distributorId: string,
     @Res() res: Response,
   ): Promise<void> {
+    await this.descargar(recurso, parametros, distributorId, res, '2');
+  }
+
+  @Permiso('reportes.ver')
+  @Get(':recurso')
+  @Version('3')
+  @SinTimeout()
+  @ApiOperation({
+    summary: 'Descargar todas las filas de un listado en CSV o Excel',
+    description:
+      'Acepta los mismos filtros que el listado de cada recurso (en su versión actual) y devuelve todas ' +
+      'las filas que los cumplen, no sólo una página. Recursos: pedidos, clientes, ' +
+      'choferes, vehiculos, garrafas, envases, stock-resumen, stock-movimientos, ' +
+      'cajas, movimientos-caja, income-statement, cuentas-corrientes, rendiciones, liquidaciones, ' +
+      'combustible, multas, siniestros, neumaticos, costos-flota, reclamos, ' +
+      'incidencias, ordenes-compra, recepciones, proveedores, legajos, auditoria ' +
+      'y auditoria-datos. El CSV usa `;` y coma decimal, con BOM UTF-8. Un super ' +
+      'admin necesita `X-Distributor`. `limit`, `offset` y `page` se ignoran.',
+  })
+  @ApiParam({ name: 'recurso', example: 'pedidos' })
+  @ApiQuery({
+    name: 'format',
+    required: false,
+    enum: ExportFormat,
+    description: 'Por defecto `csv`',
+  })
+  @ApiProduces(
+    'text/csv',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  )
+  @ApiOkResponse({
+    description:
+      'El archivo, con `Content-Disposition: attachment; filename="<recurso>-<AAAA-MM-DD>.<ext>"`. ' +
+      'El total de filas va en `X-Total-Count`.',
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Formato o filtros inválidos, falta la distribuidora, o hay más filas que el tope (`EXPORT_MAX_ROWS`)',
+  })
+  @ApiNotFoundResponse({ description: 'El recurso no existe' })
+  async exportarActual(
+    @Param('recurso') recurso: string,
+    @Query() parametros: Record<string, unknown>,
+    @CurrentDistributor({ required: true }) distributorId: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.descargar(recurso, parametros, distributorId, res, '3');
+  }
+
+  private async descargar(
+    recurso: string,
+    parametros: Record<string, unknown>,
+    distributorId: string,
+    res: Response,
+    version: VersionDeExporte,
+  ): Promise<void> {
     const corte = new AbortController();
     res.on('close', () => {
       if (!res.writableFinished) corte.abort();
@@ -92,6 +148,7 @@ export class ExportsController {
       parametros,
       distributorId,
       corte.signal,
+      version,
     );
     res.status(200);
     res.setHeader('Content-Type', exporte.tipoDeContenido);

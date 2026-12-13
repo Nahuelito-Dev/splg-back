@@ -22,7 +22,7 @@ const CUERPO_INVALIDO =
 /** Recargo por medio de pago de la distribuidora (API v2). */
 @ApiTags('Configuración · Recargos por medio de pago (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'payment-surcharges', version: '2' })
+@Controller({ path: 'payment-surcharges', version: ['2', '3'] })
 export class PaymentSurchargeConfigController {
   constructor(private readonly recargos: PaymentSurchargeSettingsService) {}
 

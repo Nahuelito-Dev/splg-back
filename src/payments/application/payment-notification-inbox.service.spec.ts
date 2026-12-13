@@ -99,7 +99,15 @@ describe('PaymentNotificationInboxService (M-4)', () => {
     };
     bandeja.delete = jest.fn().mockResolvedValue({ affected: 3 });
 
+    const warn = jest
+      .spyOn(
+        (service as unknown as { logger: { warn: () => void } }).logger,
+        'warn',
+      )
+      .mockImplementation(() => undefined);
     await expect(service.purgarProcesados()).resolves.toBe(3);
+    // Excepción técnica documentada (decisión 6 de C3): cada purga queda en el log.
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('3 aviso(s)'));
 
     const [criterio] = bandeja.delete.mock.calls[0] as [
       { status: string; processedAt: { _value: Date } },

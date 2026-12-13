@@ -1,18 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { AdminService } from '../admin/admin.service';
 import { errorMessage } from '../common/errors/error-message';
 import {
   EVENTO_NOTIFICAR_ADMIN,
   NotificarAdminEvent,
 } from '../common/events/notificar-admin.event';
-import { EmailSenderPort } from '../email/ports/email-sender.port';
-import { EnlacesDeLaApp } from '../email/enlaces-de-la-app';
-import { MarcasDeCorreo } from '../email/marcas-de-correo.service';
 import { AdminGateway } from '../gateways/admin.gateway';
 import { AdminNotificationMapper } from './admin-notifications.mapper';
 import { AdminNotificationsService } from './admin-notifications.service';
-import { correoDelAviso, rutaDelPanelDelAviso } from './aviso-por-correo';
 import { AdminNotification } from './entities/admin-notification.entity';
 
 /** Evento del socket del panel con cada aviso nuevo de la bandeja. */
@@ -30,10 +25,6 @@ export class AdminNotificationsListener {
   constructor(
     private readonly bandeja: AdminNotificationsService,
     private readonly gateway: AdminGateway,
-    private readonly admins: AdminService,
-    private readonly emailSender: EmailSenderPort,
-    private readonly enlaces: EnlacesDeLaApp,
-    private readonly marcas: MarcasDeCorreo,
   ) {}
 
   @OnEvent(EVENTO_NOTIFICAR_ADMIN, { async: true })
@@ -43,7 +34,6 @@ export class AdminNotificationsListener {
       // Repetido: ni socket ni correo, ya se avisó la primera vez.
       if (!aviso) return;
       this.empujarAlPanel(aviso);
-      if (aviso.email) await this.enviarCorreos(aviso);
     } catch (error) {
       this.logger.warn(
         `No se pudo entregar el aviso ${evento.kind} (${evento.dedupeKey}): ${errorMessage(error)}`,
@@ -72,49 +62,5 @@ export class AdminNotificationsListener {
         `No se pudo emitir el aviso ${aviso.notificationId} por el socket: ${errorMessage(error)}`,
       );
     }
-  }
-
-  /**
-   * Un correo por admin activo; si uno falla se registra y no se reintenta. Los
-   * avisos de la plataforma y los dirigidos a una persona no van por correo:
-   * quedan en la bandeja.
-   */
-  private async enviarCorreos(aviso: AdminNotification): Promise<void> {
-    if (!aviso.distributorId || aviso.recipientUserId) return;
-    const destinatarios = await this.admins.emailsDeAdminsActivos(
-      aviso.distributorId,
-    );
-    if (destinatarios.length === 0) return;
-
-    const ruta = rutaDelPanelDelAviso(aviso);
-    // El asunto sale en una sola línea (lo asegura el layout): un salto no se cuela como cabecera.
-    const correo = correoDelAviso(
-      aviso,
-      ruta === null ? null : this.enlaces.panel(ruta),
-      await this.marcas.deDistribuidora(aviso.distributorId),
-    );
-    const resultados = await Promise.allSettled(
-      destinatarios.map((to) =>
-        this.emailSender.send({
-          to,
-          subject: correo.asunto,
-          html: correo.html,
-          text: correo.text,
-          registro: {
-            type: 'ADMIN_NOTIFICATION',
-            distributorId: aviso.distributorId,
-          },
-        }),
-      ),
-    );
-    let enviados = 0;
-    for (const resultado of resultados) {
-      if (resultado.status === 'fulfilled') enviados += 1;
-      else
-        this.logger.warn(
-          `No se pudo mandar el correo del aviso ${aviso.notificationId}: ${errorMessage(resultado.reason)}`,
-        );
-    }
-    if (enviados > 0) await this.bandeja.marcarCorreoEnviado(aviso);
   }
 }

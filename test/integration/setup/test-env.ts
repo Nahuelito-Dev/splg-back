@@ -12,6 +12,7 @@
 import type { Server } from 'http';
 import { HttpAdapterHost } from '@nestjs/core';
 import { Test, TestingModule } from '@nestjs/testing';
+import { SupportReadLogService } from '../../../src/support/application/support-read-log.service';
 import { GlobalExceptionFilter } from '../../../src/common/filters/global-exception.filter';
 import {
   InjectionToken,
@@ -51,10 +52,7 @@ import { CREAR_PROCEDIMIENTOS_DE_CONCILIACION } from '../../../src/migrations/sq
 import { sentenciasDeSaldos } from '../../../src/migrations/sql/saldo-contra-libro';
 import { sentenciasDeTransiciones } from '../../../src/migrations/sql/transiciones-de-estado';
 import { sentenciasDelLote } from '../../../src/migrations/sql/transicion-lote-de-recorrido';
-import {
-  CREAR_ES_CUIL_VALIDO,
-  CREAR_ES_CUIT_VALIDO,
-} from '../../../src/migrations/sql/funciones-cuit';
+import { FUNCIONES_DE_LOS_CHECKS } from '../../../src/migrations/sql/funciones-de-los-checks';
 import {
   AUDIT_ACTION_TYPE_NAMES,
   AuditActionType,
@@ -171,7 +169,7 @@ export async function createTestApp(
     .withDatabase('splg_test')
     .withUsername('test')
     .withPassword('test')
-    // El esquema sale de las entidades (DB_SYNC): los CHECK de CUIT/CUIL usan
+    // El esquema sale de las entidades (DB_SYNC): los CHECK de CUIT, CUIL y CBU usan
     // funciones que sólo crea una migración, y las exclusiones piden btree_gist.
     // Un script de inicio las deja listas antes de que la app sincronice.
     .withCopyContentToContainer([
@@ -185,8 +183,7 @@ export async function createTestApp(
           // dominio. El trigger se prueba en `sin-transferencia-trigger.e2e-spec.ts`,
           // que apaga el bypass con `SET LOCAL` en su propia transacción.
           `ALTER DATABASE splg_test SET splg.bypass_transferencia = 'on';`,
-          `${CREAR_ES_CUIT_VALIDO};`,
-          `${CREAR_ES_CUIL_VALIDO};`,
+          ...FUNCIONES_DE_LOS_CHECKS.map((sql) => `${sql};`),
         ].join('\n'),
         target: '/docker-entrypoint-initdb.d/00-funciones-de-la-base.sql',
       },
@@ -250,7 +247,10 @@ export async function createTestApp(
   });
   // Igual que `main.ts`: los errores de dominio se traducen a HTTP.
   app.useGlobalFilters(
-    new GlobalExceptionFilter(app.get(HttpAdapterHost).httpAdapter),
+    new GlobalExceptionFilter(
+      app.get(HttpAdapterHost).httpAdapter,
+      app.get(SupportReadLogService),
+    ),
   );
   app.useGlobalPipes(crearValidationPipe());
   const cleanup = async () => {

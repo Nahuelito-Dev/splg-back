@@ -103,6 +103,45 @@ describe('InsuranceMapper', () => {
     });
   });
 
+  it('el detalle de la cuota dice cómo pagar: enlace, transferencia o ambos', () => {
+    const con = (extra: object) =>
+      InsuranceMapper.installmentDetail(
+        cuota(1, {
+          policy: {
+            carId: 'c1',
+            policyNumber: 'N1',
+            insurerId: 'i1',
+            insurer: {
+              ...insurer,
+              paymentUrl: null,
+              paymentAlias: null,
+              paymentCbu: null,
+              paymentHolder: null,
+              ...extra,
+            },
+          } as unknown as InsurancePolicy,
+        }),
+      );
+    const transferencia = {
+      paymentAlias: 'seguros.rivadavia',
+      paymentCbu: '0170099220000067797370',
+      paymentHolder: 'Seguros Rivadavia S.A.',
+    };
+
+    expect(con({})).toMatchObject({ payMode: 'none', paymentUrl: null });
+    expect(con(transferencia)).toMatchObject({
+      payMode: 'transfer',
+      paymentUrl: null,
+      ...transferencia,
+    });
+    expect(
+      con({ paymentUrl: 'https://pagos.rivadavia.test', ...transferencia }),
+    ).toMatchObject({ payMode: 'both' });
+    expect(con({ paymentUrl: 'https://pagos.rivadavia.test' })).toMatchObject({
+      payMode: 'link',
+    });
+  });
+
   it('el seguro del vehículo sin póliza vigente deja current en null', () => {
     const dto = InsuranceMapper.carInsurance('c1', null, []);
     expect(dto).toEqual({ carId: 'c1', current: null, history: [] });

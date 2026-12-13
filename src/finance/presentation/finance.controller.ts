@@ -1,4 +1,5 @@
 import { Controller, Get, Query, Version } from '@nestjs/common';
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   ApiBadRequestResponse,
   ApiNotFoundResponse,
@@ -24,7 +25,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Tablero financiero (CU-245). */
 @ApiTags('Finanzas · Tablero')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('finance')
+@Controller({ path: 'finance', version: V1_Y_V3 })
 export class FinanceController {
   constructor(
     private readonly finanzas: FinanceService,
@@ -49,7 +50,7 @@ export class FinanceController {
 
   @Permiso('finanzas.ver')
   @Get('income-statement')
-  @Version('2')
+  @Version(['2', '3'])
   @ApiOperation({
     summary: 'Ingresos y egresos de un período',
     description:

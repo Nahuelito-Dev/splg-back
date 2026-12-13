@@ -18,7 +18,7 @@ import { SoloLectura } from '../../audit/solo-lectura.decorator';
 /** El total de una compra tal como lo guarda el back (API v2). No escribe nada. */
 @ApiTags('Compras · Total (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'purchase-orders', version: '2' })
+@Controller({ path: 'purchase-orders', version: ['2', '3'] })
 export class PurchaseTotalV2Controller {
   @Permiso('compras.gestionar')
   @Post('preview-total')

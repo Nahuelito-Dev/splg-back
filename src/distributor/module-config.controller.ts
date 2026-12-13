@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Put, Version } from '@nestjs/common';
+import { SOLO_V1, V1_Y_V3 } from '../common/constants/versiones';
 import {
   ApiBadRequestResponse,
   ApiBody,
@@ -40,7 +41,7 @@ const FALTA_DISTRIBUIDORA =
  */
 @ApiTags('Configuración · Parámetros por distribuidora')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('module-config')
+@Controller({ path: 'module-config', version: V1_Y_V3 })
 export class ModuleConfigController {
   constructor(
     private readonly dispatch: DispatchSettingsService,
@@ -97,6 +98,7 @@ export class ModuleConfigController {
 
   @Permiso('configuracion.gestionar')
   @Put('scheduled_tasks')
+  @Version(SOLO_V1)
   @ApiOperation({
     summary: 'Cambiar las tareas programadas de la distribuidora',
     description:
@@ -115,7 +117,7 @@ export class ModuleConfigController {
   }
 
   /** La escritura nueva del panel de empresa: sólo su hora, por merge. */
-  @Version('2')
+  @Version(['2', '3'])
   @Permiso('configuracion.gestionar')
   @Put('scheduled_tasks')
   @ApiOperation({
@@ -135,8 +137,86 @@ export class ModuleConfigController {
     return this.tasks.guardarHoraDeLaEmpresa(distributorId, dto, actorUserId);
   }
 
+  // En v3 el esquema es sólo el de la empresa: los ajustes técnicos se ven y se
+  // cambian en `/v3/platform/technical-settings`.
+  @Version('3')
+  @Permiso('configuracion.ver')
+  @Get('processes')
+  @ApiOperation({
+    summary: 'Los procesos automáticos con los parámetros de la empresa',
+    description:
+      'Cada proceso con el esquema (rango y valor por omisión) y los valores vigentes de los parámetros que fija la empresa. Los técnicos (cada cuánto corre, cuánto toma por vez) son de la plataforma y no aparecen. El despacho, las tareas programadas y el despacho express tienen su propia ruta.',
+  })
+  @ApiOkResponse({ type: [ProcessConfigResponseDto] })
+  @ApiBadRequestResponse({ description: FALTA_DISTRIBUIDORA })
+  getProcessesV3(
+    @CurrentDistributor({ required: true }) distributorId: string,
+  ): Promise<ProcessConfigResponseDto[]> {
+    return this.processes.todosDeLaEmpresa(distributorId);
+  }
+
+  @Version('3')
+  @Documenta403DeModuloDinamico()
+  @Permiso('configuracion.ver')
+  @Get(':process')
+  @ApiOperation({
+    summary: 'Parámetros de la empresa en un proceso automático',
+    description:
+      'Los que fijó la distribuidora o, si no configuró ninguno, los de omisión (`isDefault: true`). Sin los técnicos, que son de la plataforma.',
+  })
+  @ApiParam({ name: 'process', enum: PROCESOS_AUTOMATICOS })
+  @ApiOkResponse({ type: ProcessConfigResponseDto })
+  @ApiBadRequestResponse({ description: FALTA_DISTRIBUIDORA })
+  @ApiNotFoundResponse({ description: 'El proceso no es configurable' })
+  async getProcessV3(
+    @Param('process') process: string,
+    @CurrentDistributor({ required: true }) distributorId: string,
+  ): Promise<ProcessConfigResponseDto> {
+    return this.processes.vigentesDeLaEmpresa(
+      distributorId,
+      await this.processes.procesoHabilitado(process, distributorId),
+    );
+  }
+
+  @Version('3')
+  @Documenta403DeModuloDinamico()
+  @Permiso('configuracion.gestionar')
+  @Put(':process')
+  @ApiOperation({
+    summary: 'Cambiar los parámetros de la empresa en un proceso automático',
+    description:
+      'Reemplaza la configuración de la empresa: se guarda lo que viene y lo demás toma su valor por omisión (`{}` restablece todo). Rige desde la siguiente ejecución. Un parámetro técnico responde 400 `PROCESS_PARAMS_PLATFORM_OWNED`: lo fija la plataforma y este cambio no lo toca.',
+  })
+  @ApiParam({ name: 'process', enum: PROCESOS_AUTOMATICOS })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      additionalProperties: { type: 'number' },
+      example: { anticipationDays: 5, invitationTtlHours: 48 },
+    },
+  })
+  @ApiOkResponse({ type: ProcessConfigResponseDto })
+  @ApiBadRequestResponse({
+    description: `${FALTA_DISTRIBUIDORA}, o un parámetro técnico (\`PROCESS_PARAMS_PLATFORM_OWNED\`)`,
+  })
+  @ApiNotFoundResponse({ description: 'El proceso no es configurable' })
+  async putProcessV3(
+    @Param('process') process: string,
+    @Body() body: Record<string, unknown>,
+    @CurrentDistributor({ required: true }) distributorId: string,
+    @CurrentUser('user_id') actorUserId: string,
+  ): Promise<ProcessConfigResponseDto> {
+    return this.processes.guardarDeLaEmpresa(
+      distributorId,
+      await this.processes.procesoHabilitado(process, distributorId),
+      body,
+      actorUserId,
+    );
+  }
+
   // Las rutas genéricas van DESPUÉS de las fijas (dispatch, scheduled_tasks): Nest
   // resuelve en orden de declaración.
+  @Version(SOLO_V1)
   @Permiso('configuracion.ver')
   @Get('processes')
   @ApiOperation({
@@ -153,6 +233,7 @@ export class ModuleConfigController {
     return this.processes.todos(distributorId);
   }
 
+  @Version(SOLO_V1)
   @Documenta403DeModuloDinamico()
   @Permiso('configuracion.ver')
   @Get(':process')
@@ -177,6 +258,7 @@ export class ModuleConfigController {
     );
   }
 
+  @Version(SOLO_V1)
   @Documenta403DeModuloDinamico()
   @Permiso('configuracion.gestionar')
   @Put(':process')

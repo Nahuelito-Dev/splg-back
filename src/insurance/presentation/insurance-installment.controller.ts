@@ -51,7 +51,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Cuotas del seguro: listado, corrección, comprobante con escaneo y pago (API v2). */
 @ApiTags('Seguros · Cuotas')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'insurance-installments', version: '2' })
+@Controller({ path: 'insurance-installments', version: ['2', '3'] })
 export class InsuranceInstallmentController {
   constructor(
     private readonly cuotas: InsuranceInstallmentService,

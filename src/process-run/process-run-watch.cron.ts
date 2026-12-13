@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Cron } from '@nestjs/schedule';
@@ -15,15 +15,35 @@ import {
   ProcessName,
   ProcessRunStatus,
 } from './domain/process-catalog';
-import { FACTOR_DE_ATRASO, SALUD_CON_ALERTA } from './domain/process-health';
+import {
+  AVISOS_PARA_RESUMIR,
+  avisoDelCorte,
+  resumenDeAlertas,
+  type AlertaDeProceso,
+} from './domain/avisos-de-la-vigilancia';
+import {
+  FACTOR_DE_ATRASO,
+  SALUD_CON_ALERTA,
+  type CorteDelServidor,
+} from './domain/process-health';
+import { errorMessage } from '../common/errors/error-message';
+import { RedisService } from '../redis/redis.service';
 import { ProcessRun } from './entities/process-run.entity';
 import { ConRegistro } from './process-run.recorder';
 import { ProcessRunService } from './process-run.service';
+import { PausasDeProcesos } from './control/pausas-de-procesos';
 import { sanitizarError } from './domain/sanitizar-error';
 
 export const RETENCION_POR_DEFECTO_DIAS = 30;
 /** Una corrida `running` más vieja que esto se cierra como fallida: el proceso murió sin terminarla. */
 const ABANDONO_HORAS = 24;
+
+/** En qué resumen salió cada alerta (una clave de Redis por alerta, con la clave del resumen). */
+const CLAVE_DEL_RESUMEN = 'process-run-watch:resumen';
+/** Más que el día argentino del dedupe: la clave de un día ya no se vuelve a consultar. */
+const VIGENCIA_DEL_RESUMEN_SEG = 36 * 3600;
+/** Un corte se avisa mientras es noticia: si terminó hace más que esto, ya no. */
+const VIGENCIA_DE_UN_CORTE_MS = 24 * 3600_000;
 
 const TEXTO: Partial<Record<ProcessHealth, string>> = {
   [ProcessHealth.LATE]: 'no corrió a tiempo',
@@ -50,25 +70,44 @@ export class ProcessRunWatchCron {
     private readonly distributors: DistributorService,
     private readonly events: EventEmitter2,
     private readonly config: ConfigService,
+    @Optional() private readonly pausas?: PausasDeProcesos,
+    @Optional() private readonly redis?: RedisService,
   ) {}
 
   @Cron('0 */5 * * * *')
   @ConRegistro(ProcessName.PROCESS_RUN_WATCH)
   async vigilar(
     ahora: Date = new Date(),
-  ): Promise<{ alerts: number; closed: number }> {
+  ): Promise<{ alerts: number; closed: number; gaps: number }> {
     const closed = await this.cerrarAbandonadas(ahora);
+    const gaps = await this.avisarCortes(
+      (await this.service.cortes(ahora)).filter(
+        (c) => ahora.getTime() - c.hasta.getTime() <= VIGENCIA_DE_UN_CORTE_MS,
+      ),
+    );
     const estados = await this.service.estados(null, ahora);
     // El nombre de cada empresa, para el texto del aviso (una sola consulta).
     const nombres = new Map(
       (await this.distributors.findAll()).map((d) => [d.distributorId, d]),
     );
+    const pausas = (await this.pausas?.vigentes(ahora)) ?? [];
+    const enPausa = new Set(
+      pausas.map((p) => `${p.process}:${p.distributorId ?? ''}`),
+    );
     const dia = diaArgentino(ahora);
     const desde = await this.primeraCorrida();
-    let alerts = 0;
+    const candidatas: Array<AlertaDeProceso & { title: string; body: string }> =
+      [];
     for (const e of estados) {
       // La vigilancia no se avisa a sí misma: si no corre, nadie la ve.
       if (e.proceso === ProcessName.PROCESS_RUN_WATCH) continue;
+      // En pausa (el proceso entero o esa empresa) no es atraso ni falla: se pidió.
+      if (
+        enPausa.has(`${e.proceso}:`) ||
+        (e.distributorId && enPausa.has(`${e.proceso}:${e.distributorId}`))
+      ) {
+        continue;
+      }
       if (!this.merecedoDeAviso(e.salud, e.proceso, desde, ahora)) continue;
       // El monitoreo es de la plataforma: un proceso atrasado, fallido o
       // trabado es un problema técnico, que se avisa a la bandeja de la
@@ -85,17 +124,121 @@ export class ProcessRunWatchCron {
       }
       const titulo = CATALOGO[e.proceso].title;
       const deQuien = empresa ? ` de ${empresa.name}` : '';
+      candidatas.push({
+        dedupeKey: `process-run:${e.proceso}:${e.distributorId ?? 'global'}:${e.salud}:${dia}`,
+        nombre: `${titulo}${deQuien} (${TEXTO[e.salud]})`,
+        proceso: e.proceso,
+        title: `Proceso automático: ${titulo}${deQuien}`,
+        body: `«${titulo}»${deQuien} ${TEXTO[e.salud]}.${e.ultima?.error ? ` Último error: ${sanitizarError(e.ultima.error)}` : ''}`,
+      });
+    }
+    const nuevas = await this.sinAvisar(candidatas);
+    if (nuevas.length >= AVISOS_PARA_RESUMIR) {
+      const resumen = resumenDeAlertas(nuevas, dia);
       pedirAvisoAlAdmin(this.events, this.logger, {
         distributorId: null,
         kind: 'process_run_alert',
-        title: `Proceso automático: ${titulo}${deQuien}`,
-        body: `«${titulo}»${deQuien} ${TEXTO[e.salud]}.${e.ultima?.error ? ` Último error: ${sanitizarError(e.ultima.error)}` : ''}`,
-        link: { entity: 'process-run', id: e.proceso },
-        dedupeKey: `process-run:${e.proceso}:${e.distributorId ?? 'global'}:${e.salud}:${dia}`,
+        title: resumen.title,
+        body: resumen.body,
+        link: resumen.link,
+        dedupeKey: resumen.dedupeKey,
       });
-      alerts += 1;
+      await this.anotarResumen(nuevas, resumen.dedupeKey);
+    } else {
+      for (const a of nuevas) {
+        pedirAvisoAlAdmin(this.events, this.logger, {
+          distributorId: null,
+          kind: 'process_run_alert',
+          title: a.title,
+          body: a.body,
+          link: { entity: 'process-run', id: a.proceso },
+          dedupeKey: a.dedupeKey,
+        });
+      }
     }
-    return { alerts, closed };
+    return { alerts: nuevas.length, closed, gaps };
+  }
+
+  /**
+   * Un aviso por cada corte del servidor (hueco de más de 15 minutos entre
+   * corridas de la vigilancia). La clave es el instante en que empezó el corte:
+   * la base no lo repite.
+   */
+  private async avisarCortes(
+    cortes: readonly CorteDelServidor[],
+  ): Promise<number> {
+    const avisos = await this.sinAvisar(cortes.map(avisoDelCorte));
+    for (const aviso of avisos) {
+      pedirAvisoAlAdmin(this.events, this.logger, {
+        distributorId: null,
+        kind: 'server_gap',
+        title: aviso.title,
+        body: aviso.body,
+        link: { entity: 'process-run', id: ProcessName.PROCESS_RUN_WATCH },
+        dedupeKey: aviso.dedupeKey,
+      });
+    }
+    return avisos.length;
+  }
+
+  /**
+   * De las alertas de esta pasada, las que todavía no están en la bandeja: ni con
+   * su propia clave ni dentro de un resumen. La bandeja (la base) es la que dice
+   * qué se avisó: si el proceso cayó antes de guardar un aviso, la pasada
+   * siguiente lo vuelve a pedir.
+   */
+  private async sinAvisar<T extends { dedupeKey: string }>(
+    candidatas: readonly T[],
+  ): Promise<T[]> {
+    if (candidatas.length === 0) return [];
+    const resumenes = await Promise.all(
+      candidatas.map((c) => this.resumenDe(c.dedupeKey)),
+    );
+    const guardados = await this.service.avisosGuardados([
+      ...new Set([
+        ...candidatas.map((c) => c.dedupeKey),
+        ...resumenes.filter((r): r is string => r !== null),
+      ]),
+    ]);
+    return candidatas.filter((c, i) => {
+      const resumen = resumenes[i];
+      return (
+        !guardados.has(c.dedupeKey) &&
+        !(resumen !== null && guardados.has(resumen))
+      );
+    });
+  }
+
+  /** La clave del resumen en que salió esa alerta, o `null`. Sin Redis, ninguna: a lo sumo se repite un aviso. */
+  private async resumenDe(dedupeKey: string): Promise<string | null> {
+    try {
+      return (
+        (await this.redis?.get(`${CLAVE_DEL_RESUMEN}:${dedupeKey}`)) ?? null
+      );
+    } catch (error) {
+      this.logger.warn(
+        `No se pudo consultar lo ya avisado (${errorMessage(error)})`,
+      );
+      return null;
+    }
+  }
+
+  /** Anota en qué resumen salió cada alerta, para todas las instancias y después de un reinicio. */
+  private async anotarResumen(
+    alertas: readonly { dedupeKey: string }[],
+    claveDelResumen: string,
+  ): Promise<void> {
+    try {
+      for (const a of alertas) {
+        await this.redis?.setex(
+          `${CLAVE_DEL_RESUMEN}:${a.dedupeKey}`,
+          VIGENCIA_DEL_RESUMEN_SEG,
+          claveDelResumen,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(`No se pudo anotar lo avisado (${errorMessage(error)})`);
+    }
   }
 
   /**

@@ -11,6 +11,7 @@ import {
 } from '../../common/utils/corrida-diaria';
 import { ConRegistro } from '../../process-run/process-run.recorder';
 import {
+  esCorridaManual,
   marcarSaltada,
   registrarErrorAtrapado,
 } from '../../process-run/process-run.context';
@@ -81,7 +82,7 @@ export class MaintenancePlannerCron {
       async (distributorId, empresa) => {
         const params = await this.planner.parametros(distributorId);
         if (
-          !tocaCorrerHoy(
+          !this.leToca(
             ahora,
             params.cronHour,
             await ultimaCorridaDeLaEmpresa(
@@ -95,6 +96,7 @@ export class MaintenancePlannerCron {
         // Sin caché, justo antes de proponer (§6.3).
         if (!(await empresa.sigueHabilitada())) return false;
         const r = await this.planner.ejecutar(distributorId, ahora);
+        empresa.contar({ proposals: r.propuestas });
         await marcarCorridaDeHoy(
           this.redis,
           ProcessName.FLEET_PLANNER_DAILY,
@@ -131,5 +133,18 @@ export class MaintenancePlannerCron {
         `Planificador (${clave}): la ejecución falló: ${errorMessage(error)}`,
       );
     }
+  }
+
+  /**
+   * Si a la empresa le toca correr ahora. Una corrida pedida a mano desde la
+   * plataforma no mira la hora ni si ya corrió hoy: quien la pide quiere que
+   * corra ahora (la corrida es idempotente).
+   */
+  private leToca(
+    ahora: Date,
+    hora: number,
+    ultimaCorridaDelDia: string | null,
+  ): boolean {
+    return esCorridaManual() || tocaCorrerHoy(ahora, hora, ultimaCorridaDelDia);
   }
 }

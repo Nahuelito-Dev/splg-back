@@ -4,12 +4,14 @@ import './instrument';
 import { Logger, VersioningType, VERSION_NEUTRAL } from '@nestjs/common';
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { limiteDelCuerpoDeLeads } from './lead/presentation/limite-del-cuerpo';
 import { AppModule } from './app.module';
 import { montarDocumentacion } from './common/config/documentacion';
 
 import { crearValidationPipe } from './common/validation/validation-pipe';
 import { requestIdMiddleware } from './common/middleware/request-id.middleware';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
+import { SupportReadLogService } from './support/application/support-read-log.service';
 import { montarCabecerasDeSeguridad } from './common/config/cabeceras-de-seguridad';
 import { origenesPermitidos } from './common/config/cors-origins';
 import { RedisIoAdapter } from './adapters/redis-io.adapter';
@@ -22,8 +24,10 @@ import type { Request, Response } from 'express';
 async function bootstrap() {
   // El logger antepone la traza en curso (`[t:<8>]`) a cada línea: los logs de
   // un request y de la corrida que dispara se encuentran por el mismo id.
+  // `rawBody`: el alta pública de leads se firma sobre el cuerpo tal como llegó.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: new LoggerConTraza(),
+    rawBody: true,
   });
   const logger = new Logger('Bootstrap');
 
@@ -68,6 +72,9 @@ async function bootstrap() {
   // demás pueda leer req.requestId / req.startTime.
   app.use(requestIdMiddleware);
 
+  // El alta pública de leads lee su cuerpo con tope de 32 KB antes del parser global.
+  app.use(limiteDelCuerpoDeLeads());
+
   // Cabeceras de seguridad (helmet), antes de cualquier ruta.
   montarCabecerasDeSeguridad(app);
 
@@ -76,7 +83,9 @@ async function bootstrap() {
   // respuesta de siempre). Se instancia así (no como APP_FILTER) porque
   // extiende BaseExceptionFilter y necesita el httpAdapter real.
   const { httpAdapter } = app.get(HttpAdapterHost);
-  app.useGlobalFilters(new GlobalExceptionFilter(httpAdapter));
+  app.useGlobalFilters(
+    new GlobalExceptionFilter(httpAdapter, app.get(SupportReadLogService)),
+  );
 
   app.useGlobalPipes(crearValidationPipe());
 

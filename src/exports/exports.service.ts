@@ -13,6 +13,7 @@ import {
   type ConsultaDeExporte,
   ExportFormat,
   type LoteDeFilas,
+  type VersionDeExporte,
 } from './export.types';
 import { streamCsv } from './writers/csv-export.writer';
 import { escribirXlsx } from './writers/xlsx-export.writer';
@@ -67,6 +68,7 @@ export class ExportsService {
     parametros: Record<string, unknown>,
     distribuidoraId: string,
     signal?: AbortSignal,
+    version: VersionDeExporte = '3',
   ): Promise<ExporteListo> {
     const fuente = this.registry.buscar(recurso);
     if (!fuente) {
@@ -77,7 +79,7 @@ export class ExportsService {
     const { format, ...filtros } = parametros;
     const formato = this.formatoDe(format);
 
-    const consulta = await fuente.preparar(filtros, distribuidoraId);
+    const consulta = await fuente.preparar(filtros, distribuidoraId, version);
     const maximo = this.maximoDeFilas();
     const primero = await consulta.leer(0, TAMANO_DE_LOTE);
     this.verificarTope(primero, maximo);

@@ -152,7 +152,9 @@ export class IdempotencyInterceptor implements NestInterceptor {
       req.user?.user_id ?? 'anon',
       req.distributorId ?? 'sin-distribuidora',
       request.method,
-      (request.route as { path?: string } | undefined)?.path ?? request.path,
+      sinVersion(
+        (request.route as { path?: string } | undefined)?.path ?? request.path,
+      ),
       JSON.stringify(request.params ?? {}),
     ].join('|');
     const huella = createHash('sha256')
@@ -268,4 +270,12 @@ export class IdempotencyInterceptor implements NestInterceptor {
 @Injectable()
 export class IdempotencyDespuesDeMulterInterceptor extends IdempotencyInterceptor {
   protected override readonly despuesDeMulter: boolean = true;
+}
+
+/**
+ * La misma operación publicada en dos versiones (/v1/caja y /v3/caja) es una
+ * sola: un reintento que cambia de versión tiene que encontrar la respuesta.
+ */
+export function sinVersion(ruta: string): string {
+  return ruta.replace(/\/v\d+(?=\/|$)/, '');
 }

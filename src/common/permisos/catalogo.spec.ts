@@ -13,7 +13,7 @@ import {
 
 describe('catálogo de permisos del personal', () => {
   it('trae los permisos del diseño, con clave modulo.accion y sin repetidos', () => {
-    expect(PERMISOS).toHaveLength(36);
+    expect(PERMISOS).toHaveLength(37);
     expect(new Set(PERMISOS).size).toBe(PERMISOS.length);
     for (const p of PERMISOS) {
       expect(p).toMatch(/^[a-z]+\.[a-z]+$/);
@@ -30,6 +30,7 @@ describe('catálogo de permisos del personal', () => {
         'soporte.gestionar',
         'asistente.ver',
         'asistente.gestionar',
+        'avisos.reenviar',
       ]),
     );
     expect(PERMISO_ROLES).toBe('roles.gestionar');

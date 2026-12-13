@@ -1,4 +1,5 @@
 import { PATH_METADATA, VERSION_METADATA } from '@nestjs/common/constants';
+import { SOLO_V1 } from '../../common/constants/versiones';
 import {
   CashDirection,
   CashMethod,
@@ -35,16 +36,20 @@ const extra = {
 };
 
 describe('movimientos de caja en la API v2', () => {
-  it('el listado v2 es `/cash-movements` versión 2 y el v1 sigue sin versión', () => {
+  it('el listado v2 es `/cash-movements` versiones 2 y 3, y el v1 no pasa de la v1', () => {
     expect(
       Reflect.getMetadata(VERSION_METADATA, CashMovementV2Controller),
-    ).toBe('2');
+    ).toEqual(['2', '3']);
     expect(Reflect.getMetadata(PATH_METADATA, CashMovementV2Controller)).toBe(
       'cash-movements',
     );
-    expect(
-      Reflect.getMetadata(VERSION_METADATA, CashMovementController),
-    ).toBeUndefined();
+    const listadoV1: unknown = Object.getOwnPropertyDescriptor(
+      CashMovementController.prototype,
+      'findAll',
+    )?.value;
+    expect(Reflect.getMetadata(VERSION_METADATA, listadoV1 as object)).toEqual(
+      SOLO_V1,
+    );
   });
 
   it('la v1 está congelada: no trae `orderId`; la v2 sí', () => {

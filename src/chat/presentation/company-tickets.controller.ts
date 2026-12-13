@@ -59,7 +59,7 @@ import {
 @ApiTags('Support tickets (company)')
 @Auth(RoleType.ADMIN)
 @SinControlDeAcceso()
-@Controller({ path: 'company/tickets', version: '2' })
+@Controller({ path: 'company/tickets', version: ['2', '3'] })
 export class CompanyTicketsController {
   constructor(
     private readonly apertura: SupportTicketsService,

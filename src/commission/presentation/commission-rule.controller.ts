@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -36,7 +37,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Reglas de comisión por entrega (CU-240, CU-333). */
 @ApiTags('Comisiones · Reglas')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('commission-rules')
+@Controller({ path: 'commission-rules', version: V1_Y_V3 })
 export class CommissionRuleController {
   constructor(private readonly reglas: CommissionRuleService) {}
 

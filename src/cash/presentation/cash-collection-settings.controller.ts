@@ -39,7 +39,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
  */
 @ApiTags('Finanzas · Cajas de cobro (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ version: '2' })
+@Controller({ version: ['2', '3'] })
 export class CashCollectionSettingsController {
   constructor(private readonly configuracion: CashCollectionSettingsService) {}
 

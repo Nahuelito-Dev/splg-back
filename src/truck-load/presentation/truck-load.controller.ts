@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -67,7 +68,7 @@ const ESTADO_INVALIDO =
  */
 @ApiTags('Stock · Carga del camión')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('truck-loads')
+@Controller({ path: 'truck-loads', version: V1_Y_V3 })
 export class TruckLoadController {
   constructor(
     private readonly open: OpenTruckLoadUseCase,

@@ -9,9 +9,10 @@ export interface AuditContext {
    * La request es del modo soporte: `ActorEnLaBase` abre cada transacción en
    * sólo lectura y rechaza las escrituras sueltas (segunda capa, después del
    * `AlcanceGuard`); `S3Service` no firma sin el alcance `files` y nunca más
-   * allá del fin de la sesión.
+   * allá del fin de la sesión. `archivos` cuenta los que firmó en la request:
+   * quedan en el registro de lo que miró el soporte.
    */
-  soporte?: { alcance: readonly string[]; vence: Date };
+  soporte?: { alcance: readonly string[]; vence: Date; archivos?: number };
 }
 
 /**

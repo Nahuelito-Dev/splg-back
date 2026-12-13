@@ -5,6 +5,7 @@ import type { DistributorService } from '../../distributor/distributor.service';
 import { DistributorStatus } from '../../distributor/entities/distributor.entity';
 import type { ExpressSettingsService } from '../../distributor/express-settings.service';
 import type { ProcessConfigService } from '../../distributor/process-config.service';
+import type { EstadoDeLosModulos } from './estado-de-los-modulos.service';
 import type { AccesoDeLaEmpresa } from '../access/acceso-de-la-empresa.service';
 import {
   CATALOGO_DE_MODULOS,
@@ -22,6 +23,18 @@ import type {
 } from './modulos-de-la-empresa.repository';
 
 const AHORA = new Date('2026-11-14T12:00:00Z');
+const OPERACION = {
+  health: 'ok',
+  lastRunAt: null,
+  lastOkAt: null,
+  processes: [],
+};
+const ESTADO = {
+  state: 'working',
+  lastActivity: null,
+  nextAt: null,
+  message: null,
+};
 
 describe('CompanyModulesService (§5.2–§5.3)', () => {
   let empresas: Record<string, { distributorId: string; status: string }>;
@@ -34,6 +47,11 @@ describe('CompanyModulesService (§5.2–§5.3)', () => {
   let express: Record<string, boolean>;
   let emit: jest.Mock;
   let service: CompanyModulesService;
+  let estadoDeModulos: {
+    leer: jest.Mock;
+    operacion: jest.Mock;
+    estado: jest.Mock;
+  };
 
   beforeEach(() => {
     empresas = {
@@ -82,6 +100,11 @@ describe('CompanyModulesService (§5.2–§5.3)', () => {
           ? Promise.resolve(empresas[slug])
           : Promise.reject(new NotFoundException('no está')),
     };
+    estadoDeModulos = {
+      leer: jest.fn().mockResolvedValue({}),
+      operacion: jest.fn().mockReturnValue(OPERACION),
+      estado: jest.fn().mockResolvedValue(ESTADO),
+    };
     service = new CompanyModulesService(
       repo as unknown as ModulosDeLaEmpresaRepository,
       distribuidoras as unknown as DistributorService,
@@ -95,6 +118,7 @@ describe('CompanyModulesService (§5.2–§5.3)', () => {
           Promise.resolve({ enabled: express[id] ?? false }),
       } as unknown as ExpressSettingsService,
       { emit } as unknown as EventEmitter2,
+      estadoDeModulos as unknown as EstadoDeLosModulos,
     );
   });
 
@@ -124,6 +148,12 @@ describe('CompanyModulesService (§5.2–§5.3)', () => {
             /^4 invitación\(es\) de recompra vigente\(s\)\. /,
           ) as string,
         },
+      });
+      // La v3 suma la operación del módulo; la v2 queda como estaba.
+      const v3 = await service.deLaPlataformaV3('A');
+      expect(de(v3, 'repurchase')).toEqual({
+        ...de(lista, 'repurchase'),
+        operation: OPERACION,
       });
       // Encendido por la empresa = 0: habilitado pero no en uso.
       expect(de(lista, 'document_reading')).toMatchObject({
@@ -465,6 +495,21 @@ describe('CompanyModulesService (§5.2–§5.3)', () => {
         enabled: true,
         effective: true,
       });
+      expect(estadoDeModulos.leer).not.toHaveBeenCalled();
+      // La v3 suma el estado; la v2 queda como estaba.
+      const v3 = await service.deLaEmpresaV3('A');
+      expect(de(v3, 'route_planning')).toEqual({
+        ...de(lista, 'route_planning'),
+        status: ESTADO,
+      });
+      expect(estadoDeModulos.estado).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          key: 'route_planning',
+          enabled: true,
+          companySwitch: true,
+        }),
+      );
     });
 
     it('features: los módulos en uso y el nivel de acceso', async () => {

@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import type { Request, Response, NextFunction } from 'express';
 import request from 'supertest';
 import type { Server } from 'http';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { RoleType } from '../../common/constants/role-type.enum';
 import { RedisService } from '../../redis/redis.service';
 import { InsuranceInstallmentService } from '../application/insurance-installment.service';
@@ -251,11 +252,104 @@ describe('InsuranceInstallmentController · cuotas del seguro en la API v2', () 
       expect(cuotas.pagar).not.toHaveBeenCalled();
     });
 
+    it('el id de la cuota tiene que ser un UUID (400)', async () => {
+      await request(app.getHttpServer())
+        .post('/v2/insurance-installments/no-es-uuid/pay')
+        .send(cuerpo)
+        .expect(400);
+      expect(cuotas.pagar).not.toHaveBeenCalled();
+    });
+
+    it('404 si la cuota o la caja no existen o son de otra distribuidora', async () => {
+      cuotas.pagar.mockRejectedValue(
+        new NotFoundException('Cuota no encontrada'),
+      );
+      const res = await request(app.getHttpServer())
+        .post(`/v2/insurance-installments/${CUOTA}/pay`)
+        .send(cuerpo)
+        .expect(404);
+      expect(res.body).toMatchObject({ message: 'Cuota no encontrada' });
+    });
+
+    it('409 si la cuota ya está paga', async () => {
+      cuotas.pagar.mockRejectedValue(
+        new ConflictException('La cuota ya está paga'),
+      );
+      await request(app.getHttpServer())
+        .post(`/v2/insurance-installments/${CUOTA}/pay`)
+        .send(cuerpo)
+        .expect(409);
+    });
+
     it('en la v1 no existe', async () => {
       await request(app.getHttpServer())
         .post(`/v1/insurance-installments/${CUOTA}/pay`)
         .send(cuerpo)
         .expect(404);
+    });
+  });
+
+  describe('GET /v2/insurance-installments/:id · cómo pagar', () => {
+    const conAseguradora = (insurer: object) =>
+      ({
+        ...cuotaPaga,
+        policy: { ...(cuotaPaga.policy as object), insurer },
+      }) as unknown as InsuranceInstallment;
+
+    it('con enlace y sin alias, «Pagar» abre el enlace', async () => {
+      cuotas.findOne.mockResolvedValue(
+        conAseguradora({
+          name: 'Seguros Rivadavia',
+          paymentUrl: 'https://pagos.rivadavia.test',
+        }),
+      );
+      const res = await request(app.getHttpServer())
+        .get(`/v2/insurance-installments/${CUOTA}`)
+        .expect(200);
+      expect(res.body).toMatchObject({
+        payMode: 'link',
+        paymentUrl: 'https://pagos.rivadavia.test',
+        paymentAlias: null,
+        paymentCbu: null,
+        paymentHolder: null,
+      });
+    });
+
+    it('sin enlace pero con alias/CBU, «Pagar» muestra la transferencia', async () => {
+      cuotas.findOne.mockResolvedValue(
+        conAseguradora({
+          name: 'Seguros Rivadavia',
+          paymentUrl: null,
+          paymentAlias: 'seguros.rivadavia',
+          paymentCbu: '0170099220000067797370',
+          paymentHolder: 'Seguros Rivadavia S.A.',
+        }),
+      );
+      const res = await request(app.getHttpServer())
+        .get(`/v2/insurance-installments/${CUOTA}`)
+        .expect(200);
+      expect(res.body).toMatchObject({
+        payMode: 'transfer',
+        paymentUrl: null,
+        paymentAlias: 'seguros.rivadavia',
+        paymentCbu: '0170099220000067797370',
+        paymentHolder: 'Seguros Rivadavia S.A.',
+      });
+    });
+
+    it('404 si la cuota no existe o es de otra distribuidora', async () => {
+      cuotas.findOne.mockRejectedValue(
+        new NotFoundException('Cuota no encontrada'),
+      );
+      await request(app.getHttpServer())
+        .get(`/v2/insurance-installments/${CUOTA}`)
+        .expect(404);
+    });
+
+    it('el id tiene que ser un UUID (400)', async () => {
+      await request(app.getHttpServer())
+        .get('/v2/insurance-installments/no-es-uuid')
+        .expect(400);
     });
   });
 

@@ -10,6 +10,7 @@ import { DataSource, EntityManager } from 'typeorm';
 
 import { CashCategoryService } from '../../cash/application/cash-category.service';
 import { CashLedgerService } from '../../cash/application/cash-ledger.service';
+import { cobraElSaldoEnEfectivo } from '../domain/efectivo-a-cobrar';
 import { saldoACobrar } from '../../truck-load/domain/truck-load-rules';
 import {
   CashBoxKind,
@@ -503,7 +504,12 @@ export class CashCollectionUseCase {
     ) {
       return;
     }
-    if (order.paymentMethod !== PaymentMethod.CASH) {
+    if (
+      !cobraElSaldoEnEfectivo({
+        paymentMethod: order.paymentMethod,
+        depositPaid: order.depositPaid,
+      })
+    ) {
       throw new BadRequestException(
         'Sólo los pedidos en efectivo se cobran en la entrega',
       );

@@ -4,6 +4,7 @@ import { AdminModule } from '../admin/admin.module';
 import { EmailModule } from '../email/email.module';
 import { GatewaysModule } from '../gateways/gateways.module';
 import { AdminNotificationsController } from './admin-notifications.controller';
+import { AdminNotificationsV3Controller } from './admin-notifications-v3.controller';
 import { AdminNotificationsListener } from './admin-notifications.listener';
 import { AdminNotificationsService } from './admin-notifications.service';
 import { AdminNotification } from './entities/admin-notification.entity';
@@ -23,7 +24,9 @@ import { AdminNotificationRead } from './entities/admin-notification-read.entity
     // Aviso en vivo al panel.
     GatewaysModule,
   ],
-  controllers: [AdminNotificationsController],
+  controllers: [AdminNotificationsController, AdminNotificationsV3Controller],
   providers: [AdminNotificationsService, AdminNotificationsListener],
+  // Los leads guardan su aviso de bandeja dentro de la transacción del lead.
+  exports: [AdminNotificationsService],
 })
 export class AdminNotificationsModule {}

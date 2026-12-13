@@ -2,6 +2,12 @@ import { ExecutionContext, Injectable } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { createHash } from 'crypto';
 import type { Request } from 'express';
+import { isIP } from 'net';
+import { leerConfiguracionDeLeads } from '../config/leads.config';
+import {
+  ResultadoDeFirma,
+  verificarFirmaDeIngesta,
+} from '../../lead/domain/firma-de-ingesta';
 import {
   esGraphql,
   requestYRespuestaDelContexto,
@@ -11,13 +17,53 @@ import {
  * Rutas de acceso: las únicas donde además del cupo por IP se cuenta un cupo
  * por cuenta. No incluye los registros a propósito (ver `esRutaDeAcceso`).
  */
-const RUTAS_DE_ACCESO = ['/auth/login', '/auth/login/dashboard'];
+const RUTAS_DE_ACCESO = ['/auth/login'];
 
 /** Nombre del throttler que cuenta los intentos de acceso por cuenta. */
 export const THROTTLER_CUENTA = 'cuenta';
 
-/** Nombre del throttler que cuenta por IP el alta con Google (aunque lleve token). */
+/** Nombre del throttler que cuenta por IP las altas de cuenta (aunque lleven token). */
 export const THROTTLER_ALTA_POR_IP = 'alta-por-ip';
+
+/** Cupo del alta pública de leads, por IP del visitante (la que informa la función de la landing). */
+export const THROTTLER_LEADS_POR_IP = 'leads-por-ip';
+
+/** Cupo del alta pública de leads, global: techo de todo lo que entra por esa puerta. */
+export const THROTTLER_LEADS_GLOBAL = 'leads-global';
+
+/**
+ * true si la petición es el alta pública de leads con una firma válida. Los
+ * cupos propios de leads sólo cuentan pedidos firmados: sin esto, cualquiera
+ * podría agotar el cupo global mandando basura. Lo sin firma o con firma mala
+ * lo rechaza el endpoint con 401 sin tocar la base, bajo el cupo general por IP.
+ */
+export function esAltaDeLeadFirmada(context: ExecutionContext): boolean {
+  if (context.getType() !== 'http') return false;
+  const req = context
+    .switchToHttp()
+    .getRequest<Request & { rawBody?: Buffer }>();
+  if (req.method !== 'POST') return false;
+  const rutaDeclarada = (req.route as { path?: unknown } | undefined)?.path;
+  const ruta =
+    typeof rutaDeclarada === 'string' ? rutaDeclarada : (req.path ?? req.url);
+  if (!ruta.endsWith('/public/leads')) return false;
+  const secreto = leerConfiguracionDeLeads(process.env).ingestSecret;
+  if (!secreto) return false;
+  const cabecera = (nombre: string): string | undefined => {
+    const valor = req.headers?.[nombre];
+    return typeof valor === 'string' ? valor : undefined;
+  };
+  return (
+    verificarFirmaDeIngesta({
+      secreto,
+      cuerpo: req.rawBody ?? Buffer.alloc(0),
+      firma: cabecera('x-lead-signature'),
+      marcaDeTiempo: cabecera('x-lead-timestamp'),
+      ipDelVisitante: cabecera('x-lead-client-ip') ?? '',
+      ahora: new Date(),
+    }) === ResultadoDeFirma.VALIDA
+  );
+}
 
 /** Nombre del throttler que cuenta las subidas de archivos por usuario. */
 export const THROTTLER_SUBIDAS = 'subidas';
@@ -36,17 +82,30 @@ export function esRutaDeSubida(context: ExecutionContext): boolean {
   );
 }
 
+/** Rutas públicas que crean una cuenta de cliente (alta con correo, ruta anterior y alta con Google). */
+const RUTAS_DE_ALTA = [
+  '/auth/registro',
+  '/users/customer-registration',
+  '/auth/registro/google',
+];
+
 /**
- * true si la petición es `POST /v3/auth/registro/google`. Lleva un token, así
- * que el cupo general la cuenta por sesión: quien rota tokens no tendría techo.
+ * true si la petición es un alta de cuenta (`POST /auth/registro`,
+ * `POST /v3/auth/registro`, `POST /v3/auth/registro/google` o la ruta anterior
+ * `POST /users/customer-registration`). El cupo general cuenta por sesión
+ * cuando la petición trae `Authorization`: en un alta, quien manda un
+ * `Bearer` distinto en cada intento tendría un cupo nuevo cada vez. Por eso
+ * las altas suman un techo por IP compartido entre todas esas rutas.
  */
-export function esAltaConGoogle(context: ExecutionContext): boolean {
+export function esAltaDeCuenta(context: ExecutionContext): boolean {
   if (context.getType() !== 'http') return false;
   const req = context.switchToHttp().getRequest<Request>();
   const rutaDeclarada = (req.route as { path?: unknown } | undefined)?.path;
   const ruta =
     typeof rutaDeclarada === 'string' ? rutaDeclarada : (req.path ?? req.url);
-  return req.method === 'POST' && ruta.endsWith('/registro/google');
+  return (
+    req.method === 'POST' && RUTAS_DE_ALTA.some((alta) => ruta.endsWith(alta))
+  );
 }
 
 /** true si la petición es un intento de acceso (no un registro). */
@@ -168,7 +227,24 @@ export class AppThrottlerGuard extends ThrottlerGuard {
     if (name === THROTTLER_ALTA_POR_IP) {
       const req = context.switchToHttp().getRequest<Request>();
       const ip = req.ip ?? req.socket?.remoteAddress ?? 'desconocida';
-      return super.generateKey(context, `alta-ip:${ip}`, name);
+      // Sin la ruta en la clave: el techo por IP es de todas las altas juntas.
+      return createHash('sha256')
+        .update(`${THROTTLER_ALTA_POR_IP}-${ip}`)
+        .digest('hex');
+    }
+    if (name === THROTTLER_LEADS_GLOBAL) {
+      return createHash('sha256').update(THROTTLER_LEADS_GLOBAL).digest('hex');
+    }
+    if (name === THROTTLER_LEADS_POR_IP) {
+      const req = context.switchToHttp().getRequest<Request>();
+      const informada = req.headers?.['x-lead-client-ip'];
+      const ip =
+        typeof informada === 'string' && isIP(informada.trim()) !== 0
+          ? informada.trim()
+          : (req.ip ?? req.socket?.remoteAddress ?? 'desconocida');
+      return createHash('sha256')
+        .update(`${THROTTLER_LEADS_POR_IP}-${ip}`)
+        .digest('hex');
     }
     if (name === THROTTLER_CUENTA) {
       const cuenta = this.cuentaDelAcceso(context);

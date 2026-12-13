@@ -1,6 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import {
   ProcessHealth,
   ProcessName,
@@ -10,6 +10,7 @@ import {
 import { ProcessRun } from './entities/process-run.entity';
 import { ProcessRunService } from './process-run.service';
 import type { AdminNotification } from '../admin-notifications/entities/admin-notification.entity';
+import type { User } from '../users/entities/user.entity';
 
 const AHORA = new Date('2026-11-03T12:00:00Z');
 
@@ -43,6 +44,7 @@ function armar(respuestas: ProcessRun[][]) {
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
     take: jest.fn().mockReturnThis(),
+    limit: jest.fn().mockReturnThis(),
     skip: jest.fn().mockReturnThis(),
     select: jest.fn().mockReturnThis(),
     addSelect: jest.fn().mockReturnThis(),
@@ -53,18 +55,74 @@ function armar(respuestas: ProcessRun[][]) {
       .fn()
       .mockImplementation(() => Promise.resolve(respuestas.shift() ?? [])),
     getManyAndCount: jest.fn().mockResolvedValue([[corrida({})], 1]),
+    getCount: jest.fn().mockResolvedValue(0),
   };
-  const repo = { createQueryBuilder: jest.fn().mockReturnValue(qb) };
+  const repo = {
+    createQueryBuilder: jest.fn().mockReturnValue(qb),
+    count: jest.fn().mockResolvedValue(0),
+  };
   const config = { get: jest.fn((_k: string, d: number) => d) };
   const service = new ProcessRunService(
     repo as unknown as Repository<ProcessRun>,
     config as unknown as ConfigService,
     {} as Repository<AdminNotification>,
+    {} as Repository<User>,
   );
-  return { service, qb };
+  return { service, qb, repo };
 }
 
 describe('ProcessRunService', () => {
+  it('estaCorriendo: hay una corrida running reciente; una colgada hace más del plazo no cuenta', async () => {
+    const { service, qb } = armar([]);
+    expect(
+      await service.estaCorriendo(ProcessName.REPURCHASE_ANTICIPATE, AHORA),
+    ).toBe(false);
+    qb.getCount.mockResolvedValue(1);
+    expect(
+      await service.estaCorriendo(ProcessName.REPURCHASE_ANTICIPATE, AHORA),
+    ).toBe(true);
+    expect(qb.where).toHaveBeenCalledWith(
+      'r.process = :proceso AND r.status = :corriendo',
+      {
+        proceso: ProcessName.REPURCHASE_ANTICIPATE,
+        corriendo: ProcessRunStatus.RUNNING,
+      },
+    );
+    const [, { desde }] = qb.andWhere.mock.calls.at(-1) as [
+      string,
+      { desde: Date },
+    ];
+    expect(desde.getTime()).toBeLessThan(AHORA.getTime());
+  });
+
+  it('avisosGuardados: sólo los de la plataforma con esas claves', async () => {
+    const find = jest.fn().mockResolvedValue([{ dedupeKey: 'a' }]);
+    const service = new ProcessRunService(
+      {} as Repository<ProcessRun>,
+      {
+        get: jest.fn((_k: string, d: number) => d),
+      } as unknown as ConfigService,
+      { find } as unknown as Repository<AdminNotification>,
+      {} as Repository<User>,
+    );
+    expect(await service.avisosGuardados([])).toEqual(new Set());
+    expect(find).not.toHaveBeenCalled();
+    expect(await service.avisosGuardados(['a', 'b'])).toEqual(new Set(['a']));
+    expect(find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { distributorId: IsNull(), dedupeKey: In(['a', 'b']) },
+      }),
+    );
+  });
+
+  it('existe: si la corrida ya quedó registrada', async () => {
+    const { service, repo } = armar([]);
+    expect(await service.existe('run-1')).toBe(false);
+    repo.count.mockResolvedValue(1);
+    expect(await service.existe('run-1')).toBe(true);
+    expect(repo.count).toHaveBeenCalledWith({ where: { runId: 'run-1' } });
+  });
+
   it('estados: los procesos sin corridas son never y los demás toman su salud', async () => {
     const vieja = corrida({
       startedAt: new Date(AHORA.getTime() - 3 * 3600_000),
@@ -78,6 +136,121 @@ describe('ProcessRunService', () => {
       estados.find((e) => e.proceso === ProcessName.STOCK_LOW_ALERT)?.salud,
     ).toBe(ProcessHealth.NEVER);
     expect(estados).toHaveLength(Object.values(ProcessName).length);
+  });
+
+  describe('falla vieja y corridas sin trabajo (A2)', () => {
+    const falla = corrida({
+      status: ProcessRunStatus.FAILED,
+      startedAt: new Date(AHORA.getTime() - 3 * 24 * 3600_000),
+      error: 'migración a medias',
+    });
+    const saltada = (hace: number, counters: Record<string, number>) =>
+      corrida({
+        status: ProcessRunStatus.SKIPPED,
+        counters,
+        startedAt: new Date(AHORA.getTime() - hace),
+      });
+    const saludDe = async (
+      salteadas: ProcessRun[],
+      sinTrabajo: ProcessRun[],
+    ) => {
+      const { service } = armar([[falla], [], salteadas, sinTrabajo]);
+      const estados = await service.estados(null, AHORA);
+      return estados.find((e) => e.proceso === ProcessName.FLEET_ALERTS)?.salud;
+    };
+
+    it('una falla seguida de una corrida idle reciente queda ok', async () => {
+      const idle = saltada(60_000, { idle: 1 });
+      expect(await saludDe([idle], [idle])).toBe(ProcessHealth.OK);
+    });
+
+    it('si la corrida idle es vieja, la falla resuelta queda late (según la hora de esa corrida)', async () => {
+      const idle = saltada(2 * 24 * 3600_000, { idle: 1 });
+      expect(await saludDe([idle], [idle])).toBe(ProcessHealth.LATE);
+    });
+
+    it('una falla seguida sólo de salteadas por cerrojo o pausa sigue failed', async () => {
+      const cerrojo = saltada(60_000, {});
+      const pausa = saltada(120_000, { paused: 1 });
+      expect(await saludDe([cerrojo, pausa], [])).toBe(ProcessHealth.FAILED);
+    });
+
+    it('una corrida idle anterior a la falla no la resuelve', async () => {
+      const reciente = corrida({
+        status: ProcessRunStatus.FAILED,
+        startedAt: new Date(AHORA.getTime() - 60_000),
+      });
+      const idle = saltada(3600_000, { idle: 1 });
+      const { service } = armar([[reciente], [], [idle], [idle]]);
+      const estados = await service.estados(null, AHORA);
+      expect(
+        estados.find((e) => e.proceso === ProcessName.FLEET_ALERTS)?.salud,
+      ).toBe(ProcessHealth.FAILED);
+    });
+
+    it('pide las idle por el contador y sin las corridas adelantadas por webhook', async () => {
+      const { service, qb } = armar([[falla], [], [], []]);
+      await service.estados(null, AHORA);
+      expect(qb.where).toHaveBeenCalledWith(
+        expect.stringContaining(`counters ->> 'idle' = '1'`),
+        { saltada: ProcessRunStatus.SKIPPED, webhook: RunTrigger.WEBHOOK },
+      );
+    });
+  });
+
+  describe('atraso después de un corte del servidor (A3)', () => {
+    const vieja = corrida({
+      startedAt: new Date(AHORA.getTime() - 3 * 3600_000),
+    });
+    const inicios = (...hace: number[]) =>
+      hace.map((ms) => ({ startedAt: new Date(AHORA.getTime() - ms) }));
+
+    it('sin cortes, una corrida de hace 3 h de un proceso por hora está late', async () => {
+      const { service } = armar([[vieja], [vieja]]);
+      const estados = await service.estados(null, AHORA);
+      expect(
+        estados.find((e) => e.proceso === ProcessName.FLEET_ALERTS)?.salud,
+      ).toBe(ProcessHealth.LATE);
+    });
+
+    it('si el servidor volvió hace poco, no está late', async () => {
+      const { service, qb } = armar([[vieja], [vieja]]);
+      // La vigilancia corría hasta hace 10 h y volvió hace 5 minutos.
+      qb.getRawMany.mockResolvedValue(
+        inicios(5 * 60_000, 10 * 3600_000, 10 * 3600_000 + 300_000),
+      );
+      const estados = await service.estados(null, AHORA);
+      expect(
+        estados.find((e) => e.proceso === ProcessName.FLEET_ALERTS)?.salud,
+      ).toBe(ProcessHealth.OK);
+    });
+
+    it('si el servidor está prendido hace más de 1,5 períodos y el proceso no corrió, avisa', async () => {
+      const { service, qb } = armar([[vieja], [vieja]]);
+      // Volvió hace 2 h: ya pasaron más de 1,5 períodos del proceso (1 h).
+      qb.getRawMany.mockResolvedValue(
+        inicios(2 * 3600_000, 12 * 3600_000, 12 * 3600_000 + 300_000),
+      );
+      const estados = await service.estados(null, AHORA);
+      expect(
+        estados.find((e) => e.proceso === ProcessName.FLEET_ALERTS)?.salud,
+      ).toBe(ProcessHealth.LATE);
+    });
+
+    it('cortes devuelve los huecos de la vigilancia, del más viejo al más nuevo', async () => {
+      const { service, qb } = armar([]);
+      qb.getRawMany.mockResolvedValue(
+        inicios(5 * 60_000, 10 * 3600_000, 10 * 3600_000 + 300_000),
+      );
+      const cortes = await service.cortes(AHORA);
+      expect(cortes).toHaveLength(1);
+      expect(cortes[0].desde.getTime()).toBe(AHORA.getTime() - 10 * 3600_000);
+      expect(cortes[0].hasta.getTime()).toBe(AHORA.getTime() - 5 * 60_000);
+      expect(qb.where).toHaveBeenCalledWith(
+        expect.stringContaining('r.process = :vigilancia'),
+        { vigilancia: ProcessName.PROCESS_RUN_WATCH },
+      );
+    });
   });
 
   it('con tenant se queda con la más nueva entre la propia y la global', async () => {
@@ -328,16 +501,78 @@ describe('ProcessRunService', () => {
 describe('ProcessRunService.detalle (monitor O1)', () => {
   const RUN = '6b1e2a40-9c3d-4e5f-8a7b-1c2d3e4f5a6b';
 
-  function conDetalle(run: ProcessRun | null, avisos: AdminNotification[]) {
+  function conDetalle(
+    run: ProcessRun | null,
+    avisos: AdminNotification[],
+    usuario: User | null = null,
+  ) {
     const runs = { findOne: jest.fn().mockResolvedValue(run) };
     const repoAvisos = { find: jest.fn().mockResolvedValue(avisos) };
+    const usuarios = { findOne: jest.fn().mockResolvedValue(usuario) };
     const service = new ProcessRunService(
       runs as unknown as Repository<ProcessRun>,
       { get: jest.fn() } as unknown as ConfigService,
       repoAvisos as unknown as Repository<AdminNotification>,
+      usuarios as unknown as Repository<User>,
     );
-    return { service, runs, repoAvisos };
+    return { service, runs, repoAvisos, usuarios };
   }
+
+  const manual = () =>
+    corrida({ runId: RUN, trigger: RunTrigger.MANUAL, requestedBy: 'u-ana' });
+
+  it('quién la pidió: nombre y correo en una sola consulta, incluidas las bajas', async () => {
+    const { service, usuarios } = conDetalle(manual(), [], {
+      userId: 'u-ana',
+      fullName: 'Ana Plataforma',
+      email: 'ana@splg.com',
+      firebaseUid: 'secreto',
+      deletedAt: new Date('2026-11-01T00:00:00Z'),
+    } as User);
+    const dto = await service.detalle(RUN);
+    expect(dto.requestedBy).toBe('u-ana');
+    expect(dto.requestedByUser).toEqual({
+      userId: 'u-ana',
+      fullName: 'Ana Plataforma',
+      email: 'ana@splg.com',
+    });
+    expect(usuarios.findOne).toHaveBeenCalledTimes(1);
+    expect(usuarios.findOne).toHaveBeenCalledWith({
+      where: { userId: 'u-ana' },
+      select: { userId: true, fullName: true, email: true },
+      withDeleted: true,
+    });
+  });
+
+  it('cuenta sin nombre ni correo: los dos van en null', async () => {
+    const { service } = conDetalle(manual(), [], { userId: 'u-ana' } as User);
+    expect((await service.detalle(RUN)).requestedByUser).toEqual({
+      userId: 'u-ana',
+      fullName: null,
+      email: null,
+    });
+  });
+
+  it('usuario eliminado: queda el id y `requestedByUser` en null', async () => {
+    const { service } = conDetalle(manual(), []);
+    const dto = await service.detalle(RUN);
+    expect(dto.requestedBy).toBe('u-ana');
+    expect(dto.requestedByUser).toBeNull();
+  });
+
+  it('sin quien la pidiera no consulta usuarios', async () => {
+    const { service, usuarios } = conDetalle(corrida({ runId: RUN }), []);
+    expect((await service.detalle(RUN)).requestedByUser).toBeNull();
+    expect(usuarios.findOne).not.toHaveBeenCalled();
+  });
+
+  it('el detalle de la v2 no cambia: sin `requestedByUser` ni consulta de usuarios', async () => {
+    const { service, usuarios } = conDetalle(manual(), []);
+    const dto = await service.detalleV2(RUN);
+    expect(dto.requestedBy).toBe('u-ana');
+    expect(dto).not.toHaveProperty('requestedByUser');
+    expect(usuarios.findOne).not.toHaveBeenCalled();
+  });
 
   it('devuelve la corrida completa con los avisos de su traza', async () => {
     const run = corrida({
@@ -373,6 +608,7 @@ describe('ProcessRunService.detalle (monitor O1)', () => {
       status: 'partial',
       trigger: 'webhook',
       requestedBy: null,
+      requestedByUser: null,
       instance: 'h:1',
       durationMs: 1000,
       counters: { processed: 2, errors: 1 },

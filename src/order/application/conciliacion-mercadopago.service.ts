@@ -3,7 +3,14 @@ import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, LessThan, MoreThanOrEqual, Repository } from 'typeorm';
+import {
+  In,
+  IsNull,
+  LessThan,
+  MoreThanOrEqual,
+  Not,
+  Repository,
+} from 'typeorm';
 
 import { errorMessage, errorStatus } from '../../common/errors/error-message';
 import {
@@ -38,9 +45,24 @@ const ESTADOS_EN_CURSO = ['pending', 'authorized', 'in_process'];
  *  - `revisar`: hay un pago cobrado que NO se pudo aplicar al pedido (importe o cuenta
  *    distintos) o no se aplicó: lo decide el administrador, que ya fue avisado. No se
  *    cancela solo: hay plata cobrada.
+ *  - `sin_respuesta`: como `esperar`, porque la pasarela no respondió (o rechazó la
+ *    credencial): no se sabe si hay un pago.
  *  - `libre`: la pasarela no tiene ningún pago que pueda cobrarse; se puede cancelar.
  */
-export type VeredictoDeCobro = 'aplicado' | 'esperar' | 'revisar' | 'libre';
+export type VeredictoDeCobro =
+  | 'aplicado'
+  | 'esperar'
+  | 'sin_respuesta'
+  | 'revisar'
+  | 'libre';
+
+/**
+ * Para el saldo de una reserva: los pagos que ya se aplicaron al pedido (la seña) no
+ * cuentan, y «confirmado» es el pedido pagado (no alcanza con tener un id de pago).
+ */
+export interface OpcionesDelCobro {
+  saldo?: boolean;
+}
 
 /**
  * Red de seguridad del webhook. Si el aviso de un pago aprobado no llegó (el proceso
@@ -88,7 +110,10 @@ export class ConciliacionMercadoPagoService {
     private readonly config: ConfigService,
   ) {}
 
-  async resolverCobro(order: Order): Promise<VeredictoDeCobro> {
+  async resolverCobro(
+    order: Order,
+    opciones: OpcionesDelCobro = {},
+  ): Promise<VeredictoDeCobro> {
     this.ultimaMirada.set(order.orderId, Date.now());
     let pagos: Awaited<ReturnType<PaymentsService['consultarPagosDelPedido']>>;
     try {
@@ -99,13 +124,25 @@ export class ConciliacionMercadoPagoService {
         `No se pudo consultar a Mercado Pago los pagos del pedido ${order.orderId}; se reintenta en la próxima pasada: ${errorMessage(error)}`,
       );
       this.avisarConsultaFallida(order, error);
-      return 'esperar';
+      return 'sin_respuesta';
+    }
+
+    if (opciones.saldo) {
+      // La seña (y un saldo ya aplicado) no son el pago que se busca.
+      const aplicados = new Set(
+        [order.gatewayPaymentId, order.balanceGatewayPaymentId].filter(
+          (id): id is string => !!id,
+        ),
+      );
+      pagos = pagos.filter((p) => !aplicados.has(p.gatewayPaymentId));
     }
 
     const cobrados = pagos
       .filter((p) => ESTADOS_COBRADOS.includes(p.status))
       .sort(porIdAscendente);
-    if (cobrados.length > 0) return this.aplicarCobrados(order, cobrados);
+    if (cobrados.length > 0) {
+      return this.aplicarCobrados(order, cobrados, !!opciones.saldo);
+    }
 
     if (pagos.some((p) => ESTADOS_EN_CURSO.includes(p.status))) {
       this.logger.log(
@@ -120,6 +157,7 @@ export class ConciliacionMercadoPagoService {
   private async aplicarCobrados(
     order: Order,
     cobrados: Array<{ gatewayPaymentId: string; credentialId: string | null }>,
+    saldo = false,
   ): Promise<VeredictoDeCobro> {
     for (const cobrado of cobrados) {
       try {
@@ -143,7 +181,7 @@ export class ConciliacionMercadoPagoService {
     });
     const confirmado =
       !!actual &&
-      (!!actual.gatewayPaymentId ||
+      ((!saldo && !!actual.gatewayPaymentId) ||
         actual.paymentStatus === PaymentStatus.PAID);
     if (confirmado) {
       this.logger.warn(
@@ -223,6 +261,9 @@ export class ConciliacionMercadoPagoService {
         status: In([OrderStatus.PENDING, OrderStatus.RESERVED]),
         paymentMethod: PaymentMethod.MERCADOPAGO,
         gatewayPaymentId: IsNull(),
+        // Una seña marcada paga sin id de pago (cargada a mano o sembrada) no es un
+        // cobro sin avisar: lo que falta, si falta, es el saldo.
+        depositPaid: false,
         createdAt: LessThan(hasta),
       },
       order: { createdAt: 'ASC' },
@@ -232,6 +273,38 @@ export class ConciliacionMercadoPagoService {
     let aplicados = 0;
     for (const pedido of this.losMenosMirados(candidatos)) {
       if ((await this.resolverCobro(pedido)) === 'aplicado') aplicados++;
+    }
+
+    // El saldo de las reservas con la seña paga: los que armaron el checkout del saldo
+    // y no tienen aviso del pago.
+    const conSaldo = await this.payments.pedidosConElSaldoSinAvisar(
+      hasta,
+      ConciliacionMercadoPagoService.LOTE * 4,
+    );
+    if (conSaldo.length > 0) {
+      const pedidos = await this.orderRepository.find({
+        where: {
+          orderId: In(conSaldo),
+          // El saldo se paga al entregar: también con el chofer en camino o ya entregado.
+          status: In([
+            OrderStatus.RESERVED,
+            OrderStatus.PENDING,
+            OrderStatus.ACCEPTED,
+            OrderStatus.ON_THE_WAY,
+            OrderStatus.DELIVERED,
+          ]),
+          paymentMethod: PaymentMethod.MERCADOPAGO,
+          depositPaid: true,
+          paymentStatus: Not(PaymentStatus.PAID),
+        },
+      });
+      for (const pedido of this.losMenosMirados(pedidos)) {
+        if (
+          (await this.resolverCobro(pedido, { saldo: true })) === 'aplicado'
+        ) {
+          aplicados++;
+        }
+      }
     }
     if (aplicados > 0) {
       this.logger.warn(

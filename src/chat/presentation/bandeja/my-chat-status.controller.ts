@@ -34,7 +34,7 @@ const SIN_CANAL =
 @RequiereModulo('chat')
 @Permiso('mensajes.clientes', 'mensajes.choferes')
 @Auth(RoleType.ADMIN)
-@Controller({ path: 'me/chat-status', version: '2' })
+@Controller({ path: 'me/chat-status', version: ['2', '3'] })
 export class MyChatStatusController {
   constructor(
     private readonly acceso: BandejaAcceso,

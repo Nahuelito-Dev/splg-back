@@ -136,6 +136,7 @@ import { CarDocumentAttachmentOwnerResolver } from './car-document-attachment-ow
   // `/fleet/*`). FleetDispatchLockService: el gate único de bloqueo que usa
   // `OrderModule` en los tres caminos de asignación (CU-136 a CU-138).
   exports: [
+    FleetPlanSeedListener, // el alta guiada siembra los planes en su transacción
     FleetTaskService,
     FleetDispatchLockService,
     EmployeeDocumentsService, // el tablero de personal cuenta los documentos por estado

@@ -57,9 +57,17 @@ export const ETIQUETAS_POR_CLASE: Readonly<Record<string, string>> = {
   ...paraClases(['CreateCashCategoryDto', 'UpdateCashCategoryDto'], {
     name: 'Nombre de la categoría',
   }),
-  ...paraClases(['CreateCoverageZoneDto', 'UpdateCoverageZoneDto'], {
-    name: 'Nombre de la zona',
-  }),
+  ...paraClases(
+    [
+      'CreateCoverageZoneDto',
+      'UpdateCoverageZoneDto',
+      'CreateCoverageZoneV1Dto',
+      'UpdateCoverageZoneV1Dto',
+    ],
+    {
+      name: 'Nombre de la zona',
+    },
+  ),
   ...paraClases(['CreateDistributorDto', 'UpdateDistributorDto'], {
     name: 'Nombre de la distribuidora',
   }),

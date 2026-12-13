@@ -32,6 +32,51 @@ export interface CorridaEnCurso {
     fallidos: Map<string, string>;
     bien: Set<string>;
   };
+  /**
+   * La corrida no hizo nada porque el proceso está en pausa
+   * (`process_control`): se cierra `skipped` con `counters.paused = 1`.
+   */
+  paused: boolean;
+  /**
+   * La corrida anduvo bien pero no había nada para hacer: se cierra `skipped`
+   * con `counters.idle = 1`. A diferencia del cerrojo tomado por otra instancia
+   * o de la pausa, prueba que el proceso está sano.
+   */
+  idle: boolean;
+  /**
+   * Lo que pasó con cada empresa que el proceso recorrió (O2): el registrador
+   * lo vuelca a `process_run_company` y a `process_company_state` después de
+   * cerrar la corrida, fuera del camino del proceso.
+   */
+  porEmpresa: FilaPorEmpresa[];
+}
+
+/** Estado de una empresa en una corrida (`process_company_status` en la base). */
+export type EstadoDeEmpresaEnCorrida =
+  | 'ok'
+  | 'partial'
+  | 'failed'
+  | 'timeout'
+  | 'locked'
+  | 'circuit_open'
+  | 'paused';
+
+/** Lo que `EmpresasParaProceso` anota de cada empresa (nunca las salteadas por módulo o estado). */
+export interface FilaPorEmpresa {
+  distributorId: string;
+  estado: EstadoDeEmpresaEnCorrida;
+  startedAt: Date;
+  /** `null` si no corrió (`paused`, `circuit_open`, `locked`). */
+  durationMs: number | null;
+  counters: Record<string, number>;
+  /** Ya saneado. */
+  error: string | null;
+  /** Hasta cuándo queda abierto el cortacircuito; `null` si no lo está. */
+  circuitOpenUntil: Date | null;
+  /** La empresa hizo trabajo de verdad (no «no le tocaba»). */
+  actividad: boolean;
+  /** Venía fallando y esta vez salió bien. */
+  recuperada: boolean;
 }
 
 /** Los estados por empresa que suma `companies`, siempre presentes en el resumen. */
@@ -45,8 +90,24 @@ export const ESTADOS_DE_EMPRESA = [
   'skipped',
 ] as const;
 
+/** Una corrida pedida a mano desde el panel de plataforma (O3). */
+export interface PedidoManual {
+  /** El id que ya se le respondió a quien la pidió (202). */
+  runId: string;
+  requestedBy: string;
+  /** Reintento de una sola empresa; `null` = el proceso entero. */
+  distributorId: string | null;
+  /** La primera corrida registrada toma el `runId`; una anidada genera el suyo. */
+  tomado: boolean;
+}
+
+interface Disparo {
+  origen: RunTrigger;
+  manual: PedidoManual | null;
+}
+
 const corrida = new AsyncLocalStorage<CorridaEnCurso>();
-const disparo = new AsyncLocalStorage<RunTrigger>();
+const disparo = new AsyncLocalStorage<Disparo>();
 
 export function nuevaCorrida(
   proceso: string | null = null,
@@ -61,6 +122,9 @@ export function nuevaCorrida(
     lastError: null,
     companies: null,
     elementos: { fallidos: new Map(), bien: new Set() },
+    paused: false,
+    idle: false,
+    porEmpresa: [],
   };
 }
 
@@ -72,6 +136,18 @@ export function dentroDeCorrida<T>(estado: CorridaEnCurso, fn: () => T): T {
 export function marcarSaltada(): void {
   const actual = corrida.getStore();
   if (actual) actual.skipped = true;
+}
+
+/**
+ * La corrida terminó bien pero no había trabajo (ninguna empresa para recorrer,
+ * nada vencido): se cierra `skipped` con `counters.idle = 1`. No usar para el
+ * cerrojo tomado por otra instancia ni para un proveedor no disponible.
+ */
+export function marcarSinTrabajo(): void {
+  const actual = corrida.getStore();
+  if (!actual) return;
+  actual.skipped = true;
+  actual.idle = true;
 }
 
 /**
@@ -136,11 +212,52 @@ export function erroresAtrapados(): number {
   return corrida.getStore()?.errors ?? 0;
 }
 
+/**
+ * `EmpresasParaProceso` anota lo que pasó con una empresa. No escribe nada:
+ * queda en memoria hasta que el registrador cierra la corrida. Fuera de una
+ * corrida registrada no hace nada.
+ */
+export function anotarEmpresa(fila: FilaPorEmpresa): void {
+  corrida.getStore()?.porEmpresa.push(fila);
+}
+
+/** El proceso está en pausa: la corrida no hace nada y se cierra `skipped` con `paused`. */
+export function marcarPausada(): void {
+  const actual = corrida.getStore();
+  if (!actual) return;
+  actual.skipped = true;
+  actual.paused = true;
+}
+
 /** Ejecuta `fn` marcando que no la disparó el cron (p. ej. el webhook que adelanta el procesamiento). */
 export function conDisparo<T>(origen: RunTrigger, fn: () => T): T {
-  return disparo.run(origen, fn);
+  return disparo.run({ origen, manual: null }, fn);
+}
+
+/** Ejecuta `fn` como corrida pedida a mano (`trigger_source = manual`). */
+export function conCorridaManual<T>(
+  pedido: Omit<PedidoManual, 'tomado'>,
+  fn: () => T,
+): T {
+  return disparo.run(
+    { origen: RunTrigger.MANUAL, manual: { ...pedido, tomado: false } },
+    fn,
+  );
 }
 
 export function disparoActual(): RunTrigger {
-  return disparo.getStore() ?? RunTrigger.CRON;
+  return disparo.getStore()?.origen ?? RunTrigger.CRON;
+}
+
+/** El pedido manual en curso, si la corrida la pidió alguien desde el panel. */
+export function pedidoManual(): PedidoManual | null {
+  return disparo.getStore()?.manual ?? null;
+}
+
+/**
+ * La corrida la pidió alguien a mano: los procesos de una vez por día saltean
+ * su «¿le toca a esta hora?» (quien la pide quiere que corra ahora).
+ */
+export function esCorridaManual(): boolean {
+  return pedidoManual() !== null;
 }

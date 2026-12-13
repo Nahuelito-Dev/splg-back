@@ -54,7 +54,7 @@ function enviar(
 @ApiTags('Documentos PDF')
 // Modo soporte: un PDF es un archivo (con datos personales): pide `files`.
 @RequiereAlcanceDeSoporte('files')
-@Controller({ version: '2' })
+@Controller({ version: ['2', '3'] })
 export class PdfController {
   constructor(private readonly documentos: PdfDocumentsService) {}
 

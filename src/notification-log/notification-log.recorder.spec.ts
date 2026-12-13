@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { NotificationChannel, NotificationStatus } from './domain/aviso';
 import { NotificationLog } from './entities/notification-log.entity';
 import { NotificationLogRecorder } from './notification-log.recorder';
@@ -54,7 +54,66 @@ describe('NotificationLogRecorder', () => {
       status: 'sent',
       error: null,
       relatedOrderId: 'o1',
+      emailOutboxId: null,
     });
+  });
+
+  it('registrarEn inserta con el manager de la transacción y propaga el error (no lo traga)', async () => {
+    const { recorder, repo } = armar();
+    const insert = jest.fn().mockResolvedValue(undefined);
+    await recorder.registrarEn(
+      { insert } as unknown as EntityManager,
+      {
+        channel: NotificationChannel.EMAIL,
+        destino: 'a@b.com',
+        titulo: 'T',
+        contexto: { type: 'WELCOME', distributorId: 'd1', orderId: 'o1' },
+        emailOutboxId: 'c1',
+      },
+      NotificationStatus.SENT,
+      null,
+    );
+    expect(insert).toHaveBeenCalledWith(
+      NotificationLog,
+      expect.objectContaining({
+        distributorId: 'd1',
+        emailOutboxId: 'c1',
+        status: 'sent',
+        recipientMasked: 'a***@b.com',
+      }),
+    );
+    expect(repo.insert).not.toHaveBeenCalled();
+    // Sin búsqueda de la distribuidora por el pedido: la trae el contexto.
+    expect(repo.query).not.toHaveBeenCalled();
+    insert.mockRejectedValue(new Error('base caída'));
+    await expect(
+      recorder.registrarEn(
+        { insert } as unknown as EntityManager,
+        { channel: NotificationChannel.EMAIL, destino: 'a@b.com' },
+        NotificationStatus.FAILED,
+        'x',
+      ),
+    ).rejects.toThrow('base caída');
+  });
+
+  it('un resultado de la cola queda enlazado a su correo', async () => {
+    const { recorder, repo } = armar();
+    await recorder.registrar(
+      {
+        channel: NotificationChannel.EMAIL,
+        destino: 'a@b.com',
+        emailOutboxId: 'c1',
+      },
+      NotificationStatus.DISCARDED,
+      'Descartado a mano',
+    );
+    expect(repo.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        emailOutboxId: 'c1',
+        status: 'discarded',
+        error: 'Descartado a mano',
+      }),
+    );
   });
 
   it('la distribuidora que pasa el que envía manda sobre la del pedido y no se consulta', async () => {

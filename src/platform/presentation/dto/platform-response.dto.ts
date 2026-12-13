@@ -1,4 +1,9 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { MODULOS } from '../../modules/catalogo-de-modulos';
+import {
+  ProcessSloDto,
+  ProcessTrendPointDto,
+} from '../../../process-run/dto/process-monitor.dto';
+import { ApiProperty, OmitType } from '@nestjs/swagger';
 import { DistributorStatus } from '../../../distributor/entities/distributor.entity';
 import { SubscriptionStatus } from '../../modules/entities/distributor-subscription.entity';
 import {
@@ -353,6 +358,21 @@ export class CompanyAdminDto {
   lastLoginAt!: Date | null;
 }
 
+/** Un administrador en la ficha de la v3: suma lo que hace falta para manejar su acceso. */
+export class CompanyAdminV3Dto extends CompanyAdminDto {
+  @ApiProperty({
+    description:
+      'Nunca ingresó: todavía tiene que crear su contraseña con el enlace del correo',
+  })
+  pendingAccess!: boolean;
+
+  @ApiProperty({
+    description:
+      'Es el único administrador de la empresa que puede entrar: no se lo puede bloquear',
+  })
+  lastActive!: boolean;
+}
+
 export class CompanyProcessDto {
   @ApiProperty({ enum: ProcessName })
   process!: ProcessName;
@@ -476,6 +496,15 @@ export class CompanyDetailResponseDto {
   supportSessions!: CompanySupportSessionDto[];
 }
 
+/** La ficha de la v3: la misma, con el estado del acceso de cada administrador. */
+export class CompanyDetailV3ResponseDto extends OmitType(
+  CompanyDetailResponseDto,
+  ['admins'] as const,
+) {
+  @ApiProperty({ type: [CompanyAdminV3Dto] })
+  admins!: CompanyAdminV3Dto[];
+}
+
 export class PlatformProcessDto {
   @ApiProperty({ enum: ProcessName })
   process!: ProcessName;
@@ -531,6 +560,60 @@ export class PlatformProcessesResponseDto {
   items!: PlatformProcessDto[];
 
   @ApiProperty({ example: 1 })
+  alerts!: number;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  generatedAt!: Date;
+}
+
+/** Un proceso en el listado del monitor (API v3): suma lo de O2 y O3. */
+export class PlatformProcessV3Dto extends PlatformProcessDto {
+  @ApiProperty({
+    type: String,
+    enum: MODULOS,
+    nullable: true,
+    description: 'Módulo de la plataforma al que pertenece; `null` = núcleo',
+  })
+  moduleKey!: string | null;
+
+  @ApiProperty({
+    enum: ['global', 'empresa', 'no'],
+    description:
+      'Si se puede correr a mano: entero (`global`), entero o una empresa (`empresa`) o no',
+  })
+  manualRun!: 'global' | 'empresa' | 'no';
+
+  @ApiProperty({ description: 'El proceso entero está en pausa' })
+  paused!: boolean;
+
+  @ApiProperty({ example: 0, description: 'Empresas con el proceso en pausa' })
+  pausedCompanies!: number;
+
+  @ApiProperty({
+    example: 0,
+    description: 'Empresas con el cortacircuito abierto ahora',
+  })
+  openCircuits!: number;
+
+  @ApiProperty({ type: ProcessSloDto })
+  slo!: ProcessSloDto;
+
+  @ApiProperty({
+    type: [ProcessTrendPointDto],
+    description:
+      'Los últimos 7 días argentinos, del más viejo a hoy: corridas globales que salieron bien y que fallaron',
+  })
+  trend7d!: ProcessTrendPointDto[];
+}
+
+export class PlatformProcessesV3ResponseDto {
+  @ApiProperty({ type: [PlatformProcessV3Dto] })
+  items!: PlatformProcessV3Dto[];
+
+  @ApiProperty({
+    example: 1,
+    description: 'Un proceso en pausa no cuenta como alerta',
+  })
   alerts!: number;
 
   @ApiProperty({ type: String, format: 'date-time' })

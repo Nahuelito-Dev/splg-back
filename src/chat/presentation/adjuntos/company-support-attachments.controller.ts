@@ -49,7 +49,7 @@ const MENSAJE_NO_EXISTE =
 @ApiTags('Support attachments (company)')
 @Auth(RoleType.ADMIN)
 @SinControlDeAcceso()
-@Controller({ path: 'company', version: '2' })
+@Controller({ path: 'company', version: ['2', '3'] })
 export class CompanySupportAttachmentsController {
   constructor(
     private readonly adjuntos: SoporteAdjuntos,

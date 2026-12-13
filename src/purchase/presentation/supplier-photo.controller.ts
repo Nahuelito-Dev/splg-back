@@ -35,7 +35,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Foto principal del proveedor (API v2). */
 @ApiTags('Compras · Proveedores')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'suppliers', version: '2' })
+@Controller({ path: 'suppliers', version: ['2', '3'] })
 export class SupplierPhotoController {
   constructor(private readonly photo: SupplierPhotoService) {}
 

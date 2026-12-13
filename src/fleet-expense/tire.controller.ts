@@ -1,3 +1,4 @@
+import { SOLO_V1, V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -6,6 +7,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Version,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -47,7 +49,7 @@ export class TireMovementResponseDto {
 /** Neumáticos y sus movimientos (CU-205, CU-206). Opcional dentro del módulo de flota ampliada. */
 @ApiTags('Fleet · Neumáticos')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('fleet/tires')
+@Controller({ path: 'fleet/tires', version: V1_Y_V3 })
 export class TireController {
   constructor(private readonly tires: TireService) {}
 
@@ -88,6 +90,7 @@ export class TireController {
 
   @Permiso('flota.ver')
   @Get(':id')
+  @Version(SOLO_V1)
   @ApiOperation({ summary: 'Ver un neumático con su historial de movimientos' })
   @ApiParam({ name: 'id', description: 'Neumático UUID' })
   @ApiOkResponse({ type: TireResponseDto })

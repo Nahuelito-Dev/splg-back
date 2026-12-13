@@ -31,6 +31,14 @@ export const JoiValidationSchema = Joi.object({
     .default(48),
   // Días que se conserva el historial de corridas de los procesos automáticos (siempre queda la última de cada uno).
   PROCESS_RUN_RETENTION_DAYS: Joi.number().integer().min(1).default(30),
+  // Correos: cuántos se mandan por segundo (el tope depende del plan del proveedor).
+  EMAIL_SEND_RATE_PER_SECOND: Joi.number().min(0.1).max(10).default(2),
+  // Alta guiada: minutos tras los que un intento sin terminar se da por abandonado y se limpia su cuenta.
+  ONBOARDING_PENDING_STALE_MINUTES: Joi.number()
+    .integer()
+    .min(5)
+    .max(1440)
+    .default(15),
   // Minutos que una corrida puede seguir en curso antes de darla por colgada.
   PROCESS_RUN_STUCK_MINUTES: Joi.number().integer().min(1).default(30),
   // Umbral de RSS de /health (H-53): 300 MB era el de un proceso recién
@@ -47,6 +55,20 @@ export const JoiValidationSchema = Joi.object({
   PLATFORM_NAME: Joi.string().trim().max(80).empty('').optional(),
   PLATFORM_LEGAL_NAME: Joi.string().trim().max(160).empty('').optional(),
   PLATFORM_SUPPORT_EMAIL: Joi.string().trim().email().empty('').optional(),
+  // Leads de OrixTech: el secreto con el que la landing firma el alta (sin él el alta pública responde 503)
+  // y las casillas que reciben el aviso de un lead nuevo (una o varias, separadas por coma).
+  LEADS_INGEST_SECRET: Joi.string()
+    .trim()
+    .min(16)
+    .max(200)
+    .empty('')
+    .optional(),
+  LEADS_NOTIFY_EMAIL: Joi.string()
+    .trim()
+    .max(500)
+    .pattern(/^[^\s@,]+@[^\s@,]+(\s*,\s*[^\s@,]+@[^\s@,]+)*$/)
+    .empty('')
+    .optional(),
   // Versión vigente de los documentos legales que se aceptan al registrarse (consentimiento, Ley 25.326).
   TERMS_VERSION: Joi.string().trim().max(40).empty('').default('2026-11-17'),
   PRIVACY_VERSION: Joi.string().trim().max(40).empty('').default('2026-11-17'),

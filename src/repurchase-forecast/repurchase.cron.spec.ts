@@ -5,6 +5,11 @@ import { RepurchaseCron } from './repurchase.cron';
 import { RepurchaseEstimatorService } from './repurchase-estimator.service';
 import { RepurchaseForecastService } from './repurchase-forecast.service';
 import { empresasDePrueba } from '../process-run/testing/empresas-de-prueba';
+import {
+  conCorridaManual,
+  dentroDeCorrida,
+  nuevaCorrida,
+} from '../process-run/process-run.context';
 
 // 09:00 en Argentina.
 const A_LAS_9 = new Date('2026-10-31T12:00:00Z');
@@ -99,6 +104,33 @@ describe('RepurchaseCron', () => {
       await cron.anticiparLasQueTocan(new Date('2026-10-31T11:00:00Z')),
     ).toBe(0);
     expect(forecast.ejecutar).not.toHaveBeenCalled();
+  });
+
+  it('pedida a mano desde la plataforma corre aunque no sea la hora, y sólo la empresa pedida', async () => {
+    const fueraDeHora = new Date('2026-10-31T11:00:00Z');
+    const n = await conCorridaManual(
+      { runId: 'run-1', requestedBy: 'super-1', distributorId: 'd2' },
+      () => cron.anticiparLasQueTocan(fueraDeHora),
+    );
+    expect(n).toBe(1);
+    expect(forecast.ejecutar).toHaveBeenCalledTimes(1);
+    expect(forecast.ejecutar).toHaveBeenCalledWith('d2', fueraDeHora);
+  });
+
+  it('deja anotado en la corrida cuántas invitaciones salieron para cada empresa', async () => {
+    forecast.ejecutar.mockImplementation((id: string) =>
+      Promise.resolve({ invited: id === 'd1' ? 2 : 0 }),
+    );
+    const corrida = nuevaCorrida();
+    await dentroDeCorrida(corrida, () => cron.anticiparLasQueTocan(A_LAS_9));
+    expect(
+      corrida.porEmpresa
+        .map((f) => [f.distributorId, f.counters, f.actividad])
+        .sort(),
+    ).toEqual([
+      ['d1', { invited: 2 }, true],
+      ['d2', { invited: 0 }, true],
+    ]);
   });
 
   it('si una distribuidora falla, las demás corren igual', async () => {

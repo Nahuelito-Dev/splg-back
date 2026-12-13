@@ -8,5 +8,13 @@ export const EVENTO_DISTRIBUIDORA_CREADA = 'distribuidora.creada';
  * no depende de `fleet` (CONVENCIONES §4).
  */
 export class DistribuidoraCreadaEvent {
-  constructor(readonly distributorId: string) {}
+  constructor(
+    readonly distributorId: string,
+    /**
+     * El alta guiada siembra los datos base dentro de su transacción (cada
+     * listener expone `sembrar(manager, distributorId)`) y publica el evento
+     * con esta marca: los listeners de siembra no tienen nada que hacer.
+     */
+    readonly datosBaseSembrados = false,
+  ) {}
 }

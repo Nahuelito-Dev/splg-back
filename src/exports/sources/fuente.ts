@@ -6,6 +6,8 @@ import type {
   FuenteDeExporte,
   Pagina,
 } from '../export.types';
+import { auditContext } from '../../audit/data/audit-context';
+import { enmascararDatos } from '../../support/masking/datos-sensibles';
 import { crearValidationPipe } from '../../common/validation/validation-pipe';
 
 const ANCHO_POR_TIPO = {
@@ -63,9 +65,20 @@ export function fuente<Q extends object, F>(
       tipo: c.tipo,
       ancho: c.ancho ?? ANCHO_POR_TIPO[c.tipo],
     })),
-    preparar: async (filtros, distribuidoraId): Promise<ConsultaDeExporte> => {
-      const query = await validarFiltros(def.query, filtros);
+    preparar: async (
+      filtros,
+      distribuidoraId,
+      version = '3',
+    ): Promise<ConsultaDeExporte> => {
+      const dto = version === '2' && def.queryV2 ? def.queryV2 : def.query;
+      const query = await validarFiltros(dto, filtros);
       const paginar = def.paginar;
+      // Modo soporte: el archivo se escribe directo en la respuesta, así que no
+      // pasa por `SupportMaskingInterceptor`. Se ocultan las mismas claves, en
+      // la fila y antes de calcular las columnas.
+      const soporte = auditContext.getStore()?.soporte;
+      const conDatosPersonales =
+        soporte?.alcance.includes('personal_data') ?? true;
       return {
         paginada: paginar !== undefined,
         leer: async (desde, lote) => {
@@ -79,7 +92,11 @@ export function fuente<Q extends object, F>(
           }
           const { filas, total } = await def.leer(query, distribuidoraId);
           return {
-            filas: filas.map((fila) => def.columnas.map((c) => c.valor(fila))),
+            filas: filas
+              .map((fila) =>
+                soporte ? enmascararDatos(fila, { conDatosPersonales }) : fila,
+              )
+              .map((fila) => def.columnas.map((c) => c.valor(fila))),
             total,
           };
         },

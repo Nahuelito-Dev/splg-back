@@ -3,17 +3,19 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource } from 'typeorm';
 
 import { Order, OrderStatus, PaymentStatus } from '../entities/order.entity';
-import { isTerminal } from '../domain/order-status.machine';
+import {
+  DestinoDelPagoAprobado,
+  destinoDelPagoAprobado,
+  PagoAprobado,
+} from '../domain/pago-aprobado';
+import { senaCubreElTotal } from '../domain/cobro-pendiente';
 import { esperaPagoOnline } from '../domain/espera-pago-online';
 import { marcarOfrecible } from '../domain/vencimiento-sin-chofer';
 import { OrderRepositoryPort } from '../domain/ports/order.repository.port';
 import { DispatchOfferRepositoryPort } from '../domain/ports/dispatch-offer.repository.port';
 import { DispatchOfferStatus } from '../entities/dispatch-offer.entity';
 import { PaymentsService } from '../../payments/application/payments.service';
-import {
-  OrigenDelEstadoDelPago,
-  RefundStatus,
-} from '../../payments/domain/payment.enums';
+import { OrigenDelEstadoDelPago } from '../../payments/domain/payment.enums';
 import { RefundsService } from '../../payments/application/refunds.service';
 import { RealtimeDispatchPort } from '../domain/ports/realtime-dispatch.port';
 import { NotificationPort } from '../domain/ports/notification.port';
@@ -155,7 +157,11 @@ export class ConfirmPaymentUseCase {
         }
         return;
       }
-      await this.handleApproved(order, payment.gatewayPaymentId);
+      await this.handleApproved(order, {
+        id: payment.gatewayPaymentId,
+        isDeposit: payment.isDeposit,
+        isBalance: payment.isBalance,
+      });
       return;
     }
 
@@ -262,12 +268,29 @@ export class ConfirmPaymentUseCase {
   private async handleRejected(
     order: Order,
     paymentId: string,
-    payment: { status: string; isDeposit: boolean },
+    payment: { status: string; isDeposit: boolean; isBalance: boolean },
   ): Promise<void> {
-    if (payment.isDeposit) {
+    if (payment.isDeposit || payment.isBalance) {
+      // La seña o el saldo de una reserva: la reserva queda como está (vence por su
+      // plazo) y el cliente se entera en vivo para reintentar con el mismo enlace.
+      const tipo = payment.isDeposit ? 'deposit' : 'balance';
+      const sigueEsperando = payment.isDeposit
+        ? order.status === OrderStatus.RESERVED && !order.depositPaid
+        : order.depositPaid &&
+          order.paymentStatus !== PaymentStatus.PAID &&
+          (order.status === OrderStatus.RESERVED ||
+            order.status === OrderStatus.PENDING);
       this.logger.log(
-        `Seña de la reserva ${order.orderId}: pago ${paymentId} ${payment.status}; la reserva sigue esperando la seña`,
+        `${tipo === 'deposit' ? 'Seña' : 'Saldo'} de la reserva ${order.orderId}: pago ${paymentId} ${payment.status}${sigueEsperando ? '; la reserva sigue esperando el pago' : '; la reserva ya no lo espera, sin aviso'}`,
       );
+      if (sigueEsperando) {
+        this.avisarPagoRechazado(
+          order,
+          payment.status,
+          tipo,
+          order.paymentStatus,
+        );
+      }
       return;
     }
 
@@ -305,12 +328,27 @@ export class ConfirmPaymentUseCase {
         : `Pago ${paymentId} del pedido ${order.orderId} ${payment.status}: el pedido ya no está pendiente de pago, sin cambios`,
     );
     if (!marcado) return;
+    this.avisarPagoRechazado(
+      order,
+      payment.status,
+      'payment',
+      PaymentStatus.FAILED,
+    );
+  }
 
+  /** `order:payment-rejected` al cliente (pedido, seña o saldo). Nunca lanza. */
+  private avisarPagoRechazado(
+    order: Order,
+    gatewayStatus: string,
+    tipo: 'payment' | 'deposit' | 'balance',
+    paymentStatus: PaymentStatus,
+  ): void {
     try {
       this.dispatch.notifyCustomer(order.customerId, 'order:payment-rejected', {
         orderId: order.orderId,
-        paymentStatus: PaymentStatus.FAILED,
-        gatewayStatus: payment.status,
+        tipo,
+        paymentStatus,
+        gatewayStatus,
         updatedAt: new Date(),
       });
     } catch (error) {
@@ -351,21 +389,26 @@ export class ConfirmPaymentUseCase {
   }
 
   /**
-   * Marca el pedido como pagado (dentro de una transacción con lock pesimista,
-   * para que dos notificaciones concurrentes del MISMO pago no pasen ambas el
-   * chequeo de idempotencia) y, recién tras el commit, dispara el despacho
-   * best-effort. Si el pedido ya está PAID o ya tiene `gatewayPaymentId`
-   * (reintento de MP), no hace nada — evita doble despacho.
+   * Aplica un pago aprobado al pedido, dentro de una transacción con lock pesimista
+   * (dos avisos concurrentes del MISMO pago no pasan ambos el chequeo) y decide con
+   * `destinoDelPagoAprobado`: seña, saldo de la reserva, pedido completo, reintento o
+   * cobro de más. Lo que habla con terceros (despacho, devolución a la pasarela,
+   * avisos) va después del commit y sin esperarlo: el webhook contesta rápido.
+   * Lo único que se espera es dejar REGISTRADA una devolución: si no se puede, lanza
+   * (503) y la pasarela reintenta el aviso.
    */
-  private async handleApproved(order: Order, paymentId: string): Promise<void> {
+  private async handleApproved(
+    order: Order,
+    pago: PagoAprobado,
+  ): Promise<void> {
+    const paymentId = pago.id;
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
 
-    let alreadyConfirmed = false;
-    let senaPagada = false;
-    let pagoSobreCancelado = false;
-    let cobroDuplicado = false;
+    let destino: DestinoDelPagoAprobado = 'ignorado';
+    let despachar = false;
+    let senaCubreTodo = false;
     try {
       const locked = await queryRunner.manager
         .createQueryBuilder(Order, 'order')
@@ -381,51 +424,10 @@ export class ConfirmPaymentUseCase {
         return;
       }
 
-      if (isTerminal(locked.status)) {
-        // Pedido ya CANCELLED/DELIVERED: un pago que llega tarde (ej. seña de
-        // una reserva ya expirada por el cron, o pedido cancelado por el
-        // cliente antes del webhook) NO debe re-despachar ni marcar PAID — el
-        // stock ya pudo haberse restituido. No-op idempotente.
-        alreadyConfirmed = true;
-        pagoSobreCancelado = locked.status === OrderStatus.CANCELLED;
-        cobroDuplicado =
-          !pagoSobreCancelado &&
-          !!locked.gatewayPaymentId &&
-          locked.gatewayPaymentId !== paymentId;
-        await queryRunner.commitTransaction();
-        this.logger.warn(
-          `Pago ${paymentId} de un pedido ${locked.status} (${locked.orderId}): ignorado (sin despacho)`,
-        );
-      } else if (locked.gatewayPaymentId) {
-        // Otro pago aprobado del mismo checkout sobre un pedido que ya cobró uno:
-        // se paga dos veces (dos pestañas, un reintento después de un cuelgue).
-        alreadyConfirmed = true;
-        cobroDuplicado = locked.gatewayPaymentId !== paymentId;
-        await queryRunner.commitTransaction();
-      } else if (locked.status === OrderStatus.RESERVED) {
-        // Pago de la SEÑA de una reserva: se marca deposit_paid (no PAID: el
-        // saldo se cobra al entregar) y NO se despacha — el cron activará la
-        // reserva el día agendado.
-        locked.depositPaid = true;
-        locked.gatewayPaymentId = paymentId;
-        await queryRunner.manager.save(locked);
-        await queryRunner.commitTransaction();
-        this.logger.log(
-          `Seña de la reserva ${locked.orderId} pagada (MercadoPago ${paymentId})`,
-        );
-        // No se despacha: lo hace el cron de reservas el día agendado. El
-        // aviso sale después de liberar la conexión.
-        senaPagada = true;
-      } else if (locked.paymentStatus === PaymentStatus.PAID) {
-        // Ya estaba pagado por otro camino (efectivo, transferencia): lo que llegó
-        // por Mercado Pago es un cobro de más.
-        alreadyConfirmed = true;
-        cobroDuplicado = true;
-        await queryRunner.commitTransaction();
-      } else {
-        const esperabaElPago = esperaPagoOnline(locked);
+      destino = destinoDelPagoAprobado(locked, pago);
+      const esperabaElPago = esperaPagoOnline(locked);
+      const marcarPagado = () => {
         locked.paymentStatus = PaymentStatus.PAID;
-        locked.gatewayPaymentId = paymentId;
         // Lo que el remito y el recibo muestran como «Cobrado el».
         locked.paymentConfirmedAt = new Date();
         // Recién ahora sale al despacho: desde acá corre la espera de chofer.
@@ -437,9 +439,33 @@ export class ConfirmPaymentUseCase {
         ) {
           marcarOfrecible(locked, locked.paymentConfirmedAt);
         }
+      };
+
+      if (destino === 'sena') {
+        // La seña: queda `depositPaid` y su id de pago. Si la seña cubre el total no hay
+        // saldo y el pedido queda pagado; si no, el pedido sigue pendiente de pago y el
+        // saldo se paga al entregar (efectivo al chofer o enlace de Mercado Pago). La
+        // reserva no sale ahora: la activa el cron el día agendado.
+        locked.depositPaid = true;
+        locked.gatewayPaymentId = paymentId;
+        senaCubreTodo = senaCubreElTotal(locked);
+        if (senaCubreTodo) marcarPagado();
         await queryRunner.manager.save(locked);
-        await queryRunner.commitTransaction();
+      } else if (destino === 'saldo') {
+        // Pagado por Mercado Pago: el chofer ya no cobra efectivo. No se despacha: la
+        // reserva ya salió (o la activa el cron) con la seña paga.
+        locked.balanceGatewayPaymentId = paymentId;
+        marcarPagado();
+        await queryRunner.manager.save(locked);
+      } else if (destino === 'pedido') {
+        locked.gatewayPaymentId = paymentId;
+        marcarPagado();
+        // El pago del pedido completo lo despacha como siempre (el orquestador
+        // decide si hay a quién ofrecérselo).
+        despachar = true;
+        await queryRunner.manager.save(locked);
       }
+      await queryRunner.commitTransaction();
     } catch (error) {
       await queryRunner.rollbackTransaction();
       throw error;
@@ -447,59 +473,66 @@ export class ConfirmPaymentUseCase {
       await queryRunner.release();
     }
 
-    if (senaPagada) {
-      this.notificarPagoAprobado(
-        order.customerId,
-        order.orderId,
-        true,
-        order.distributorId,
-      );
-      return;
+    switch (destino) {
+      case 'sobre_cancelado':
+        // El pago llegó después de la cancelación: la plata quedó cobrada de un pedido
+        // que ya no existe, se devuelve (CU-168). La solicitud queda registrada acá (si
+        // no se puede, lanza: 503 y reintento) y la pasarela se llama en segundo plano.
+        this.logger.warn(
+          `Pago ${paymentId} de un pedido cancelado (${order.orderId}): se devuelve`,
+        );
+        await this.refunds.pedirReintegroPorCancelacion(order.orderId);
+        return;
+      case 'duplicado':
+        await this.devolverCobroDuplicado(order, paymentId);
+        return;
+      case 'reintento':
+      case 'ignorado':
+        this.logger.debug(
+          `Pedido ${order.orderId}: pago ${paymentId} ${destino === 'reintento' ? 'ya aplicado (reintento del aviso)' : `sobre un pedido ${order.status}, sin efectos`}`,
+        );
+        return;
+      case 'sena':
+        this.logger.log(
+          `Seña de la reserva ${order.orderId} pagada (MercadoPago ${paymentId})${senaCubreTodo ? ': cubre el total, el pedido queda pagado' : ''}`,
+        );
+        break;
+      case 'saldo':
+        this.logger.log(
+          `Saldo de la reserva ${order.orderId} pagado (MercadoPago ${paymentId})`,
+        );
+        break;
+      case 'pedido':
+        this.logger.log(
+          `Pedido ${order.orderId} confirmado como PAGADO (MercadoPago ${paymentId}) → despachando`,
+        );
+        break;
     }
 
-    if (pagoSobreCancelado) {
-      // El pago llegó después de la cancelación: la plata quedó cobrada de un
-      // pedido que ya no existe, se devuelve (CU-168).
-      // Si no se puede dejar registrada la devolución se lanza: el webhook responde
-      // 503 y la pasarela reintenta (con un pago ya cobrado, tragarse el error lo
-      // dejaba sin devolver). Lo que la pasarela rechace queda en la solicitud, que
-      // el administrador reintenta.
-      await this.refunds.reintegrarPorCancelacion(order.orderId);
+    if (despachar) {
+      // Sin esperarlo: el webhook no espera al despacho (que habla con los choferes).
+      // `order` (con relaciones completas de findByIdFull) arma el payload.
+      order.paymentStatus = PaymentStatus.PAID;
+      if (destino === 'pedido') order.gatewayPaymentId = paymentId;
+      void this.dispatchOrchestrator
+        .offerToNextDriver(order)
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Falló el despacho post-pago del pedido ${order.orderId}: ${errorMessage(error)}`,
+          ),
+        );
     }
 
-    if (cobroDuplicado) {
-      await this.devolverCobroDuplicado(order, paymentId);
-    }
-
-    if (alreadyConfirmed) {
-      this.logger.debug(
-        `Pedido ${order.orderId} ya estaba confirmado (idempotencia webhook, pago ${paymentId})`,
-      );
-      return;
-    }
-
-    this.logger.log(
-      `Pedido ${order.orderId} confirmado como PAGADO (MercadoPago ${paymentId}) → despachando`,
-    );
-
-    // Best-effort, fuera de la transacción: `order` (con relaciones completas
-    // de findByIdFull) se usa solo para armar el payload del despacho.
-    order.paymentStatus = PaymentStatus.PAID;
-    order.gatewayPaymentId = paymentId;
-    await this.dispatchOrchestrator
-      .offerToNextDriver(order)
-      .catch((error: unknown) =>
-        this.logger.error(
-          `Falló el despacho post-pago del pedido ${order.orderId}: ${errorMessage(error)}`,
-        ),
-      );
-
-    // Después del despacho y sin esperarlo: el push no demora ni al despacho
-    // ni al webhook (`notificarPagoAprobado` nunca lanza).
     this.notificarPagoAprobado(
       order.customerId,
       order.orderId,
-      false,
+      destino === 'sena'
+        ? senaCubreTodo
+          ? 'payment'
+          : 'deposit'
+        : destino === 'saldo'
+          ? 'balance'
+          : 'payment',
       order.distributorId,
     );
   }
@@ -507,7 +540,9 @@ export class ConfirmPaymentUseCase {
   /**
    * Un segundo pago aprobado de un pedido que ya estaba cobrado: se devuelve ese pago
    * (nunca el primero) por el circuito de reintegros (CU-168) y se avisa en la
-   * bandeja. Si no se puede registrar la devolución, lanza (503 y reintento).
+   * bandeja. La solicitud se registra acá (si no se puede, lanza: 503 y reintento) y
+   * la pasarela se llama en segundo plano: si la rechaza, queda en los reintegros y el
+   * administrador recibe el aviso del reintegro fallido.
    */
   private async devolverCobroDuplicado(
     order: Order,
@@ -516,43 +551,35 @@ export class ConfirmPaymentUseCase {
     this.logger.warn(
       `Pedido ${order.orderId}: el pago ${gatewayPaymentId} es un segundo cobro de un pedido ya pagado; se devuelve`,
     );
-    const solicitudes =
-      await this.refunds.reintegrarPagoDuplicado(gatewayPaymentId);
+    await this.refunds.pedirReintegroDePagoDuplicado(gatewayPaymentId);
     if (!order.distributorId) return;
-    const devuelto = solicitudes.every(
-      (s) => s.status === RefundStatus.SUCCEEDED,
-    );
     pedirAvisoAlAdmin(this.events, this.logger, {
       distributorId: order.distributorId,
       kind: 'payment_duplicate',
       title: 'Pago duplicado de Mercado Pago',
-      body: `Pedido #${idCortoDePedido(order.orderId)}: el cliente pagó dos veces. ${
-        devuelto
-          ? `El pago ${gatewayPaymentId} (el segundo) ya se devolvió.`
-          : `La devolución del pago ${gatewayPaymentId} (el segundo) quedó pendiente: revisala en los reintegros.`
-      }`,
+      body: `Pedido #${idCortoDePedido(order.orderId)}: el cliente pagó dos veces. Se pidió la devolución del pago ${gatewayPaymentId} (el segundo); si Mercado Pago la rechaza, queda en los reintegros para reintentarla.`,
       link: { entity: 'order', id: order.orderId },
       dedupeKey: `mp-duplicado:${gatewayPaymentId}`,
     });
   }
 
   /**
-   * Avisa al cliente que su pago (o la seña de su reserva) se aprobó, en tiempo
-   * real y por push. Sólo se llama en la primera confirmación (no en los
-   * reintentos del webhook), NO se espera y nunca lanza: la confirmación ya
-   * está hecha. En una seña el pedido sigue con el pago pendiente (queda
-   * `depositPaid`), y el evento lo dice con `tipo: 'deposit'`.
+   * Avisa al cliente que su pago se aprobó (el del pedido, la seña o el saldo de la
+   * reserva), en tiempo real y por push. Sólo en la primera confirmación (no en los
+   * reintentos del webhook), NO se espera y nunca lanza. En una seña el pedido sigue
+   * con el pago pendiente (queda `depositPaid` y falta el saldo): `tipo: 'deposit'`.
    */
   private notificarPagoAprobado(
     customerId: string,
     orderId: string,
-    esSena: boolean,
+    tipo: 'payment' | 'deposit' | 'balance',
     distributorId: string,
   ): void {
+    const esSena = tipo === 'deposit';
     try {
       this.dispatch.notifyCustomer(customerId, 'order:payment-approved', {
         orderId,
-        tipo: esSena ? 'deposit' : 'payment',
+        tipo,
         paymentStatus: esSena ? PaymentStatus.PENDING : PaymentStatus.PAID,
         updatedAt: new Date(),
       });

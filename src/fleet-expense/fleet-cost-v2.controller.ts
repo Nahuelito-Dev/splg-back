@@ -16,7 +16,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 /** El tablero de costos con sus totales (API v2; el v1 devuelve sólo la lista de vehículos). */
 @ApiTags('Fleet · Costos (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'fleet/costs', version: '2' })
+@Controller({ path: 'fleet/costs', version: ['2', '3'] })
 export class FleetCostV2Controller {
   constructor(private readonly costs: FleetCostService) {}
 

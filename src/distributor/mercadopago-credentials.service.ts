@@ -32,6 +32,12 @@ export interface ResolvedMercadoPagoCredentials {
   credentialId: string | null;
   /** Distribuidora dueña de la cuenta; `null` si es la del sistema. */
   distributorId: string | null;
+  /**
+   * Por qué una distribuidora cobra con la cuenta del sistema: no cargó cuenta propia,
+   * o la cargó pero el servidor no tiene la clave de cifrado para leerla. Sólo cuando
+   * se resolvió para una distribuidora.
+   */
+  systemReason?: 'no_own_account' | 'encryption_not_configured';
 }
 
 /** Consulta de la cuenta dueña de un token: sirve para saber si Mercado Pago lo acepta. */
@@ -269,13 +275,18 @@ export class MercadoPagoCredentialsService implements OnApplicationBootstrap {
     distributorId: string | null | undefined,
     system: { accessToken: string; webhookSecret: string },
   ): Promise<ResolvedMercadoPagoCredentials> {
-    if (distributorId && this.crypto.isConfigured()) {
-      const item = await this.repo.findOne({
-        where: { distributorId, active: true },
-      });
-      if (item) return this.descifrar(item);
+    if (!distributorId) return this.delSistema(system);
+    if (!this.crypto.isConfigured()) {
+      return {
+        ...this.delSistema(system),
+        systemReason: 'encryption_not_configured',
+      };
     }
-    return this.delSistema(system);
+    const item = await this.repo.findOne({
+      where: { distributorId, active: true },
+    });
+    if (item) return this.descifrar(item);
+    return { ...this.delSistema(system), systemReason: 'no_own_account' };
   }
 
   /**

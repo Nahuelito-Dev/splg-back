@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Controller,
   Get,
@@ -32,7 +33,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
  */
 @ApiTags('Fleet · Vehicle in use')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('car')
+@Controller({ path: 'car', version: V1_Y_V3 })
 export class CarAssignmentsController {
   constructor(
     private readonly vehicleAssignments: VehicleAssignmentService,

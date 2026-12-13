@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Controller,
   Get,
@@ -41,7 +42,7 @@ const FALTA_DISTRIBUIDORA =
  */
 @ApiTags('Pagos · Reintegros')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller()
+@Controller({ version: V1_Y_V3 })
 export class RefundsController {
   constructor(private readonly refunds: RefundsService) {}
 

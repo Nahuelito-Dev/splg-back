@@ -23,7 +23,7 @@ import { AssistantFaqTemplateListResponseDto } from './dto/assistant-faq.dto';
 @ApiTags('Configuración · Asistente del chat')
 @RequiereModulo('assistant')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'company/assistant/templates', version: '2' })
+@Controller({ path: 'company/assistant/templates', version: ['2', '3'] })
 export class CompanyAssistantTemplateController {
   constructor(private readonly ejemplos: AssistantFaqTemplateService) {}
 

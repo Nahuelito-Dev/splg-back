@@ -7,6 +7,8 @@ export enum NotificationStatus {
   SENT = 'sent',
   FAILED = 'failed',
   SKIPPED = 'skipped',
+  /** El correo venció o se descartó a mano antes de salir. */
+  DISCARDED = 'discarded',
 }
 
 /**

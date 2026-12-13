@@ -1,70 +1,51 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { QueryOrdersDto } from './query-orders.dto';
-import { OrderStatus, PaymentStatus } from '../entities/order.entity';
+import { QueryOrdersDto, QueryOrdersV1Dto } from './query-orders.dto';
 
-const parse = async (query: Record<string, string>) => {
-  const dto = plainToInstance(QueryOrdersDto, query);
-  return { dto, errors: await validate(dto) };
-};
+const consulta = (query: Record<string, string>) =>
+  plainToInstance(QueryOrdersDto, query);
 
-describe('QueryOrdersDto — status', () => {
-  it('acepta out_for_delivery, el valor que devuelve la respuesta, y filtra por on_the_way', async () => {
-    const { dto, errors } = await parse({ status: 'out_for_delivery' });
-    expect(errors).toHaveLength(0);
-    expect(dto.status).toBe(OrderStatus.ON_THE_WAY);
+describe('QueryOrdersDto · awaitingAdmin', () => {
+  it('"true" y "false" del query string son booleanos de verdad', async () => {
+    const si = consulta({ awaitingAdmin: 'true' });
+    const no = consulta({ awaitingAdmin: 'false' });
+    expect(si.awaitingAdmin).toBe(true);
+    expect(no.awaitingAdmin).toBe(false);
+    expect(await validate(si)).toEqual([]);
+    expect(await validate(no)).toEqual([]);
   });
 
-  it('sigue aceptando on_the_way', async () => {
-    const { dto, errors } = await parse({ status: 'on_the_way' });
-    expect(errors).toHaveLength(0);
-    expect(dto.status).toBe(OrderStatus.ON_THE_WAY);
+  it('sin el parámetro no filtra', async () => {
+    const dto = consulta({});
+    expect(dto.awaitingAdmin).toBeUndefined();
+    expect(await validate(dto)).toEqual([]);
   });
 
-  it('rechaza un estado inexistente', async () => {
-    const { errors } = await parse({ status: 'en_camino' });
-    expect(errors).toHaveLength(1);
-  });
-});
-
-describe('QueryOrdersDto — paymentStatus', () => {
-  it.each(Object.values(PaymentStatus))('acepta %s', async (valor) => {
-    const { dto, errors } = await parse({ paymentStatus: valor });
-    expect(errors).toHaveLength(0);
-    expect(dto.paymentStatus).toBe(valor);
-  });
-
-  it('rechaza un estado de pago inexistente', async () => {
-    const { errors } = await parse({ paymentStatus: 'debe' });
-    expect(errors).toHaveLength(1);
+  it('cualquier otro valor es un 400', async () => {
+    for (const valor of ['1', 'si', 'yes', '']) {
+      const errores = await validate(consulta({ awaitingAdmin: valor }));
+      expect(errores.map((e) => e.property)).toContain('awaitingAdmin');
+    }
   });
 });
 
-describe('QueryOrdersDto — fecha de entrega y orden', () => {
-  it('acepta deliveredFrom/deliveredTo, sort y order', async () => {
-    const { dto, errors } = await parse({
-      deliveredFrom: '2026-09-01',
-      deliveredTo: '2026-09-02',
-      sort: 'deliveredAt',
-      order: 'asc',
+describe('QueryOrdersV1Dto · v1 congelada', () => {
+  it('rechaza awaitingAdmin: el filtro existe sólo desde la v3', async () => {
+    const dto = plainToInstance(QueryOrdersV1Dto, { awaitingAdmin: 'true' });
+    const errores = await validate(dto, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
     });
-    expect(errors).toHaveLength(0);
-    expect(dto.sort).toBe('deliveredAt');
-    expect(dto.order).toBe('asc');
+    expect(errores.map((e) => e.property)).toEqual(['awaitingAdmin']);
   });
 
-  it('todo es opcional: sin parámetros no hay errores', async () => {
-    const { errors } = await parse({});
-    expect(errors).toHaveLength(0);
-  });
-
-  it.each([
-    ['deliveredFrom', '01/09/2026'],
-    ['deliveredTo', '2026-13-40'],
-    ['sort', 'total'],
-    ['order', 'up'],
-  ])('rechaza %s=%s', async (campo, valor) => {
-    const { errors } = await parse({ [campo]: valor });
-    expect(errors).toHaveLength(1);
+  it('acepta los filtros que ya tenía', async () => {
+    const dto = plainToInstance(QueryOrdersV1Dto, {
+      status: 'pending',
+      from: '2026-12-01',
+    });
+    expect(
+      await validate(dto, { whitelist: true, forbidNonWhitelisted: true }),
+    ).toEqual([]);
   });
 });

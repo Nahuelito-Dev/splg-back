@@ -59,7 +59,7 @@ import {
 @ApiTags('Support tickets (platform)')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'platform/tickets', version: '2' })
+@Controller({ path: 'platform/tickets', version: ['2', '3'] })
 export class PlatformTicketsController {
   constructor(
     private readonly apertura: SupportTicketsService,

@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -38,7 +39,7 @@ import { UsersService } from '../users/users.service';
 
 @ApiTags('Notifications')
 @ApiBearerAuth()
-@Controller('notifications')
+@Controller({ path: 'notifications', version: V1_Y_V3 })
 export class NotificationsController {
   constructor(
     private readonly notificationService: NotificationsService,

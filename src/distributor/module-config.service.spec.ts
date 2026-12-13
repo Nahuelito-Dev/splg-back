@@ -1,4 +1,4 @@
-import { Repository } from 'typeorm';
+import type { EntityManager, Repository } from 'typeorm';
 import { ModuleConfigService } from './module-config.service';
 import {
   ConfigurableProcess,
@@ -7,12 +7,18 @@ import {
 
 describe('ModuleConfigService', () => {
   let service: ModuleConfigService;
-  let repo: { findOne: jest.Mock; query: jest.Mock };
+  let repo: {
+    findOne: jest.Mock;
+    query: jest.Mock;
+    manager: { query: jest.Mock };
+  };
 
   beforeEach(() => {
+    const query = jest.fn().mockResolvedValue(undefined);
     repo = {
       findOne: jest.fn().mockResolvedValue(null),
-      query: jest.fn().mockResolvedValue(undefined),
+      query,
+      manager: { query },
     };
     service = new ModuleConfigService(
       repo as unknown as Repository<ModuleConfig>,
@@ -66,5 +72,20 @@ describe('ModuleConfigService', () => {
       JSON.stringify({ offerTtlSeconds: 60 }),
       'u1',
     ]);
+  });
+
+  it('guardar con manager: escribe en la transacción de quien llama', async () => {
+    const enLaTransaccion = jest.fn().mockResolvedValue(undefined);
+    await service.guardar(
+      'd1',
+      ConfigurableProcess.DISPATCH,
+      { offerTtlSeconds: 60 },
+      'u1',
+      { query: enLaTransaccion } as unknown as EntityManager,
+    );
+    expect(repo.query).not.toHaveBeenCalled();
+    const [sql, params] = enLaTransaccion.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('INSERT INTO "module_config"');
+    expect(params?.[0]).toBe('d1');
   });
 });

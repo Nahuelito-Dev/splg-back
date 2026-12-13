@@ -113,6 +113,14 @@ export class ModulosDeLaEmpresaRepository {
     });
   }
 
+  /** La excepción, en la transacción de quien llama (el alta guiada la escribe junto con la empresa). */
+  guardarExcepcionEn(
+    manager: EntityManager,
+    c: Omit<CambioDeExcepcion, 'apagarAsistente'>,
+  ): Promise<void> {
+    return this.guardar(manager, c);
+  }
+
   private async guardar(
     manager: EntityManager,
     c: CambioDeExcepcion,

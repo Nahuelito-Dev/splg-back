@@ -3,15 +3,15 @@
  *
  *   npm run email:muestras -- <correo>
  *
- * Usa el puerto real (`ResendEmailAdapter`, con `RESEND_API_KEY` y
+ * Usa el transporte real (`ResendEmailTransport`, sin pasar por la cola, con `RESEND_API_KEY` y
  * `EMAIL_FROM` del `.env`) y respeta `EMAIL_REDIRECT_TO`: si está cargada, las
  * muestras van ahí, marcadas con <correo> como destinatario original. Sin
  * `RESEND_API_KEY` no sale nada (el adaptador no envía) y se avisa.
  */
 import 'dotenv/config';
 import { ConfigService } from '@nestjs/config';
-import { ResendEmailAdapter } from '../src/email/infrastructure/resend-email.adapter';
-import { NotificationLogRecorder } from '../src/notification-log/notification-log.recorder';
+import { randomUUID } from 'node:crypto';
+import { ResendEmailTransport } from '../src/email/infrastructure/resend-email.transport';
 import { destinoDeRedireccion } from '../src/email/redireccion-de-desarrollo';
 import { muestrasDeCorreo } from '../src/email/vista-previa/muestras-de-correo';
 
@@ -36,24 +36,21 @@ async function main(): Promise<number> {
     );
   }
 
-  // Las muestras no son avisos del sistema: no se registran.
-  const sinRegistro = {
-    conRegistro: <T>(_aviso: unknown, enviar: () => Promise<T>) => enviar(),
-  } as unknown as NotificationLogRecorder;
-  const adaptador = new ResendEmailAdapter(
-    new ConfigService(process.env),
-    sinRegistro,
-  );
+  // Las muestras no son avisos del sistema: no pasan por la cola ni se registran.
+  const transporte = new ResendEmailTransport(new ConfigService(process.env));
   const muestras = muestrasDeCorreo({ env: process.env });
   let fallidas = 0;
   for (const [i, m] of muestras.entries()) {
     try {
-      await adaptador.send({
-        to: destino,
-        subject: m.correo.asunto,
-        html: m.correo.html,
-        text: m.correo.text,
-      });
+      await transporte.entregar(
+        {
+          to: destino,
+          subject: m.correo.asunto,
+          html: m.correo.html,
+          text: m.correo.text,
+        },
+        { idempotencyKey: `muestra:${randomUUID()}` },
+      );
       console.log(`ok     ${m.clave}  «${m.correo.asunto}»`);
     } catch (error) {
       fallidas += 1;

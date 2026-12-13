@@ -136,6 +136,13 @@ describe('IdempotencyInterceptor', () => {
     expect(r.ejecutado).toBe(0);
   });
 
+  it('la misma clave en otra versión de la misma ruta (v1 → v3) devuelve lo cacheado y no repite', async () => {
+    await run({ route: '/api/v1/cash-movements' }, 'primero');
+    const r = await run({ route: '/api/v3/cash-movements' }, 'segundo');
+    expect(r.body).toBe('primero');
+    expect(r.ejecutado).toBe(0);
+  });
+
   it('la misma clave en otra ruta (cash-received vs unpaid) NO devuelve la respuesta de la otra', async () => {
     await run({ route: '/orders/:id/payment/cash-received' }, 'cobrado');
     const r = await run({ route: '/orders/:id/payment/unpaid' }, 'impago');

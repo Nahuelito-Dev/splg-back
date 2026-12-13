@@ -336,4 +336,68 @@ describe('GlobalExceptionFilter — mapeo de errores de dominio (P2-9)', () => {
       404,
     );
   });
+
+  it('en modo soporte asienta el request rechazado con el status ya traducido', () => {
+    const registrar = jest.fn();
+    const conSoporte = new GlobalExceptionFilter(
+      applicationRef as unknown as HttpServer,
+      { registrar } as never,
+    );
+    const request = {
+      method: 'PATCH',
+      url: '/orders/ord-1/status',
+      supportSession: { id: 's1' },
+    };
+    const soporteHost = {
+      getType: () => 'http',
+      switchToHttp: () => ({
+        getRequest: () => request,
+        getResponse: () => ({}),
+      }),
+      getArgByIndex: (i: number) => (i === 1 ? {} : request),
+    } as unknown as ArgumentsHost;
+    conSoporte.catch(
+      new InvalidOrderTransitionError(
+        OrderStatus.DELIVERED,
+        OrderStatus.PENDING,
+      ),
+      soporteHost,
+    );
+    expect(registrar).toHaveBeenCalledWith(request, 400, undefined, undefined);
+  });
+
+  it('sin sesión de soporte no asienta nada', () => {
+    const registrar = jest.fn();
+    new GlobalExceptionFilter(
+      applicationRef as unknown as HttpServer,
+      {
+        registrar,
+      } as never,
+    ).catch(new NotFoundException(), host);
+    expect(registrar).not.toHaveBeenCalled();
+  });
+
+  it('en GraphQL asienta el error con el campo que falló', () => {
+    const registrar = jest.fn();
+    const req = {
+      method: 'POST',
+      url: '/graphql',
+      supportSession: { id: 's1' },
+    };
+    const gqlHost = {
+      getType: () => 'graphql',
+      getArgs: () => [{}, {}, { req }, { fieldName: 'salesSummary' }],
+      getArgByIndex: (i: number) =>
+        [{}, {}, { req }, { fieldName: 'salesSummary' }][i],
+    } as unknown as ArgumentsHost;
+    new GlobalExceptionFilter(
+      applicationRef as unknown as HttpServer,
+      {
+        registrar,
+      } as never,
+    ).catch(new BadRequestException('x'), gqlHost);
+    expect(registrar).toHaveBeenCalledWith(req, 400, undefined, {
+      fieldName: 'salesSummary',
+    });
+  });
 });

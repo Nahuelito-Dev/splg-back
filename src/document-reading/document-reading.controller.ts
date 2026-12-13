@@ -49,7 +49,7 @@ const FALTA_DISTRIBUIDORA = 'Falta la distribuidora (`X-Distributor`)';
 @RequiereModulo('document_reading')
 @ApiTags('Lecturas de documentos (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'document-readings', version: '2' })
+@Controller({ path: 'document-readings', version: ['2', '3'] })
 export class DocumentReadingController {
   constructor(
     private readonly lecturas: DocumentReadingService,

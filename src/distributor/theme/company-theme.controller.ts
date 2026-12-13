@@ -49,7 +49,7 @@ const ERRORES_DEL_CUERPO = {
 @ApiTags('Configuración · Apariencia')
 @ApiExtraModels(ThemeContrastErrorDto)
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'company/theme', version: '2' })
+@Controller({ path: 'company/theme', version: ['2', '3'] })
 export class CompanyThemeController {
   constructor(private readonly temas: DistributorThemeService) {}
 

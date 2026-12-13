@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import { ApiTotal, informarTotal } from '../common/http/total';
 import {
   Controller,
@@ -95,7 +96,7 @@ const REGLA_SOBRE_CUENTAS_403 =
 
 @ApiTags('Users')
 @ApiBearerAuth()
-@Controller('users')
+@Controller({ path: 'users', version: V1_Y_V3 })
 export class UsersController {
   constructor(
     private readonly usersService: UsersService,

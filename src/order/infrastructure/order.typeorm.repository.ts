@@ -5,6 +5,7 @@ import { AuditActionTypeId } from '../../audit/entities/audit-action-type.entity
 import { In, IsNull, MoreThanOrEqual, Not, Raw, Repository } from 'typeorm';
 import { coordenadasDePunto } from '../../common/geo/punto';
 import {
+  condicionEsperandoAlAdmin,
   sqlPedidoEnHojaDeRuta,
   sqlPedidoEnLoteVivo,
   sqlPedidoRetenidoPorAgrupacion,
@@ -96,6 +97,7 @@ export class OrderTypeormRepository extends OrderRepositoryPort {
       !filters?.term &&
       !filters?.status &&
       !filters?.paymentStatus &&
+      !filters?.awaitingAdmin &&
       !filters?.from &&
       !filters?.to &&
       !filters?.deliveredFrom &&
@@ -135,6 +137,9 @@ export class OrderTypeormRepository extends OrderRepositoryPort {
       filtro.andWhere('order.paymentStatus = :paymentStatus', {
         paymentStatus: filters.paymentStatus,
       });
+    }
+    if (filters.awaitingAdmin) {
+      filtro.andWhere(condicionEsperandoAlAdmin('"order"."order_id"'));
     }
     // Días en hora argentina, `to` inclusivo (misma regla que /reports).
     const desde = filters.from ? inicioDelDiaArgentino(filters.from) : null;

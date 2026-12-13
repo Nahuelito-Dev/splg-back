@@ -13,6 +13,7 @@ import {
   estadoDeCierre,
   planDeCierre,
   puedeHacer,
+  saldoACobrar,
   renglonesDeCierre,
   validarDeclaracion,
   validarQueLlevaAlgo,
@@ -448,5 +449,19 @@ describe('truck-load-rules', () => {
         entregasTardias([{ deliveredFull: 0 }, { deliveredFull: 2 }]),
       ).toBe(2);
     });
+  });
+});
+
+describe('saldoACobrar (decimal.js)', () => {
+  it('con centavos que en coma flotante no restan exacto da el saldo justo', () => {
+    // 0.3 - 0.1 = 0.19999999999999998 y 1.1 - 0.7 = 0.40000000000000013 en number
+    expect(saldoACobrar(0.3, 0.1)).toBe(0.2);
+    expect(saldoACobrar(1.1, 0.7)).toBe(0.4);
+    expect(saldoACobrar(4350.35, 1450.15)).toBe(2900.2);
+  });
+
+  it('nunca es negativo y redondea a 2 decimales', () => {
+    expect(saldoACobrar(100, 150)).toBe(0);
+    expect(saldoACobrar(10.005, 0)).toBe(10.01);
   });
 });

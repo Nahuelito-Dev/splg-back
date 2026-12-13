@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -51,7 +52,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
 
 @ApiTags('Incidents')
 @ApiBearerAuth()
-@Controller('incidents')
+@Controller({ path: 'incidents', version: V1_Y_V3 })
 export class IncidentController {
   constructor(
     private readonly incidentService: IncidentService,

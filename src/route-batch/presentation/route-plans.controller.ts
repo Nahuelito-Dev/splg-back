@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Version,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -49,7 +50,7 @@ const FALTA_DISTRIBUIDORA =
 @RequiereModulo('route_planning')
 @ApiTags('Route plans (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'route-plans', version: '2' })
+@Controller({ path: 'route-plans', version: ['2', '3'] })
 export class RoutePlansController {
   constructor(
     private readonly plans: RoutePlanService,
@@ -185,7 +186,7 @@ export class RoutePlansController {
 @RequiereModulo('route_planning')
 @ApiTags('Route plans (v2)')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller({ path: 'route-planning', version: '2' })
+@Controller({ path: 'route-planning', version: ['2', '3'] })
 export class RoutePlanningSettingsController {
   constructor(private readonly processConfig: ProcessConfigService) {}
 
@@ -209,6 +210,7 @@ export class RoutePlanningSettingsController {
 
   @Permiso('despacho.gestionar')
   @Patch('settings')
+  @Version('2')
   @ApiOperation({
     summary: 'Cambiar parámetros de la hoja de ruta',
     description: 'Cambia sólo los que vienen; el resto conserva su valor.',

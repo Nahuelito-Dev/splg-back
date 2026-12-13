@@ -1,4 +1,11 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Query,
+  Version,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiNotFoundResponse,
@@ -11,6 +18,7 @@ import { Auth } from '../common/decorators/auth.decorator';
 import { SinDistribuidora } from '../common/decorators/sin-distribuidora.decorator';
 import {
   ProcessRunDetailResponseDto,
+  ProcessRunDetailV2ResponseDto,
   ProcessRunListResponseDto,
   ProcessSummaryResponseDto,
 } from './dto/process-run-response.dto';
@@ -20,8 +28,14 @@ import {
 } from './dto/query-process-runs.dto';
 import { ProcessRunService } from './process-run.service';
 
+const RUN_ID_INVALIDO = '`runId` que no es un UUID (`INVALID_ID`)';
+const CORRIDA_INEXISTENTE =
+  'No existe esa corrida o ya se depuró por antigüedad (`PROCESS_RUN_NOT_FOUND`)';
+const DETALLE_DE_CORRIDA =
+  'Tiempos, disparo y quién la pidió, instancia, contadores, resumen por empresa (`companies`), error saneado con su huella (`errorFingerprint`), la traza (`traceId`, para abrir `GET /v2/platform/traces/{traceId}`) y los avisos de la bandeja que salieron de esa misma traza. Sólo el administrador general.';
+
 /**
- * Monitoreo de los procesos automáticos (API v2): es de la PLATAFORMA. Sólo el
+ * Monitoreo de los procesos automáticos (API v2 y v3): es de la PLATAFORMA. Sólo el
  * administrador general (alcance `plataforma`, aun en una sesión de soporte)
  * ve las corridas de todas las empresas y las globales, filtrables por empresa
  * y proceso. El admin de una empresa recibe 403: la lista de corridas es un
@@ -31,7 +45,7 @@ import { ProcessRunService } from './process-run.service';
 @ApiTags('Procesos automáticos · Monitoreo')
 @Auth(RoleType.SUPER_ADMIN)
 @SinDistribuidora()
-@Controller({ path: 'process-runs', version: '2' })
+@Controller({ path: 'process-runs', version: ['2', '3'] })
 export class ProcessRunController {
   constructor(private readonly service: ProcessRunService) {}
 
@@ -68,22 +82,32 @@ export class ProcessRunController {
     return this.service.listar(query);
   }
 
-  // Va después de `summary`: si no, `/process-runs/summary` caería acá como id.
+  // Van después de `summary`: si no, `/process-runs/summary` caería acá como id.
   @Get(':runId')
+  @Version('2')
   @ApiOperation({
     summary: 'Detalle de una corrida',
-    description:
-      'Tiempos, disparo y quién la pidió, instancia, contadores, resumen por empresa (`companies`), error saneado con su huella (`errorFingerprint`), la traza (`traceId`, para abrir `GET /v2/platform/traces/{traceId}`) y los avisos de la bandeja que salieron de esa misma traza. Sólo el administrador general.',
+    description: DETALLE_DE_CORRIDA,
+  })
+  @ApiOkResponse({ type: ProcessRunDetailV2ResponseDto })
+  @ApiBadRequestResponse({ description: RUN_ID_INVALIDO })
+  @ApiNotFoundResponse({ description: CORRIDA_INEXISTENTE })
+  detalle(
+    @Param('runId', ParseUUIDPipe) runId: string,
+  ): Promise<ProcessRunDetailV2ResponseDto> {
+    return this.service.detalleV2(runId);
+  }
+
+  @Get(':runId')
+  @Version('3')
+  @ApiOperation({
+    summary: 'Detalle de una corrida, con los datos de quien la pidió',
+    description: `${DETALLE_DE_CORRIDA} \`requestedByUser\` trae el nombre y el correo de \`requestedBy\`, también si la cuenta está dada de baja.`,
   })
   @ApiOkResponse({ type: ProcessRunDetailResponseDto })
-  @ApiBadRequestResponse({
-    description: '`runId` que no es un UUID (`INVALID_ID`)',
-  })
-  @ApiNotFoundResponse({
-    description:
-      'No existe esa corrida o ya se depuró por antigüedad (`PROCESS_RUN_NOT_FOUND`)',
-  })
-  detalle(
+  @ApiBadRequestResponse({ description: RUN_ID_INVALIDO })
+  @ApiNotFoundResponse({ description: CORRIDA_INEXISTENTE })
+  detalleV3(
     @Param('runId', ParseUUIDPipe) runId: string,
   ): Promise<ProcessRunDetailResponseDto> {
     return this.service.detalle(runId);

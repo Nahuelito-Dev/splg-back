@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -14,6 +15,7 @@ import {
   QueryInsurerDto,
   UpdateInsurerDto,
 } from '../dto/insurer.dto';
+import { problemaDeLaTransferencia } from '../domain/insurer-payment';
 import { InstallmentStatus } from '../domain/insurance.enums';
 import { InsuranceInstallment } from '../entities/insurance-installment.entity';
 import { InsurancePolicy } from '../entities/insurance-policy.entity';
@@ -64,6 +66,12 @@ export class InsurerService {
 
   async create(dto: CreateInsurerDto, distributorId: string): Promise<Insurer> {
     await this.assertNombreLibre(dto.name, distributorId, null);
+    this.assertTransferenciaValida({
+      paymentUrl: null,
+      paymentAlias: dto.paymentAlias ?? null,
+      paymentCbu: dto.paymentCbu ?? null,
+      paymentHolder: dto.paymentHolder ?? null,
+    });
     try {
       return await this.insurers.save(
         this.insurers.create({
@@ -74,6 +82,9 @@ export class InsurerService {
           email: dto.email ?? null,
           website: dto.website ?? null,
           paymentUrl: dto.paymentUrl ?? null,
+          paymentAlias: dto.paymentAlias ?? null,
+          paymentCbu: dto.paymentCbu ?? null,
+          paymentHolder: dto.paymentHolder?.trim() || null,
           notes: dto.notes ?? null,
         }),
       );
@@ -92,6 +103,10 @@ export class InsurerService {
       await this.assertNombreLibre(dto.name, distributorId, id);
     }
     Object.assign(aseguradora, sinIndefinidos({ ...dto }));
+    if (typeof aseguradora.paymentHolder === 'string') {
+      aseguradora.paymentHolder = aseguradora.paymentHolder.trim() || null;
+    }
+    this.assertTransferenciaValida(aseguradora);
     try {
       return await this.insurers.save(aseguradora);
     } catch (error) {
@@ -137,6 +152,21 @@ export class InsurerService {
       );
     }
     await this.insurers.softRemove(aseguradora);
+  }
+
+  private assertTransferenciaValida(datos: {
+    paymentUrl?: string | null;
+    paymentAlias?: string | null;
+    paymentCbu?: string | null;
+    paymentHolder?: string | null;
+  }): void {
+    const problema = problemaDeLaTransferencia({
+      paymentUrl: datos.paymentUrl ?? null,
+      paymentAlias: datos.paymentAlias ?? null,
+      paymentCbu: datos.paymentCbu ?? null,
+      paymentHolder: datos.paymentHolder ?? null,
+    });
+    if (problema) throw new BadRequestException(problema);
   }
 
   private async assertNombreLibre(

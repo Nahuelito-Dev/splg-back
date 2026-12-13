@@ -1,4 +1,5 @@
 import { Controller, Get, Query, Req, Res } from '@nestjs/common';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   HealthCheck,
   HealthCheckResult,
@@ -48,7 +49,7 @@ function esquemaHealth(status: 'ok' | 'error') {
 // global (con 100/min, un LB chequeando cada 5s ya se comería buena parte).
 @SkipThrottle()
 @ApiTags('Health')
-@Controller('health')
+@Controller({ path: 'health', version: V1_Y_V3 })
 export class HealthController {
   constructor(
     private readonly chequeos: ChequeosService,

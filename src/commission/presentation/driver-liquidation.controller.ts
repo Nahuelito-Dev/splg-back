@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -39,7 +40,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Liquidaciones de comisiones de los choferes (CU-242, 243, 334, 335). */
 @ApiTags('Comisiones · Liquidaciones')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('driver-liquidations')
+@Controller({ path: 'driver-liquidations', version: V1_Y_V3 })
 export class DriverLiquidationController {
   constructor(private readonly liquidaciones: DriverLiquidationService) {}
 

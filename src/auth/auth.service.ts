@@ -14,7 +14,6 @@ import {
   UserCredential,
 } from 'firebase/auth';
 import { LoginDto, SesionIniciadaDto, TokenValidoResponseDto } from './dto';
-import { AdminService } from '../admin/admin.service';
 import { UsersService } from '../users/users.service';
 import { FirebaseAuthPort } from '../firebase/ports/firebase-auth.port';
 import { errorCode, errorMessage } from '../common/errors/error-message';
@@ -71,7 +70,6 @@ export class AuthService {
 
   public constructor(
     config: ConfigService,
-    private readonly adminService: AdminService,
     private readonly usersService: UsersService,
     private readonly firebaseAuth: FirebaseAuthPort,
   ) {
@@ -217,25 +215,6 @@ export class AuthService {
           ? CODIGOS_DE_ERROR.TOKEN_EXPIRED
           : CODIGOS_DE_ERROR.TOKEN_INVALID,
       });
-    }
-  }
-
-  /** El panel sólo admite cuentas que tengan un perfil de administrador. */
-  public async loginDashboard(token: string): Promise<void> {
-    const { email } = await this.decodeToken(token);
-
-    if (!email) {
-      throw new UnauthorizedException(MENSAJE_TOKEN_INVALIDO);
-    }
-
-    let esAdmin: boolean;
-    try {
-      esAdmin = Boolean(await this.adminService.findOneByEmail(email));
-    } catch {
-      esAdmin = false;
-    }
-    if (!esAdmin) {
-      throw new UnauthorizedException('Administrador no encontrado');
     }
   }
 }

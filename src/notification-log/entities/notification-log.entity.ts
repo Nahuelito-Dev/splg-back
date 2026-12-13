@@ -9,6 +9,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { Distributor } from '../../distributor/entities/distributor.entity';
+import { EmailOutbox } from '../../email/outbox/entities/email-outbox.entity';
 import { Order } from '../../order/entities/order.entity';
 import { User } from '../../users/entities/user.entity';
 import { NotificationChannel, NotificationStatus } from '../domain/aviso';
@@ -22,7 +23,7 @@ import { NotificationChannel, NotificationStatus } from '../domain/aviso';
 @Check('CHK_notification_log_canal', `"channel" IN ('push', 'email')`)
 @Check(
   'CHK_notification_log_estado',
-  `"status" IN ('sent', 'failed', 'skipped')`,
+  `"status" IN ('sent', 'failed', 'skipped', 'discarded')`,
 )
 @Check('CHK_notification_log_error', `"status" <> 'sent' OR "error" IS NULL`)
 // El orden DESC no lo modela TypeORM: el índice real se crea en la migración.
@@ -31,6 +32,7 @@ import { NotificationChannel, NotificationStatus } from '../domain/aviso';
   synchronize: false,
 })
 @Index('IDX_notification_log_pedido', ['relatedOrderId'])
+@Index('IDX_notification_log_correo', ['emailOutboxId'])
 @Entity('notification_log')
 export class NotificationLog {
   @PrimaryGeneratedColumn('uuid', { name: 'notification_log_id' })
@@ -93,6 +95,20 @@ export class NotificationLog {
 
   @Column({ name: 'related_order_id', type: 'uuid', nullable: true })
   relatedOrderId!: string | null;
+
+  /** El correo de la cola cuyo resultado final es esta fila. */
+  @ManyToOne(() => EmailOutbox, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({
+    name: 'email_outbox_id',
+    foreignKeyConstraintName: 'FK_notification_log_correo',
+  })
+  emailOutbox?: EmailOutbox | null;
+
+  @Column({ name: 'email_outbox_id', type: 'uuid', nullable: true })
+  emailOutboxId!: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

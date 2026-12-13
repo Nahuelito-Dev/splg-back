@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import {
   ConfigurableProcess,
   ModuleConfig,
@@ -44,8 +44,10 @@ export class ModuleConfigService {
     module: ConfigurableProcess,
     params: ModuleConfigParams,
     updatedByUserId: string | null,
+    manager?: EntityManager,
   ): Promise<void> {
-    await this.configs.query(
+    // Con `manager`, en la transacción de quien llama (el alta guiada).
+    await (manager ?? this.configs.manager).query(
       `INSERT INTO "module_config" ("distributor_id", "module", "params", "updated_by_user_id")
        VALUES ($1, $2, $3::jsonb, $4)
        ON CONFLICT ("distributor_id", "module")

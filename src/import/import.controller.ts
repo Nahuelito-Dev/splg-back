@@ -63,7 +63,7 @@ export class ImportController {
 
   @Permiso('catalogo.ver')
   @Get(':recurso/template')
-  @Version('2')
+  @Version(['2', '3'])
   @ApiOperation({
     summary: 'Descargar la plantilla de un recurso',
     description:
@@ -95,7 +95,7 @@ export class ImportController {
 
   @Permiso('catalogo.gestionar')
   @Post(':recurso/preview')
-  @Version('2')
+  @Version(['2', '3'])
   @UseInterceptors(archivoConTope(MAX_ARCHIVO_BYTES, 'archivo'))
   @ApiOperation({
     summary: 'Subir el archivo y ver la vista previa',
@@ -140,7 +140,7 @@ export class ImportController {
 
   @Permiso('catalogo.gestionar')
   @Post(':importId/confirm')
-  @Version('2')
+  @Version(['2', '3'])
   @Idempotent()
   @ApiOperation({
     summary: 'Confirmar la importación',

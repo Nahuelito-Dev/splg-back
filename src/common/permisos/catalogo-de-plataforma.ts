@@ -25,6 +25,26 @@ export const PERMISOS_DE_PLATAFORMA = [
     clave: 'plataforma.tickets.configurar',
     etiqueta: 'configurar el soporte de la plataforma',
   },
+  {
+    clave: 'plataforma.empresas.ver',
+    etiqueta: 'ver las empresas, sus altas y las plantillas',
+  },
+  {
+    clave: 'plataforma.alta.gestionar',
+    etiqueta: 'dar de alta empresas con el alta guiada',
+  },
+  {
+    clave: 'plataforma.plantillas.gestionar',
+    etiqueta: 'crear, modificar y dar de baja plantillas del alta',
+  },
+  {
+    clave: 'leads.ver',
+    etiqueta: 'ver los leads (distribuidoras interesadas)',
+  },
+  {
+    clave: 'leads.gestionar',
+    etiqueta: 'cargar, editar, mover y anotar los leads',
+  },
 ] as const;
 
 export type PermisoDePlataforma =

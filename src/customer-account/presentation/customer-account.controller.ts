@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -46,7 +47,7 @@ import { Permiso } from '../../common/decorators/permiso.decorator';
 /** Cuentas corrientes de clientes (CU-235, 237, 238, 239, 329, 331). */
 @ApiTags('Cuentas corrientes')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller('customer-accounts')
+@Controller({ path: 'customer-accounts', version: V1_Y_V3 })
 export class CustomerAccountController {
   constructor(
     private readonly cuentas: CustomerAccountService,

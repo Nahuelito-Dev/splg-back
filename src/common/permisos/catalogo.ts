@@ -252,6 +252,12 @@ export const CATALOGO_DE_PERMISOS = [
         descripcion: 'Quién cambió qué y cuándo.',
       },
       {
+        clave: 'avisos.reenviar',
+        etiqueta: 'reenviar y descartar los correos con problemas',
+        descripcion:
+          'Reenviar o descartar los correos que no pudieron salir (se ven con la auditoría).',
+      },
+      {
         clave: 'reportes.ver',
         etiqueta: 'ver los reportes',
         descripcion: 'Tablero, informes y exportaciones.',

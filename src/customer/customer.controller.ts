@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { V1_Y_V3 } from '../common/constants/versiones';
 import { ApiTotal, informarTotal } from '../common/http/total';
 import {
   Controller,
@@ -51,7 +52,7 @@ import {
 
 @ApiTags('Customers')
 @ApiBearerAuth()
-@Controller('customers')
+@Controller({ path: 'customers', version: V1_Y_V3 })
 export class CustomersController {
   constructor(
     private readonly customersService: CustomersService,
@@ -124,7 +125,7 @@ export class CustomersController {
   }
 
   @Get('removed')
-  @Version('2')
+  @Version(['2', '3'])
   @Permiso('clientes.ver')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @ApiOperation({
@@ -295,7 +296,7 @@ export class CustomersController {
   }
 
   @Delete(':id/distributor')
-  @Version('2')
+  @Version(['2', '3'])
   @Permiso('clientes.gestionar')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @ApiOperation({
@@ -325,7 +326,7 @@ export class CustomersController {
   }
 
   @Post(':id/distributor')
-  @Version('2')
+  @Version(['2', '3'])
   @Permiso('clientes.gestionar')
   @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
   @ApiOperation({

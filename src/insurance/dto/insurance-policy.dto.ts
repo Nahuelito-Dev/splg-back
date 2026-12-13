@@ -218,6 +218,35 @@ export class InsuranceInstallmentDetailDto extends InsuranceInstallmentResponseD
 
   @ApiProperty({ type: String, nullable: true })
   paymentUrl!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'seguros.rivadavia',
+    description: 'Alias para pagar por transferencia',
+  })
+  paymentAlias!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '0170099220000067797370',
+  })
+  paymentCbu!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Titular del alias o CBU',
+  })
+  paymentHolder!: string | null;
+
+  @ApiProperty({
+    enum: ['link', 'transfer', 'both', 'none'],
+    description:
+      'Qué muestra «Pagar»: `link` abre el enlace; `transfer` muestra alias/CBU y titular (la aseguradora no tiene enlace); `both` ofrece los dos; `none` no hay forma de pago cargada',
+  })
+  payMode!: 'link' | 'transfer' | 'both' | 'none';
 }
 
 export class InsuranceInstallmentPageDto {

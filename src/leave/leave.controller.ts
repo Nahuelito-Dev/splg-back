@@ -1,3 +1,4 @@
+import { V1_Y_V3 } from '../common/constants/versiones';
 import {
   Body,
   Controller,
@@ -41,7 +42,7 @@ import { Permiso } from '../common/decorators/permiso.decorator';
  */
 @ApiTags('Personal · Licencias')
 @Auth(RoleType.ADMIN, RoleType.SUPER_ADMIN)
-@Controller()
+@Controller({ version: V1_Y_V3 })
 export class LeaveController {
   constructor(private readonly leaves: LeaveService) {}
 

@@ -82,12 +82,9 @@ export class Delivery {
    * `PATCH /delivery/:id/status`. Un chofer deshabilitado no puede ponerse en
    * línea aunque lo intente desde su app.
    *
-   * Reemplaza a la vieja columna `isActive`, que mezclaba esto con la
-   * presencia del chofer (ver `isAvailable`): un chofer deshabilitado podía
-   * "conectarse" desde su app y volver a recibir pedidos. La columna
-   * `isActive` sigue existiendo en la base (no se borra ni se renombra: la
-   * sigue usando el proceso viejo mientras conviven ambos) pero este código
-   * ya no la lee ni la escribe.
+   * Es independiente de la presencia del chofer (ver `isAvailable`): un chofer
+   * deshabilitado no puede "conectarse" desde su app ni volver a recibir
+   * pedidos.
    */
   @Column({ type: 'boolean', default: true })
   isEnabled!: boolean;
@@ -100,17 +97,6 @@ export class Delivery {
    */
   @Column({ type: 'boolean', default: false })
   isAvailable!: boolean;
-
-  /**
-   * @deprecated Mezclaba habilitación y presencia (ver `isEnabled` e
-   * `isAvailable`). La columna sigue en la base porque el proceso viejo
-   * (`:3100`, sin este cambio) todavía la lee y la escribe mientras conviven
-   * las dos versiones; se mapea acá SOLO para que `migration:generate` no la
-   * vea como una columna huérfana y proponga borrarla. Este código no la lee
-   * ni la escribe: usar `isEnabled`/`isAvailable`.
-   */
-  @Column({ type: 'boolean', default: true })
-  isActive!: boolean;
 
   /** Token FCM del dispositivo del chofer, para push de ofertas/estado. */
   @Column({

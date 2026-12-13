@@ -93,6 +93,8 @@ describe('DocumentReadingProposalCron', () => {
       expect.any(Date),
     );
     expect(corrida.skipped).toBe(true);
+    // Anduvo y no había nada para hacer: prueba que el proceso está sano.
+    expect(corrida.idle).toBe(true);
   });
 
   it('con trabajo hecho no queda saltada', async () => {
@@ -122,6 +124,8 @@ describe('DocumentReadingProposalCron', () => {
     const corrida = await correr(() => cron.ejecutar());
     expect(distributors.findAll).not.toHaveBeenCalled();
     expect(corrida.skipped).toBe(true);
+    // El cerrojo tomado por otra instancia no es «sin trabajo».
+    expect(corrida.idle).toBe(false);
   });
 
   it('con el lector deshabilitado por la plataforma no arma propuestas nuevas pero vence las que esperan', async () => {
