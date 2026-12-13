@@ -47,6 +47,10 @@ export class IdentidadDeSesionService {
     );
     if (!porEmail) return null;
 
+    // Otro pedido del mismo ingreso lo vinculó entre la búsqueda por uid y la
+    // del correo: el uid guardado es el de este token, así que entra.
+    if (porEmail.firebaseUid === token.uid) return porEmail;
+
     if (porEmail.firebaseUid) {
       this.logger.warn(
         `El usuario ${porEmail.userId} ya tiene otro uid de Firebase: el token ${token.uid} no entra por correo`,

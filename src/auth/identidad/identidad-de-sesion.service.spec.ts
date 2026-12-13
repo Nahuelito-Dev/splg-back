@@ -153,6 +153,16 @@ describe('IdentidadDeSesionService', () => {
     );
   });
 
+  it('otro pedido del mismo ingreso lo vinculó entre las dos búsquedas: entra sin volver a vincular', async () => {
+    // Al buscar por uid todavía no estaba; al buscar por correo ya tiene el uid de este token.
+    const ana = usuario({ firebaseUid: 'uid-ana' });
+    porEmail['ana@splg.com'] = ana;
+
+    await expect(service.resolver(token({}), 'completo')).resolves.toBe(ana);
+
+    expect(users.vincularFirebaseUid).not.toHaveBeenCalled();
+  });
+
   it('nadie con ese uid ni con ese correo: sin identidad', async () => {
     await expect(service.resolver(token({}), 'completo')).resolves.toBeNull();
     expect(users.vincularFirebaseUid).not.toHaveBeenCalled();
