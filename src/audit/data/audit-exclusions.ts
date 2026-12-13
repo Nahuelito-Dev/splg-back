@@ -24,6 +24,10 @@ export const TABLAS_EXCLUIDAS: ReadonlySet<string> = new Set([
   // telemetría, por empresa. Las pausas (`process_control`) son configuración y sí se auditan.
   'process_run_company',
   'process_company_state',
+  // Telemetría de las integraciones (O5): llamadas por minuto y eventos notables de cada
+  // servicio externo. Alto volumen, con retención, sin datos de negocio y sin FK a la empresa.
+  'integration_call_minute',
+  'integration_event',
   // Cola técnica de archivos a limpiar en el storage.
   'storage_orphan',
   // Bandeja de entrada de los avisos de Mercado Pago que no se reintentan (alerta de

@@ -96,6 +96,18 @@ export class MercadoPagoCredentialsService implements OnApplicationBootstrap {
   ) {}
 
   /**
+   * La empresa dueña de una cuenta propia de Mercado Pago, o `null` si la
+   * cuenta no existe. No descifra nada: sirve para atribuir un aviso.
+   */
+  async distribuidoraDeLaCuenta(credentialId: string): Promise<string | null> {
+    const item = await this.repo.findOne({
+      where: { credentialId },
+      select: { credentialId: true, distributorId: true },
+    });
+    return item?.distributorId ?? null;
+  }
+
+  /**
    * Al arrancar se mira de qué tipo es la cuenta del entorno y se deja en el log
    * (con advertencia si no corresponde al entorno). No frena el arranque.
    */

@@ -1,9 +1,9 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { CHECK_SIN_TECNICOS as CHECK_SIN_TECNICOS_MIGRADO } from '../../migrations/1795000000510-AjustesTecnicosDeLaPlataforma';
 import {
-  AJUSTES,
-  CHECK_SIN_TECNICOS as CHECK_SIN_TECNICOS_MIGRADO,
-  CHECK_VALOR,
-} from '../../migrations/1795000000510-AjustesTecnicosDeLaPlataforma';
+  AJUSTES_VIGENTES as AJUSTES,
+  CHECK_VALOR_VIGENTE as CHECK_VALOR,
+} from '../../migrations/1795000000532-AjusteDelSondeoDeIntegraciones';
 import { CHECK_SIN_TECNICOS } from '../entities/module-config.entity';
 import { ESQUEMAS } from '../process-config';
 import {

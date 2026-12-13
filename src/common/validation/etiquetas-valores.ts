@@ -41,6 +41,11 @@ export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
   'kind:process_params': 'Parámetros de procesos',
   'status:new': 'Nuevo',
   'status:waiting_company': 'Esperando a la empresa',
+  // Servicios externos: resultado de un evento de la bitácora.
+  'outcome:error': 'Con error',
+  'outcome:ignored': 'Ignorado',
+  'outcome:invalid_signature': 'Firma inválida',
+  'outcome:timeout': 'Plazo vencido',
   // Monitor de procesos: qué pasó con una empresa en una corrida.
   'status:timeout': 'Tardó demasiado',
   'status:locked': 'Ocupada por otra instancia',
@@ -462,6 +467,8 @@ export const ETIQUETAS_VALORES: Readonly<Record<string, string>> = {
   user_session_expiry: 'Cierre de sesiones de usuario vencidas',
   lead_reminder: 'Leads nuevos sin tocar',
   company_trial_watch: 'Pruebas por vencer y empresas sin administrador',
+  integration_probe: 'Sondeo de los servicios externos',
+  integration_purge: 'Purga de la telemetría de los servicios externos',
   support_housekeeping: 'Mantenimiento del soporte (chats y tickets)',
   assistant_ai_sweep: 'Asistente con IA: mensajes sin atender',
   'scope:personal_data': 'Datos personales',

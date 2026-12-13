@@ -92,7 +92,10 @@ describe('DocumentReadingService.leerAdjunto', () => {
   it('lee el adjunto y guarda tipo, campos, avisos, modelo, tokens, costo y huella', async () => {
     const { service, leer, guardar } = armar({});
     const { registro, lectura: leida } = await service.leerAdjunto(documento);
-    expect(leer).toHaveBeenCalledWith(archivo, documento.opciones);
+    expect(leer).toHaveBeenCalledWith(archivo, {
+      ...documento.opciones,
+      distributorId: 'dist-a',
+    });
     expect(registro).toMatchObject({
       distributorId: 'dist-a',
       attachmentId: 'adj-1',
@@ -233,6 +236,7 @@ describe('DocumentReadingService.leerAdjunto', () => {
     await service.leerAdjunto(documento);
     expect(leer).toHaveBeenCalledWith(archivo, {
       ...documento.opciones,
+      distributorId: 'dist-a',
       ejemplos: [
         {
           campo: 'destinatario',
@@ -244,7 +248,9 @@ describe('DocumentReadingService.leerAdjunto', () => {
 
     const sinTipo = armar({ ejemplos: [{ field: 'destinatario' }] });
     await sinTipo.service.leerAdjunto({ ...documento, opciones: undefined });
-    expect(sinTipo.leer).toHaveBeenCalledWith(archivo, undefined);
+    expect(sinTipo.leer).toHaveBeenCalledWith(archivo, {
+      distributorId: 'dist-a',
+    });
   });
 
   it('al leer sólo usa ejemplos de campos de formato', async () => {

@@ -1,6 +1,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { z } from 'zod';
+import { IntegracionObservada } from '../observability/integraciones/integracion-observada';
+import { observarSiHay } from '../observability/integraciones/observar';
 import {
   crearCargadorDiferido,
   crearCargadorPerezoso,
@@ -255,6 +257,7 @@ export class ClaudeDocumentReader extends DocumentReaderPort {
     @Inject(CLIENTE_ANTHROPIC) private readonly cliente: ClienteAnthropic,
     @Inject(CONFIGURACION_DEL_LECTOR)
     private readonly configuracion: ConfiguracionDelLector,
+    @Optional() private readonly observada?: IntegracionObservada,
   ) {
     super();
   }
@@ -269,29 +272,39 @@ export class ClaudeDocumentReader extends DocumentReaderPort {
       const { betaZodOutputFormat } = await cargarFormatoDeSalida();
       // `parse` arroja antes de entregarnos usage si el JSON no valida. Con
       // `create` la respuesta (y su consumo) siempre llega hasta acá.
-      const respuesta = await this.cliente.beta.messages.create({
-        model: this.configuracion.modelo,
-        max_tokens: 8000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        output_config: {
-          effort: this.configuracion.esfuerzo,
-          format: betaZodOutputFormat(LecturaDelModelo),
-        },
-        system: [
-          {
-            type: 'text',
-            text: INSTRUCCIONES,
-            cache_control: { type: 'ephemeral' },
-          },
-        ],
-        messages: [
-          {
-            role: 'user',
-            content: [bloque, { type: 'text', text: this.pedido(opciones) }],
-          },
-        ],
-      });
+      const respuesta = await observarSiHay(
+        this.observada,
+        'document_reader',
+        'read',
+        opciones.distributorId ?? null,
+        () =>
+          this.cliente.beta.messages.create({
+            model: this.configuracion.modelo,
+            max_tokens: 8000,
+            betas: ['server-side-fallback-2026-07-01'],
+            fallbacks: 'default',
+            output_config: {
+              effort: this.configuracion.esfuerzo,
+              format: betaZodOutputFormat(LecturaDelModelo),
+            },
+            system: [
+              {
+                type: 'text',
+                text: INSTRUCCIONES,
+                cache_control: { type: 'ephemeral' },
+              },
+            ],
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  bloque,
+                  { type: 'text', text: this.pedido(opciones) },
+                ],
+              },
+            ],
+          }),
+      );
       if (respuesta.stop_reason === 'refusal') {
         this.logger.warn('El servicio de lectura declinó el documento');
         return this.inutil(respuesta.model, respuesta.usage, AVISO_DE_NEGATIVA);

@@ -4,6 +4,7 @@ import {
   Headers,
   HttpCode,
   Logger,
+  Optional,
   Post,
   Query,
   ServiceUnavailableException,
@@ -14,6 +15,9 @@ import { ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/isPublic.decorator';
 import { errorMessage } from '../../common/errors/error-message';
+import { MercadoPagoCredentialsService } from '../../distributor/mercadopago-credentials.service';
+import { IntegracionObservada } from '../../observability/integraciones/integracion-observada';
+import type { ResultadoDeEvento } from '../../observability/integraciones/integraciones';
 import {
   PaymentsService,
   TIPO_ALERTA_DE_FRAUDE,
@@ -65,7 +69,49 @@ export class MercadoPagoWebhookController {
     private readonly paymentsService: PaymentsService,
     private readonly eventos: EventEmitter2,
     private readonly bandeja: PaymentNotificationInboxService,
+    @Optional() private readonly observada?: IntegracionObservada,
+    @Optional() private readonly credenciales?: MercadoPagoCredentialsService,
   ) {}
+
+  /**
+   * Deja el aviso en la bitácora de la integración (O5). Sólo registra: no
+   * cambia nada de cómo se verifica ni se procesa. Una firma inválida no se
+   * atribuye a ninguna empresa (`linked: false`): cualquiera puede mandar una.
+   */
+  private async registrar(
+    outcome: ResultadoDeEvento,
+    datos: {
+      dataId?: string;
+      credentialId?: string;
+      vinculado: boolean;
+      httpStatus: number;
+      error?: string;
+    },
+  ): Promise<void> {
+    if (!this.observada) return;
+    try {
+      const distributorId =
+        datos.vinculado && datos.credentialId
+          ? await this.credenciales?.distribuidoraDeLaCuenta(datos.credentialId)
+          : null;
+      this.observada.registrarEvento({
+        integration: 'mercadopago',
+        operation: 'webhook_in',
+        kind: 'webhook_received',
+        outcome,
+        distributorId: distributorId ?? null,
+        linked: datos.vinculado,
+        httpStatus: datos.httpStatus,
+        refType: datos.vinculado && datos.dataId ? 'payment' : null,
+        refId: datos.vinculado ? datos.dataId : null,
+        error: datos.error ?? null,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `No se pudo registrar el aviso en la bitácora: ${errorMessage(error)}`,
+      );
+    }
+  }
 
   @Public()
   @Post('mercadopago')
@@ -103,6 +149,11 @@ export class MercadoPagoWebhookController {
       this.logger.error(
         `No se pudo verificar la firma del webhook MercadoPago (type=${type}, dataId=${dataId}): se pide reintento`,
       );
+      await this.registrar('error', {
+        vinculado: false,
+        httpStatus: 503,
+        error: 'No se pudo verificar la firma',
+      });
       throw new ServiceUnavailableException(
         'No se pudo verificar la notificación',
       );
@@ -111,8 +162,13 @@ export class MercadoPagoWebhookController {
       this.logger.warn(
         `Firma inválida en webhook MercadoPago (type=${type}, dataId=${dataId})`,
       );
+      await this.registrar('invalid_signature', {
+        vinculado: false,
+        httpStatus: 401,
+      });
       throw new UnauthorizedException('Firma inválida');
     }
+    const repetido = this.observada?.yaVisto(`${type}:${dataId}`) ?? false;
 
     // La alerta de fraude trae el pago en `data.payment_id` del cuerpo; el `data.id`
     // de la URL (el de la firma) es el del aviso.
@@ -139,9 +195,22 @@ export class MercadoPagoWebhookController {
         this.logger.error(
           `Alerta ${type}:${idDelRecurso} sin guardar, no se puede contestar 200: ${errorMessage(error)}`,
         );
+        await this.registrar('error', {
+          dataId: idDelRecurso,
+          credentialId,
+          vinculado: true,
+          httpStatus: 503,
+          error: 'La alerta de fraude no se pudo guardar',
+        });
         throw new ServiceUnavailableException('Notificación sin guardar');
       }
       this.bandeja.procesarEnSegundoPlano();
+      await this.registrar(repetido ? 'duplicate' : 'ok', {
+        dataId: idDelRecurso,
+        credentialId,
+        vinculado: true,
+        httpStatus: 200,
+      });
       return { received: true };
     }
 
@@ -160,12 +229,34 @@ export class MercadoPagoWebhookController {
       this.logger.error(
         `Webhook ${type}:${dataId} sin procesar, se pide reintento a Mercado Pago: ${errorMessage(error)}`,
       );
+      await this.registrar('error', {
+        dataId,
+        credentialId,
+        vinculado: true,
+        httpStatus: 503,
+        error: 'El aviso no se pudo procesar',
+      });
       throw new ServiceUnavailableException('Notificación sin procesar');
     }
 
+    await this.registrar(
+      !type || !TIPOS_QUE_SE_PROCESAN.includes(type)
+        ? 'ignored'
+        : repetido
+          ? 'duplicate'
+          : 'ok',
+      { dataId, credentialId, vinculado: true, httpStatus: 200 },
+    );
     return { received: true };
   }
 }
+
+/** Los tipos de aviso que el sistema procesa; el resto se contesta 200 y se ignora. */
+const TIPOS_QUE_SE_PROCESAN = [
+  'payment',
+  'topic_chargebacks_wh',
+  'chargebacks',
+];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

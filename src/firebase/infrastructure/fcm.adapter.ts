@@ -1,6 +1,9 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { app, messaging } from 'firebase-admin';
+import { IntegracionObservada } from '../../observability/integraciones/integracion-observada';
+import { observarSiHay } from '../../observability/integraciones/observar';
+import { clasificarErrorDeFcm } from './clasificar-firebase';
 import { FIREBASE_ADMIN_APP } from '../firebase.constants';
 import {
   AvisoContexto,
@@ -25,6 +28,7 @@ export class FcmAdapter extends FcmPort {
     @Inject(FIREBASE_ADMIN_APP) private readonly adminApp: app.App,
     config: ConfigService,
     private readonly registro: NotificationLogRecorder,
+    @Optional() private readonly observada?: IntegracionObservada,
   ) {
     super();
     const configurado = Number(config.get<string>('FCM_TIMEOUT_MS'));
@@ -43,7 +47,19 @@ export class FcmAdapter extends FcmPort {
         titulo: message.notification?.title,
         contexto,
       },
-      () => this.enviar(token, message),
+      () =>
+        observarSiHay(
+          this.observada,
+          'fcm',
+          'send',
+          contexto?.distributorId ?? null,
+          () => this.enviar(token, message),
+          {
+            clasificarError: clasificarErrorDeFcm,
+            // Sin messageId es que FCM no respondió a tiempo y se siguió.
+            clasificarResultado: (messageId) => (messageId ? 'ok' : 'timeout'),
+          },
+        ),
       (messageId) =>
         messageId
           ? null

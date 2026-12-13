@@ -6,12 +6,15 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { enteroPositivoDeEnv } from '../common/config/entero-positivo';
 import { conCodigo } from '../common/errors/con-codigo';
 import { errorMessage } from '../common/errors/error-message';
+import { IntegracionObservada } from '../observability/integraciones/integracion-observada';
+import { observarSiHay } from '../observability/integraciones/observar';
 import { RedisService } from '../redis/redis.service';
 import { urlDeOsrm } from './osrm-url';
 import {
@@ -201,6 +204,7 @@ export class RoutePathService {
     private readonly config: ConfigService,
     private readonly redis: RedisService,
     @Inject(ROUTES_FETCH) private readonly http: FetchFn,
+    @Optional() private readonly observada?: IntegracionObservada,
   ) {}
 
   /**
@@ -296,7 +300,13 @@ export class RoutePathService {
     }
     try {
       const partes: RecorridoCalculado[] = [];
-      for (const t of tramos) partes.push(await this.conOsrm(t, osrm));
+      for (const t of tramos) {
+        partes.push(
+          await observarSiHay(this.observada, 'osrm', 'route', null, () =>
+            this.conOsrm(t, osrm),
+          ),
+        );
+      }
       return unirTramos(partes);
     } catch (error) {
       this.logger.error(`OSRM falló en el recorrido: ${errorMessage(error)}`);

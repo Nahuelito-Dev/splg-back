@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AttachmentModule } from '../attachment/attachment.module';
 import { CashModule } from '../cash/cash.module';
 import { MercadoPagoCredentialsService } from '../distributor/mercadopago-credentials.service';
+import { IntegracionObservada } from '../observability/integraciones/integracion-observada';
 import { S3Module } from '../s3/s3.module';
 import { MpLedgerReader } from './application/mp-ledger.reader';
 import { MpReconciliationApplyService } from './application/mp-reconciliation-apply.service';
@@ -39,10 +40,15 @@ import { MpReconciliationController } from './presentation/mp-reconciliation.con
     MpReconciliationAttachmentOwnerResolver,
     {
       provide: MercadoPagoReportsPort,
-      inject: [ConfigService, MercadoPagoCredentialsService],
+      inject: [
+        ConfigService,
+        MercadoPagoCredentialsService,
+        { token: IntegracionObservada, optional: true },
+      ],
       useFactory: (
         config: ConfigService,
         credentials: MercadoPagoCredentialsService,
+        observada?: IntegracionObservada,
       ): MercadoPagoReportsPort => {
         if (config.get<string>('MP_REPORTS_DRIVER') === 'fake') {
           const entorno = config.get<string>('NODE_ENV');
@@ -53,7 +59,7 @@ import { MpReconciliationController } from './presentation/mp-reconciliation.con
           }
           return new FakeMercadoPagoReportsAdapter(config);
         }
-        return new MercadoPagoReportsAdapter(config, credentials);
+        return new MercadoPagoReportsAdapter(config, credentials, observada);
       },
     },
   ],

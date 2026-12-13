@@ -2,6 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { crearCargadorPerezoso } from '../carga-diferida';
+import { IntegracionObservada } from '../observability/integraciones/integracion-observada';
 
 import {
   CLIENTE_ANTHROPIC,
@@ -90,13 +91,19 @@ export function crearClienteDiferido(
     },
     {
       provide: DocumentReaderPort,
-      inject: [CLIENTE_ANTHROPIC, CONFIGURACION_DEL_LECTOR],
+      inject: [
+        CLIENTE_ANTHROPIC,
+        CONFIGURACION_DEL_LECTOR,
+        { token: IntegracionObservada, optional: true },
+      ],
       useFactory: (
         cliente: ClienteAnthropic | null,
         configuracion: ConfiguracionDelLector,
+        observada?: IntegracionObservada,
       ): DocumentReaderPort =>
+        // El lector nulo (sin clave) no llama a nadie: no se observa.
         cliente
-          ? new ClaudeDocumentReader(cliente, configuracion)
+          ? new ClaudeDocumentReader(cliente, configuracion, observada)
           : new LectorDeDocumentosNulo(),
     },
   ],

@@ -54,6 +54,8 @@ export enum ProcessName {
   ONBOARDING_CLEANUP = 'onboarding_cleanup',
   LEAD_REMINDER = 'lead_reminder',
   COMPANY_TRIAL_WATCH = 'company_trial_watch',
+  INTEGRATION_PROBE = 'integration_probe',
+  INTEGRATION_PURGE = 'integration_purge',
 }
 
 export enum ProcessRunStatus {
@@ -359,6 +361,16 @@ export const CATALOGO: Readonly<Record<ProcessName, ProcessCatalogEntry>> = {
   [ProcessName.PROCESS_RUN_PURGE]: {
     module: null,
     title: 'Purga del historial de corridas',
+    periodSeconds: DIA,
+  },
+  [ProcessName.INTEGRATION_PROBE]: {
+    module: null,
+    title: 'Sondeo de los servicios externos',
+    periodSeconds: 5 * MIN,
+  },
+  [ProcessName.INTEGRATION_PURGE]: {
+    module: null,
+    title: 'Purga de la telemetría de los servicios externos',
     periodSeconds: DIA,
   },
 };

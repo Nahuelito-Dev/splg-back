@@ -1,3 +1,5 @@
+import { clasificarPorOmision } from '../../observability/integraciones/clasificacion';
+import type { ClasificacionDeError } from '../../observability/integraciones/integraciones';
 import { TipoDeErrorDelCorreo } from '../outbox/domain/email-outbox';
 import { ErrorDeTransporte } from '../ports/email-transport.port';
 
@@ -83,4 +85,29 @@ export function clasificarErrorDeResend(
     return con(TipoDeErrorDelCorreo.PROVIDER_DOWN);
   }
   return con(TipoDeErrorDelCorreo.UNKNOWN);
+}
+
+/**
+ * Qué cuenta como falla de la integración con Resend (DISENO-OBSERVABILIDAD
+ * §7.3). Un correo inválido, rechazado o que no se pudo armar, y un envío que
+ * Resend ya había aceptado, son respuestas válidas: el problema es del correo.
+ * La configuración (clave, dominio sin verificar) es la credencial rechazada.
+ */
+export function clasificarErrorDeTransporte(
+  error: unknown,
+): ClasificacionDeError {
+  if (!(error instanceof ErrorDeTransporte)) return clasificarPorOmision(error);
+  if (error.code === CODIGO_YA_ACEPTADO) return 'business';
+  switch (error.kind) {
+    case TipoDeErrorDelCorreo.INVALID_RECIPIENT:
+    case TipoDeErrorDelCorreo.REJECTED:
+    case TipoDeErrorDelCorreo.RENDER:
+      return 'business';
+    case TipoDeErrorDelCorreo.CONFIG:
+      return 'rejected';
+    case TipoDeErrorDelCorreo.TIMEOUT:
+      return 'timeout';
+    default:
+      return 'error';
+  }
 }

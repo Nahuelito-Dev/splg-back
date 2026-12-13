@@ -1,5 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { IntegracionObservada } from '../observability/integraciones/integracion-observada';
+import { observarSiHay } from '../observability/integraciones/observar';
 import { crearCargadorPerezoso } from '../carga-diferida';
 import { CLIENTE_ANTHROPIC } from '../document-reader/claude-document-reader';
 import {
@@ -101,6 +103,7 @@ export class ConsultaAlAsistente {
     @Optional()
     @Inject(CLIENTE_ANTHROPIC)
     private readonly cliente: ClienteDelAsistente | null,
+    @Optional() private readonly observada?: IntegracionObservada,
   ) {}
 
   /** Sin `ANTHROPIC_API_KEY` no hay cliente: el asistente deriva sin consultar. */
@@ -137,17 +140,29 @@ export class ConsultaAlAsistente {
     for (let vuelta = 0; ; vuelta += 1) {
       let respuesta: Anthropic.Message;
       try {
-        respuesta = await this.cliente.messages.create(
-          {
-            model: MODELO_DEL_ASISTENTE,
-            max_tokens: MAX_TOKENS_DEL_ASISTENTE,
-            output_config: { effort: 'low', format: FORMATO_DE_LA_RESPUESTA },
-            system: consulta.system,
-            tools: consulta.herramientas,
-            tool_choice: { type: 'auto' },
-            messages: mensajes,
-          },
-          { timeout: TIMEOUT_DE_LA_CONSULTA_MS, maxRetries: 0 },
+        const cliente = this.cliente;
+        const mensajesDeLaVuelta = mensajes;
+        respuesta = await observarSiHay(
+          this.observada,
+          'document_reader',
+          'assistant_query',
+          null,
+          () =>
+            cliente.messages.create(
+              {
+                model: MODELO_DEL_ASISTENTE,
+                max_tokens: MAX_TOKENS_DEL_ASISTENTE,
+                output_config: {
+                  effort: 'low',
+                  format: FORMATO_DE_LA_RESPUESTA,
+                },
+                system: consulta.system,
+                tools: consulta.herramientas,
+                tool_choice: { type: 'auto' },
+                messages: mensajesDeLaVuelta,
+              },
+              { timeout: TIMEOUT_DE_LA_CONSULTA_MS, maxRetries: 0 },
+            ),
         );
       } catch (error) {
         const motivo = motivoDelError(error);
