@@ -6,6 +6,7 @@ import type { FilaDeMetricas } from '../infrastructure/platform-metrics.reposito
 import {
   CompanyCountsDto,
   CompanyDetailResponseDto,
+  CompanyDetailV3ResponseDto,
   CompanyListItemDto,
   CompanyListResponseDto,
   PlatformOverviewResponseDto,
@@ -168,5 +169,24 @@ export class PlatformCompaniesService {
       await this.repo.sesionesRecientes(id, SESIONES_EN_LA_FICHA)
     ).map((s) => PlatformMapper.sesion(s));
     return dto;
+  }
+
+  /** La ficha de la v3: en cada administrador, si le falta ingresar y si es el último que puede entrar. */
+  async fichaV3(
+    id: string,
+    from: string | undefined,
+    to: string | undefined,
+    ahora: Date = new Date(),
+  ): Promise<CompanyDetailV3ResponseDto> {
+    const ficha = await this.ficha(id, from, to, ahora);
+    const activos = ficha.admins.filter((a) => !a.blocked).length;
+    return {
+      ...ficha,
+      admins: ficha.admins.map((a) => ({
+        ...a,
+        pendingAccess: a.lastLoginAt === null,
+        lastActive: !a.blocked && activos === 1,
+      })),
+    };
   }
 }

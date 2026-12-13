@@ -36,6 +36,7 @@ import {
 import {
   ActivityListResponseDto,
   CompanyDetailResponseDto,
+  CompanyDetailV3ResponseDto,
   CompanyListResponseDto,
   DocumentReadingUsageResponseDto,
   PlatformOverviewResponseDto,
@@ -96,6 +97,7 @@ export class PlatformConsoleController {
   }
 
   @Get('companies/:id')
+  @Version('2')
   @ApiOperation({
     summary: 'Ficha consolidada de una empresa',
     description:
@@ -109,6 +111,23 @@ export class PlatformConsoleController {
     @Query() q: PlatformRangeQueryDto,
   ): Promise<CompanyDetailResponseDto> {
     return this.companies.ficha(id, q.from, q.to);
+  }
+
+  @Get('companies/:id')
+  @Version('3')
+  @ApiOperation({
+    summary: 'Ficha consolidada de una empresa',
+    description:
+      'Datos de la empresa como cliente (sin teléfono, datos bancarios ni credenciales), métricas del período, uso del lector del mes con su tope, salud de sus procesos, sus administradores y sus últimas 10 sesiones de soporte. De cada administrador, además de nombre, correo, rol de personal y último ingreso, si todavía no ingresó nunca (`pendingAccess`) y si es el último que puede entrar (`lastActive`).',
+  })
+  @ApiOkResponse({ type: CompanyDetailV3ResponseDto })
+  @ApiBadRequestResponse({ description: `${ID_INVALIDO} o ${RANGO_INVALIDO}` })
+  @ApiNotFoundResponse({ description: NO_EXISTE })
+  detailV3(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() q: PlatformRangeQueryDto,
+  ): Promise<CompanyDetailV3ResponseDto> {
+    return this.companies.fichaV3(id, q.from, q.to);
   }
 
   @Get('companies/:id/scheduled-tasks')

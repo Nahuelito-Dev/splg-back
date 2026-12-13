@@ -18,6 +18,7 @@ import { EmpresasParaProceso } from '../../process-run/empresas-para-proceso';
 import {
   erroresAtrapados,
   marcarSaltada,
+  marcarSinTrabajo,
   registrarErrorAtrapado,
 } from '../../process-run/process-run.context';
 import { ConRegistro } from '../../process-run/process-run.recorder';
@@ -113,7 +114,7 @@ export class DriverCashAlertCron {
       (distributorId) => this.avisarEmpresa(distributorId, ahora),
     );
     const avisadas = empresas.some((e) => e.valor === true);
-    if (!avisadas && erroresAtrapados() === 0) marcarSaltada();
+    if (!avisadas && erroresAtrapados() === 0) marcarSinTrabajo();
   }
 
   /** `true` si pidió el aviso de esa empresa. */

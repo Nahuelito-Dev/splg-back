@@ -10,6 +10,7 @@ import {
   anotarEmpresas,
   conDisparo,
   marcarSaltada,
+  marcarSinTrabajo,
   registrarErrorAtrapado,
 } from './process-run.context';
 import {
@@ -208,6 +209,23 @@ describe('señales de la corrida', () => {
     expect(cierres[0]).toMatchObject({
       status: ProcessRunStatus.SKIPPED,
       counters: {},
+      error: null,
+    });
+  });
+
+  it('una corrida que anduvo bien sin trabajo queda skipped con idle = 1; la del cerrojo no lo lleva', async () => {
+    const { recorder, cierres } = armar();
+    await recorder.ejecutar(
+      ProcessName.DOCUMENT_READING_PROPOSALS,
+      null,
+      () => {
+        marcarSinTrabajo();
+        return Promise.resolve(undefined);
+      },
+    );
+    expect(cierres[0]).toMatchObject({
+      status: ProcessRunStatus.SKIPPED,
+      counters: { idle: 1 },
       error: null,
     });
   });

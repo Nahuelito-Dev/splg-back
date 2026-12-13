@@ -66,6 +66,7 @@ const CORRIDA_MANUAL: Readonly<Partial<Record<ProcessName, CorridaManual>>> = {
   [ProcessName.STOCK_RECONCILIATION]: 'global',
   [ProcessName.PAYMENT_INBOX_PROCESS]: 'global',
   [ProcessName.S3_ORPHANS_RETRY]: 'global',
+  [ProcessName.COMPANY_TRIAL_WATCH]: 'global',
 };
 
 export function corridaManual(proceso: ProcessName): CorridaManual {

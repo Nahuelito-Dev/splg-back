@@ -541,6 +541,148 @@ describe('AdminNotificationsService', () => {
     });
   });
 
+  describe('la bandeja por tema (v3)', () => {
+    it('cada aviso lleva su category según el registro; un tipo desconocido es operations', async () => {
+      const proceso = { ...fila('n-1'), kind: 'server_gap' };
+      const desconocido = { ...fila('n-2'), kind: 'algo_que_no_existe' };
+      avisos.createQueryBuilder.mockReturnValue(
+        qbFalso({ getManyAndCount: [[proceso, desconocido, fila('n-3')], 3] }),
+      );
+      const r = await service.listarV3('u1', null, { limit: 20, offset: 0 });
+      expect(r.items.map((i) => i.category)).toEqual([
+        'processes',
+        'operations',
+        'operations',
+      ]);
+    });
+
+    it('la v2 está congelada: sus avisos no traen category ni el conteo byCategory', async () => {
+      avisos.createQueryBuilder.mockReturnValueOnce(
+        qbFalso({ getManyAndCount: [[fila('n-1')], 1] }),
+      );
+      const lista = await service.listar('u1', 'd1', { limit: 20, offset: 0 });
+      expect(lista.items[0]).not.toHaveProperty('category');
+      avisos.createQueryBuilder.mockReturnValueOnce(qbFalso({ getCount: 2 }));
+      expect(await service.contarSinLeer('u1', 'd1')).toEqual({ count: 2 });
+    });
+
+    it('category=processes filtra por los tipos del tema y se combina con unread y la paginación', async () => {
+      const qb = qbFalso({});
+      avisos.createQueryBuilder.mockReturnValue(qb);
+      await service.listarV3('u1', null, {
+        category: 'processes',
+        unread: true,
+        limit: 5,
+        offset: 10,
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('n.kind IN (:...tiposDelTema)', {
+        tiposDelTema: expect.arrayContaining([
+          'process_run_alert',
+          'server_gap',
+        ]) as string[],
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        expect.stringMatching(/^NOT EXISTS/),
+        { userId: 'u1' },
+      );
+      expect(qb.take).toHaveBeenCalledWith(5);
+      expect(qb.skip).toHaveBeenCalledWith(10);
+    });
+
+    it('category=operations incluye lo que el registro no conoce: se pide por exclusión', async () => {
+      const qb = qbFalso({});
+      avisos.createQueryBuilder.mockReturnValue(qb);
+      await service.listarV3('u1', 'd1', {
+        category: 'operations',
+        limit: 20,
+        offset: 0,
+      });
+      const [sql, params] = qb.andWhere.mock.calls.find(([s]) =>
+        String(s).includes('NOT IN'),
+      ) as [string, { tiposDeOtrosTemas: string[] }];
+      expect(sql).toBe('n.kind NOT IN (:...tiposDeOtrosTemas)');
+      expect(params.tiposDeOtrosTemas).toContain('server_gap');
+      expect(params.tiposDeOtrosTemas).not.toContain('claim_created');
+    });
+
+    it('sin category no agrega ningún filtro por tipo', async () => {
+      const qb = qbFalso({});
+      avisos.createQueryBuilder.mockReturnValue(qb);
+      await service.listarV3('u1', 'd1', { limit: 20, offset: 0 });
+      expect(qb.andWhere).not.toHaveBeenCalledWith(
+        expect.stringContaining('n.kind'),
+        expect.anything(),
+      );
+    });
+
+    it('unread-count trae las seis categorías (en 0 si no hay) y la suma', async () => {
+      const qb = qbFalso({});
+      qb.addSelect = jest.fn(() => qb);
+      qb.groupBy = jest.fn(() => qb);
+      qb.getRawMany = jest.fn().mockResolvedValue([
+        { kind: 'process_run_alert', cantidad: '3' },
+        { kind: 'server_gap', cantidad: '1' },
+        { kind: 'lead_created', cantidad: '2' },
+        { kind: 'claim_created', cantidad: '4' },
+        { kind: 'algo_que_no_existe', cantidad: '1' },
+      ]);
+      avisos.createQueryBuilder.mockReturnValue(qb);
+      expect(await service.contarSinLeerV3('u1', null)).toEqual({
+        count: 11,
+        byCategory: {
+          processes: 4,
+          leads: 2,
+          support: 0,
+          companies: 0,
+          integrations: 0,
+          operations: 5,
+        },
+      });
+      expect(qb.where).toHaveBeenCalledWith('n.distributorId IS NULL');
+    });
+
+    it('unread-count sin avisos trae todo en 0', async () => {
+      const qb = qbFalso({});
+      qb.addSelect = jest.fn(() => qb);
+      qb.groupBy = jest.fn(() => qb);
+      qb.getRawMany = jest.fn().mockResolvedValue([]);
+      avisos.createQueryBuilder.mockReturnValue(qb);
+      const r = await service.contarSinLeerV3('u1', 'd1');
+      expect(r.count).toBe(0);
+      expect(Object.keys(r.byCategory)).toHaveLength(6);
+    });
+
+    it('read-all con category marca sólo ese tema; sin category, todos', async () => {
+      const conTema = qbFalso({ getMany: [fila('n-1')] });
+      avisos.createQueryBuilder.mockReturnValueOnce(conTema);
+      await service.marcarTodosLeidos('u1', null, 'leads');
+      expect(conTema.andWhere).toHaveBeenCalledWith(
+        'n.kind IN (:...tiposDelTema)',
+        {
+          tiposDelTema: ['lead_created', 'lead_resubmitted', 'lead_untouched'],
+        },
+      );
+      const sinTema = qbFalso({ getMany: [fila('n-1')] });
+      avisos.createQueryBuilder.mockReturnValueOnce(sinTema);
+      await service.marcarTodosLeidos('u1', null);
+      expect(sinTema.andWhere).not.toHaveBeenCalledWith(
+        expect.stringContaining('n.kind'),
+        expect.anything(),
+      );
+    });
+
+    it('marcarLeidoV3 devuelve el aviso con su category', async () => {
+      avisos.createQueryBuilder.mockReturnValue(
+        qbFalso({ getOne: { ...fila('n-1'), kind: 'lead_created' } }),
+      );
+      lecturas.findOneBy.mockResolvedValue({
+        readAt: new Date('2026-10-28T13:00:00Z'),
+      });
+      const r = await service.marcarLeidoV3('u1', 'd1', 'n-1');
+      expect(r.category).toBe('leads');
+    });
+  });
+
   describe('contarSinLeer', () => {
     it('cuenta los de su alcance que ese usuario no leyó', async () => {
       const qb = qbFalso({ getCount: 3 });

@@ -68,6 +68,26 @@ describe('EmailTemplateProvider', () => {
     expect(c.text).toContain('Verificar correo: https://v.test/x');
   });
 
+  it('acceso de un administrador: empresa, enlace y vencimiento, sin decir que es el primero', () => {
+    const c = provider.renderCorreo(
+      'company-admin-access',
+      {
+        displayName: 'Ana',
+        companyName: 'Gas del Sur',
+        loginUrl: 'https://p.test/d/gas-del-sur/ingresar',
+        setPasswordLink: 'https://r.test/x',
+      },
+      marca,
+    );
+    expect(c.asunto).toBe(
+      'Tu acceso al panel de Gas del Sur: creá tu contraseña',
+    );
+    expect(c.html).toContain('href="https://r.test/x"');
+    expect(c.text).toContain('https://p.test/d/gas-del-sur/ingresar');
+    expect(c.text).toContain('vence en 1 hora');
+    expect(c.text).not.toMatch(/primer administrador|dada? de alta/);
+  });
+
   it('reseteo: cuenta, enlace, vencimiento de 1 hora', () => {
     const c = provider.renderCorreo(
       'password-reset',

@@ -11,6 +11,7 @@ export const PARAMS_DE_CREDENCIAL: Readonly<Record<string, readonly string[]>> =
     'password-reset': ['email'],
     'email-verification': ['displayName'],
     'company-onboarding': ['displayName', 'companyName', 'slug'],
+    'company-admin-access': ['displayName', 'companyName', 'slug'],
   };
 
 const LARGO_MAXIMO_VALOR = 200;

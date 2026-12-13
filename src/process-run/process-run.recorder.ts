@@ -89,7 +89,7 @@ export function resolverCierre(
   if (estado.skipped) {
     return {
       status: ProcessRunStatus.SKIPPED,
-      counters: estado.paused ? { paused: 1 } : {},
+      counters: estado.paused ? { paused: 1 } : estado.idle ? { idle: 1 } : {},
       error: null,
     };
   }

@@ -376,6 +376,41 @@ describe('PlatformCompaniesService', () => {
       );
     });
 
+    it('la v3 dice a quién le falta ingresar y quién es el último que puede entrar', async () => {
+      const { service, repo } = armar();
+      repo.empresa.mockResolvedValue(empresa('b'));
+      repo.metricas.mockResolvedValue([]);
+      const admin = (user_id: string, blocked: boolean, last: Date | null) => ({
+        distributor_id: 'b',
+        user_id,
+        full_name: user_id,
+        email: `${user_id}@b.com`,
+        staff_role: null,
+        blocked,
+        last_login_at: last,
+        created_at: AHORA,
+      });
+      repo.admins.mockResolvedValue([
+        admin('u1', false, null),
+        admin('u2', true, AHORA),
+      ]);
+      const uno = await service.fichaV3('b', undefined, undefined, AHORA);
+      expect(uno.admins).toMatchObject([
+        { userId: 'u1', pendingAccess: true, lastActive: true },
+        { userId: 'u2', pendingAccess: false, lastActive: false },
+      ]);
+      repo.admins.mockResolvedValue([
+        admin('u1', false, null),
+        admin('u2', false, AHORA),
+      ]);
+      const dos = await service.fichaV3('b', undefined, undefined, AHORA);
+      expect(dos.admins.map((a) => a.lastActive)).toEqual([false, false]);
+      // La v2 conserva su forma.
+      const v2 = await service.ficha('b', undefined, undefined, AHORA);
+      expect(v2.admins[0]).not.toHaveProperty('pendingAccess');
+      expect(v2.admins[0]).not.toHaveProperty('lastActive');
+    });
+
     it('la empresa no lleva teléfono, datos bancarios ni credenciales', async () => {
       const { service, repo } = armar();
       repo.empresa.mockResolvedValue({

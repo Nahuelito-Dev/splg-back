@@ -12,6 +12,7 @@ import {
 import { CompanyModulesService } from './modules/company-modules.service';
 import { PlatformModulesController } from './modules/platform-modules.controller';
 import { PublicFeaturesController } from './modules/public-features.controller';
+import { CompanyAdminsController } from './company-admins.controller';
 import { CompanyStatusController } from './company-status.controller';
 import {
   CompanyModulesV3Controller,
@@ -46,6 +47,7 @@ describe('PlatformModule', () => {
       MeFeaturesController,
       PublicFeaturesController,
       CompanyStatusController,
+      CompanyAdminsController,
       PlatformProcessListV3Controller,
       PlatformModulesV3Controller,
       CompanyModulesV3Controller,

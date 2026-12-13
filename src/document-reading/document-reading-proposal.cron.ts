@@ -4,6 +4,7 @@ import { ConRegistro } from '../process-run/process-run.recorder';
 import {
   erroresAtrapados,
   marcarSaltada,
+  marcarSinTrabajo,
   registrarErrorAtrapado,
 } from '../process-run/process-run.context';
 import { EmpresasParaProceso } from '../process-run/empresas-para-proceso';
@@ -70,6 +71,6 @@ export class DocumentReadingProposalCron {
     );
     const processed = empresas.some((e) => e.valor === true);
     // Con errores atrapados la corrida no es «saltada»: el monitoreo tiene que verla.
-    if (!processed && erroresAtrapados() === 0) marcarSaltada();
+    if (!processed && erroresAtrapados() === 0) marcarSinTrabajo();
   }
 }

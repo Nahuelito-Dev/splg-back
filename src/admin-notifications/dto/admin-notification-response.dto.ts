@@ -1,4 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  CATEGORIAS_DE_AVISO,
+  type CategoriaDeAviso,
+} from '../categorias-de-avisos';
 
 export class AdminNotificationLinkDto {
   @ApiProperty({
@@ -73,4 +77,52 @@ export class ReadAllResponseDto {
     description: 'Cuántos avisos se marcaron como leídos',
   })
   updated!: number;
+}
+
+/** Un aviso de la bandeja en la v3: suma el tema al que pertenece. */
+export class AdminNotificationV3ResponseDto extends AdminNotificationResponseDto {
+  @ApiProperty({
+    enum: CATEGORIAS_DE_AVISO,
+    example: 'processes',
+    description:
+      'Tema del aviso: `processes`, `leads`, `support`, `companies`, `integrations` u `operations` (lo de negocio de una empresa y todo tipo desconocido)',
+  })
+  category!: CategoriaDeAviso;
+}
+
+export class AdminNotificationListV3ResponseDto {
+  @ApiProperty({ type: [AdminNotificationV3ResponseDto] })
+  items!: AdminNotificationV3ResponseDto[];
+
+  @ApiProperty({ example: 42, description: 'Total con el filtro aplicado' })
+  total!: number;
+}
+
+/** Los avisos sin leer de cada tema; las seis claves están siempre, en 0 si no hay. */
+export class UnreadByCategoryDto {
+  @ApiProperty({ example: 2 })
+  processes!: number;
+
+  @ApiProperty({ example: 0 })
+  leads!: number;
+
+  @ApiProperty({ example: 1 })
+  support!: number;
+
+  @ApiProperty({ example: 0 })
+  companies!: number;
+
+  @ApiProperty({ example: 0 })
+  integrations!: number;
+
+  @ApiProperty({ example: 4 })
+  operations!: number;
+}
+
+export class UnreadCountV3ResponseDto extends UnreadCountResponseDto {
+  @ApiProperty({
+    type: UnreadByCategoryDto,
+    description: 'Cuántos avisos sin leer hay en cada tema; `count` es la suma',
+  })
+  byCategory!: UnreadByCategoryDto;
 }

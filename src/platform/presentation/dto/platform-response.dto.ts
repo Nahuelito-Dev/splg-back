@@ -3,7 +3,7 @@ import {
   ProcessSloDto,
   ProcessTrendPointDto,
 } from '../../../process-run/dto/process-monitor.dto';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, OmitType } from '@nestjs/swagger';
 import { DistributorStatus } from '../../../distributor/entities/distributor.entity';
 import { SubscriptionStatus } from '../../modules/entities/distributor-subscription.entity';
 import {
@@ -358,6 +358,21 @@ export class CompanyAdminDto {
   lastLoginAt!: Date | null;
 }
 
+/** Un administrador en la ficha de la v3: suma lo que hace falta para manejar su acceso. */
+export class CompanyAdminV3Dto extends CompanyAdminDto {
+  @ApiProperty({
+    description:
+      'Nunca ingresó: todavía tiene que crear su contraseña con el enlace del correo',
+  })
+  pendingAccess!: boolean;
+
+  @ApiProperty({
+    description:
+      'Es el único administrador de la empresa que puede entrar: no se lo puede bloquear',
+  })
+  lastActive!: boolean;
+}
+
 export class CompanyProcessDto {
   @ApiProperty({ enum: ProcessName })
   process!: ProcessName;
@@ -479,6 +494,15 @@ export class CompanyDetailResponseDto {
     description: 'Las últimas 10',
   })
   supportSessions!: CompanySupportSessionDto[];
+}
+
+/** La ficha de la v3: la misma, con el estado del acceso de cada administrador. */
+export class CompanyDetailV3ResponseDto extends OmitType(
+  CompanyDetailResponseDto,
+  ['admins'] as const,
+) {
+  @ApiProperty({ type: [CompanyAdminV3Dto] })
+  admins!: CompanyAdminV3Dto[];
 }
 
 export class PlatformProcessDto {

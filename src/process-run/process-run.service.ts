@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, SelectQueryBuilder } from 'typeorm';
+import { In, IsNull, Repository, SelectQueryBuilder } from 'typeorm';
 import {
   CATALOGO,
   periodoEsperadoSeg,
@@ -15,9 +15,12 @@ import {
   RunTrigger,
 } from './domain/process-catalog';
 import {
+  cortesDelServidor,
   evaluarSalud,
   proximaEsperada,
   SALUD_CON_ALERTA,
+  vigenteConSinTrabajo,
+  type CorteDelServidor,
 } from './domain/process-health';
 import {
   ProcessRunDetailResponseDto,
@@ -37,6 +40,9 @@ import { User } from '../users/entities/user.entity';
 export const AVISOS_DEL_DETALLE = 50;
 
 export const CUELGA_POR_DEFECTO_MIN = 30;
+
+/** Cuántas corridas de la vigilancia se miran para hallar cortes (una cada 5 minutos: ~50 horas de servidor prendido). */
+export const CORRIDAS_PARA_LOS_CORTES = 600;
 
 /** La última corrida de cada proceso (y distribuidora) con su salud. */
 export interface EstadoDeProceso {
@@ -136,6 +142,40 @@ export class ProcessRunService {
       distributorId,
     ).getMany();
 
+    // La corrida que anduvo bien sin tener nada para hacer (`counters.idle`): resuelve una falla anterior,
+    // a diferencia de la salteada por cerrojo o por pausa.
+    const sinTrabajo = await this.delAlcance(
+      this.runs
+        .createQueryBuilder('r')
+        .distinctOn(['r.process', 'r.distributorId'])
+        .where(
+          `r.status = :saltada AND r.trigger <> :webhook AND r.counters ->> 'idle' = '1'`,
+          {
+            saltada: ProcessRunStatus.SKIPPED,
+            webhook: RunTrigger.WEBHOOK,
+          },
+        )
+        .orderBy('r.process')
+        .addOrderBy('r.distributorId')
+        .addOrderBy('r.startedAt', 'DESC'),
+      distributorId,
+    ).getMany();
+    const cortes = await this.cortes(ahora);
+    const masNueva = (
+      filas: ProcessRun[],
+      proceso: ProcessName,
+      d: string | null,
+    ): Date | null =>
+      filas
+        .filter(
+          (s) =>
+            s.process === proceso && (distributorId || s.distributorId === d),
+        )
+        .reduce<Date | null>(
+          (max, s) => (!max || s.startedAt > max ? s.startedAt : max),
+          null,
+        );
+
     const grupos = new Map<string, ProcessRun[]>();
     for (const run of ultimas) {
       const clave = distributorId
@@ -173,24 +213,26 @@ export class ProcessRunService {
         const ultima = filas.reduce((a, b) =>
           b.startedAt > a.startedAt ? b : a,
         );
-        let salud = evaluarSalud(ultima, proceso, ahora, this.cuelgaMinutos);
+        const vigente = vigenteConSinTrabajo(
+          ultima,
+          masNueva(sinTrabajo, proceso, ultima.distributorId),
+        );
+        let salud = evaluarSalud(
+          vigente,
+          proceso,
+          ahora,
+          this.cuelgaMinutos,
+          cortes,
+        );
         if (salud === ProcessHealth.LATE) {
-          const viva = salteadas
-            .filter(
-              (s) =>
-                s.process === proceso &&
-                (distributorId || s.distributorId === ultima.distributorId),
-            )
-            .reduce<Date | null>(
-              (max, s) => (!max || s.startedAt > max ? s.startedAt : max),
-              null,
-            );
-          if (viva && viva > ultima.startedAt) {
+          const viva = masNueva(salteadas, proceso, ultima.distributorId);
+          if (viva && viva > vigente.startedAt) {
             salud = evaluarSalud(
-              { ...ultima, startedAt: viva },
+              { ...vigente, startedAt: viva },
               proceso,
               ahora,
               this.cuelgaMinutos,
+              cortes,
             );
           }
         }
@@ -204,6 +246,35 @@ export class ProcessRunService {
       }
     }
     return estados;
+  }
+
+  /** De esas claves, las que ya tienen su aviso guardado en la bandeja de la plataforma. */
+  async avisosGuardados(dedupeKeys: readonly string[]): Promise<Set<string>> {
+    if (dedupeKeys.length === 0) return new Set();
+    const filas = await this.avisos.find({
+      where: { distributorId: IsNull(), dedupeKey: In([...dedupeKeys]) },
+      select: { notificationId: true, dedupeKey: true },
+    });
+    return new Set(filas.map((f) => f.dedupeKey));
+  }
+
+  /**
+   * Los cortes del servidor de las últimas ~50 horas prendido, del más viejo al más
+   * nuevo (huecos de más de 15 minutos entre corridas seguidas de la vigilancia).
+   * Alcanza para el atraso del proceso más lento, que es diario (36 horas prendido).
+   */
+  async cortes(ahora: Date = new Date()): Promise<CorteDelServidor[]> {
+    const filas = await this.runs
+      .createQueryBuilder('r')
+      .select('r.startedAt', 'startedAt')
+      .where('r.process = :vigilancia AND r.distributorId IS NULL', {
+        vigilancia: ProcessName.PROCESS_RUN_WATCH,
+      })
+      .andWhere('r.startedAt <= :ahora', { ahora })
+      .orderBy('r.startedAt', 'DESC')
+      .limit(CORRIDAS_PARA_LOS_CORTES)
+      .getRawMany<{ startedAt: Date }>();
+    return cortesDelServidor(filas.map((f) => new Date(f.startedAt)));
   }
 
   /**

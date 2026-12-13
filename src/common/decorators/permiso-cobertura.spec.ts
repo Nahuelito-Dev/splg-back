@@ -18,6 +18,14 @@ const EXENTOS: Readonly<Record<string, string>> = {
     'Marcar como leído un aviso propio no depende de ningún módulo.',
   'admin-notifications/admin-notifications.controller.ts#AdminNotificationsController.marcarTodosLeidos':
     'Marcar como leído un aviso propio no depende de ningún módulo.',
+  'admin-notifications/admin-notifications-v3.controller.ts#AdminNotificationsV3Controller.listar':
+    'La campana de avisos está en todas las pantallas del panel: la usa cualquier admin.',
+  'admin-notifications/admin-notifications-v3.controller.ts#AdminNotificationsV3Controller.contarSinLeer':
+    'La campana de avisos está en todas las pantallas del panel: la usa cualquier admin.',
+  'admin-notifications/admin-notifications-v3.controller.ts#AdminNotificationsV3Controller.marcarLeido':
+    'Marcar como leído un aviso propio no depende de ningún módulo.',
+  'admin-notifications/admin-notifications-v3.controller.ts#AdminNotificationsV3Controller.marcarTodosLeidos':
+    'Marcar como leído un aviso propio no depende de ningún módulo.',
   'platform/modules/company-modules.controller.ts#CompanyModulesController.list':
     'Los módulos de su empresa: cualquier administrador los ve (DISENO-PLATAFORMA-ORIXTECH §5.3); con eso el panel arma el menú',
   'platform/presentation/platform-monitor-v3.controller.ts#CompanyModulesV3Controller.list':

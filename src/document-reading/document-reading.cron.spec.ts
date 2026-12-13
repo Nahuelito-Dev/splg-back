@@ -1,3 +1,4 @@
+import type { EventEmitter2 } from '@nestjs/event-emitter';
 import { DistributorService } from '../distributor/distributor.service';
 import { DistributorStatus } from '../distributor/entities/distributor.entity';
 import { RedisService } from '../redis/redis.service';
@@ -8,6 +9,10 @@ import {
 } from './document-reading-runner.service';
 import { DocumentReadingSettingsService } from './document-reading-settings.service';
 import { empresasDePrueba } from '../process-run/testing/empresas-de-prueba';
+import {
+  dentroDeCorrida,
+  nuevaCorrida,
+} from '../process-run/process-run.context';
 import type { ModuloKey } from '../platform/modules/catalogo-de-modulos';
 
 const result = (
@@ -35,6 +40,7 @@ describe('DocumentReadingCron', () => {
   let params: { parametros: jest.Mock };
   let distributors: { findAll: jest.Mock };
   let redis: { get: jest.Mock; setex: jest.Mock; withLock: jest.Mock };
+  let events: { emit: jest.Mock };
   let cron: DocumentReadingCron;
   /** Empresas a las que la plataforma les deshabilitó el lector. */
   let sinLector: Set<string>;
@@ -61,6 +67,7 @@ describe('DocumentReadingCron', () => {
       ),
     };
     sinLector = new Set();
+    events = { emit: jest.fn() };
     cron = new DocumentReadingCron(
       runner as unknown as DocumentReadingRunnerService,
       params as unknown as DocumentReadingSettingsService,
@@ -73,8 +80,15 @@ describe('DocumentReadingCron', () => {
         habilitado: (id: string, modulo: ModuloKey) =>
           !(modulo === 'document_reading' && sinLector.has(id)),
       })).empresas,
+      events as unknown as EventEmitter2,
     );
   });
+
+  const correr = async (fn: () => Promise<unknown>) => {
+    const corrida = nuevaCorrida();
+    await dentroDeCorrida(corrida, fn);
+    return corrida;
+  };
 
   it('salta todo si no hay lector disponible', async () => {
     runner.disponible = false;
@@ -82,6 +96,22 @@ describe('DocumentReadingCron', () => {
       result({ distributors: 0, read: 0 }),
     );
     expect(distributors.findAll).not.toHaveBeenCalled();
+  });
+
+  it('sin lector disponible queda saltada pero no «sin trabajo»; sin empresas con el lector queda sin trabajo', async () => {
+    runner.disponible = false;
+    const sinProveedor = await correr(() => cron.ejecutarSinCerrojo());
+    expect(sinProveedor).toMatchObject({ skipped: true, idle: false });
+    runner.disponible = true;
+    params.parametros.mockResolvedValue({ ...settings, enabled: false });
+    const sinEmpresas = await correr(() => cron.ejecutarSinCerrojo());
+    expect(sinEmpresas).toMatchObject({ skipped: true, idle: true });
+  });
+
+  it('sin cerrojo queda saltada pero no «sin trabajo»', async () => {
+    redis.withLock.mockResolvedValue({ obtenido: false });
+    const corrida = await correr(() => cron.ejecutar());
+    expect(corrida).toMatchObject({ skipped: true, idle: false });
   });
 
   it('salta distribuidoras inactivas o con la opción apagada', async () => {
@@ -119,6 +149,64 @@ describe('DocumentReadingCron', () => {
       duplicates: 2,
     });
     expect(runner.run).toHaveBeenCalledTimes(2);
+  });
+
+  describe('aviso del tope mensual', () => {
+    const ahora = new Date('2026-12-12T12:00:00Z');
+    const avisos = () =>
+      events.emit.mock.calls.map(
+        ([, e]) =>
+          e as {
+            distributorId: string | null;
+            kind: string;
+            title: string;
+            body: string;
+            link: { entity: string; id: string };
+            dedupeKey: string;
+          },
+      );
+
+    it('al llegar al tope avisa a la plataforma, con el nombre de la empresa y un aviso por empresa y mes', async () => {
+      distributors.findAll.mockResolvedValue([
+        {
+          distributorId: 'd1',
+          name: 'Gas del Sur',
+          status: DistributorStatus.ACTIVE,
+        },
+      ]);
+      runner.run.mockResolvedValue(result({ budgetReached: 1 }));
+      await cron.ejecutarSinCerrojo(ahora);
+      expect(avisos()).toHaveLength(1);
+      expect(avisos()[0]).toMatchObject({
+        distributorId: null,
+        kind: 'document_reading_budget_reached',
+        link: { entity: 'company', id: 'd1' },
+        dedupeKey: 'document-reading-budget:d1:2026-12',
+      });
+      expect(avisos()[0].title).toContain('Gas del Sur');
+      expect(avisos()[0].body).toContain('US$ 20');
+    });
+
+    it('cada mes tiene su propia clave', async () => {
+      distributors.findAll.mockResolvedValue([
+        { distributorId: 'd1', status: DistributorStatus.ACTIVE },
+      ]);
+      runner.run.mockResolvedValue(result({ budgetReached: 1 }));
+      await cron.ejecutarSinCerrojo(ahora);
+      await cron.ejecutarSinCerrojo(new Date('2027-01-05T12:00:00Z'));
+      expect(avisos().map((a) => a.dedupeKey)).toEqual([
+        'document-reading-budget:d1:2026-12',
+        'document-reading-budget:d1:2027-01',
+      ]);
+    });
+
+    it('sin llegar al tope no avisa', async () => {
+      distributors.findAll.mockResolvedValue([
+        { distributorId: 'd1', status: DistributorStatus.ACTIVE },
+      ]);
+      await cron.ejecutarSinCerrojo(ahora);
+      expect(events.emit).not.toHaveBeenCalled();
+    });
   });
 
   it('suma los contadores de cada corrida', async () => {

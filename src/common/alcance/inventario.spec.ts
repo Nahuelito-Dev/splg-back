@@ -239,6 +239,9 @@ const PLATAFORMA = [
   // de soporte activa o vencida (salir no es una escritura de soporte).
   'GET /v3/auth/me',
   'GET /v3/platform/companies/:id/status-history',
+  'POST /v3/platform/companies/:id/admins',
+  'POST /v3/platform/companies/:id/admins/:userId/access-link',
+  'PATCH /v3/platform/companies/:id/admins/:userId/block',
   // Leads de OrixTech: distribuidoras interesadas, datos de la plataforma (sin tenant).
   'GET /v3/platform/leads',
   'GET /v3/platform/leads/assignees',

@@ -13,12 +13,24 @@ import { codigoSqlDelError } from '../common/errors/db-exceptions';
 import { NotificarAdminEvent } from '../common/events/notificar-admin.event';
 import { AdminNotificationMapper } from './admin-notifications.mapper';
 import {
+  CATEGORIA_POR_OMISION,
+  categoriaDelAviso,
+  contadoresVacios,
+  tiposDeLaCategoria,
+  tiposFueraDeLaOmision,
+  type CategoriaDeAviso,
+} from './categorias-de-avisos';
+import {
   AdminNotificationListResponseDto,
+  AdminNotificationListV3ResponseDto,
   AdminNotificationResponseDto,
+  AdminNotificationV3ResponseDto,
   ReadAllResponseDto,
   UnreadCountResponseDto,
+  UnreadCountV3ResponseDto,
 } from './dto/admin-notification-response.dto';
 import { QueryAdminNotificationsDto } from './dto/query-admin-notifications.dto';
+import { QueryAdminNotificationsV3Dto } from './dto/query-admin-notifications-v3.dto';
 import { AdminNotification } from './entities/admin-notification.entity';
 import { AdminNotificationRead } from './entities/admin-notification-read.entity';
 import { EmailSenderPort } from '../email/ports/email-sender.port';
@@ -196,10 +208,57 @@ export class AdminNotificationsService {
     distributorId: string | null,
     query: QueryAdminNotificationsDto,
   ): Promise<AdminNotificationListResponseDto> {
+    const { avisos, total, leidoEn } = await this.consultar(
+      userId,
+      distributorId,
+      query,
+    );
+    return {
+      items: avisos.map((a) =>
+        AdminNotificationMapper.toDto(a, leidoEn.get(a.notificationId) ?? null),
+      ),
+      total,
+    };
+  }
+
+  /** La bandeja de la v3: cada aviso con su tema y, si se pide, sólo los de un tema. */
+  async listarV3(
+    userId: string,
+    distributorId: string | null,
+    query: QueryAdminNotificationsV3Dto,
+  ): Promise<AdminNotificationListV3ResponseDto> {
+    const { avisos, total, leidoEn } = await this.consultar(
+      userId,
+      distributorId,
+      query,
+      query.category,
+    );
+    return {
+      items: avisos.map((a) =>
+        AdminNotificationMapper.toV3Dto(
+          a,
+          leidoEn.get(a.notificationId) ?? null,
+        ),
+      ),
+      total,
+    };
+  }
+
+  private async consultar(
+    userId: string,
+    distributorId: string | null,
+    query: QueryAdminNotificationsDto,
+    categoria?: CategoriaDeAviso,
+  ): Promise<{
+    avisos: AdminNotification[];
+    total: number;
+    leidoEn: Map<string, Date>;
+  }> {
     const qb = this.delAlcance(distributorId, userId);
     if (query.unread !== undefined) {
       this.filtrarLeidos(qb, userId, query.unread ? 'sin_leer' : 'leidos');
     }
+    if (categoria) this.filtrarCategoria(qb, categoria);
     const [avisos, total] = await qb
       .orderBy('n.createdAt', 'DESC')
       .addOrderBy('n.notificationId', 'DESC')
@@ -215,12 +274,10 @@ export class AdminNotificationsService {
           },
         })
       : [];
-    const leidoEn = new Map(lecturas.map((l) => [l.notificationId, l.readAt]));
     return {
-      items: avisos.map((a) =>
-        AdminNotificationMapper.toDto(a, leidoEn.get(a.notificationId) ?? null),
-      ),
+      avisos,
       total,
+      leidoEn: new Map(lecturas.map((l) => [l.notificationId, l.readAt])),
     };
   }
 
@@ -233,12 +290,58 @@ export class AdminNotificationsService {
     return { count: await qb.getCount() };
   }
 
+  /** Los sin leer en total y por tema (las seis claves, en 0 si no hay). */
+  async contarSinLeerV3(
+    userId: string,
+    distributorId: string | null,
+  ): Promise<UnreadCountV3ResponseDto> {
+    const qb = this.delAlcance(distributorId, userId)
+      .select('n.kind', 'kind')
+      .addSelect('COUNT(*)', 'cantidad')
+      .groupBy('n.kind');
+    this.filtrarLeidos(qb, userId, 'sin_leer');
+    const filas = await qb.getRawMany<{ kind: string; cantidad: string }>();
+    const byCategory = contadoresVacios();
+    for (const f of filas) {
+      byCategory[categoriaDelAviso(f.kind)] += Number(f.cantidad);
+    }
+    const count = Object.values(byCategory).reduce((a, b) => a + b, 0);
+    return { count, byCategory };
+  }
+
   /** Idempotente: marcar dos veces deja la primera fecha. Un aviso de otra empresa es 404. */
   async marcarLeido(
     userId: string,
     distributorId: string | null,
     notificationId: string,
   ): Promise<AdminNotificationResponseDto> {
+    const { aviso, readAt } = await this.leerAviso(
+      userId,
+      distributorId,
+      notificationId,
+    );
+    return AdminNotificationMapper.toDto(aviso, readAt);
+  }
+
+  /** Lo mismo que `marcarLeido`, con la forma de la v3. */
+  async marcarLeidoV3(
+    userId: string,
+    distributorId: string | null,
+    notificationId: string,
+  ): Promise<AdminNotificationV3ResponseDto> {
+    const { aviso, readAt } = await this.leerAviso(
+      userId,
+      distributorId,
+      notificationId,
+    );
+    return AdminNotificationMapper.toV3Dto(aviso, readAt);
+  }
+
+  private async leerAviso(
+    userId: string,
+    distributorId: string | null,
+    notificationId: string,
+  ): Promise<{ aviso: AdminNotification; readAt: Date }> {
     const aviso = await this.delAlcance(distributorId, userId)
       .andWhere('n.notificationId = :notificationId', { notificationId })
       .getOne();
@@ -259,18 +362,23 @@ export class AdminNotificationsService {
         });
       }
     }
-    return AdminNotificationMapper.toDto(aviso, lectura.readAt);
+    return { aviso, readAt: lectura.readAt };
   }
 
-  /** Marca como leídos los avisos sin leer del alcance de quien pide. */
+  /**
+   * Marca como leídos los avisos sin leer del alcance de quien pide; con
+   * `categoria`, sólo los de ese tema.
+   */
   async marcarTodosLeidos(
     userId: string,
     distributorId: string | null,
+    categoria?: CategoriaDeAviso,
   ): Promise<ReadAllResponseDto> {
     const qb = this.delAlcance(distributorId, userId).select(
       'n.notificationId',
     );
     this.filtrarLeidos(qb, userId, 'sin_leer');
+    if (categoria) this.filtrarCategoria(qb, categoria);
     const pendientes = await qb.getMany();
     if (pendientes.length === 0) return { updated: 0 };
 
@@ -310,6 +418,25 @@ export class AdminNotificationsService {
       { destinatario: userId },
     );
     return qb;
+  }
+
+  /**
+   * Sólo los avisos de un tema. `operations` es todo lo que no figura en otro
+   * (incluso un tipo que el registro no conoce), así que se pide por exclusión.
+   */
+  private filtrarCategoria(
+    qb: SelectQueryBuilder<AdminNotification>,
+    categoria: CategoriaDeAviso,
+  ): void {
+    if (categoria === CATEGORIA_POR_OMISION) {
+      qb.andWhere('n.kind NOT IN (:...tiposDeOtrosTemas)', {
+        tiposDeOtrosTemas: tiposFueraDeLaOmision(),
+      });
+      return;
+    }
+    qb.andWhere('n.kind IN (:...tiposDelTema)', {
+      tiposDelTema: tiposDeLaCategoria(categoria),
+    });
   }
 
   private filtrarLeidos(

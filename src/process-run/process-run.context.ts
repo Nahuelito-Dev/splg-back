@@ -38,6 +38,12 @@ export interface CorridaEnCurso {
    */
   paused: boolean;
   /**
+   * La corrida anduvo bien pero no había nada para hacer: se cierra `skipped`
+   * con `counters.idle = 1`. A diferencia del cerrojo tomado por otra instancia
+   * o de la pausa, prueba que el proceso está sano.
+   */
+  idle: boolean;
+  /**
    * Lo que pasó con cada empresa que el proceso recorrió (O2): el registrador
    * lo vuelca a `process_run_company` y a `process_company_state` después de
    * cerrar la corrida, fuera del camino del proceso.
@@ -117,6 +123,7 @@ export function nuevaCorrida(
     companies: null,
     elementos: { fallidos: new Map(), bien: new Set() },
     paused: false,
+    idle: false,
     porEmpresa: [],
   };
 }
@@ -129,6 +136,18 @@ export function dentroDeCorrida<T>(estado: CorridaEnCurso, fn: () => T): T {
 export function marcarSaltada(): void {
   const actual = corrida.getStore();
   if (actual) actual.skipped = true;
+}
+
+/**
+ * La corrida terminó bien pero no había trabajo (ninguna empresa para recorrer,
+ * nada vencido): se cierra `skipped` con `counters.idle = 1`. No usar para el
+ * cerrojo tomado por otra instancia ni para un proveedor no disponible.
+ */
+export function marcarSinTrabajo(): void {
+  const actual = corrida.getStore();
+  if (!actual) return;
+  actual.skipped = true;
+  actual.idle = true;
 }
 
 /**

@@ -30,6 +30,8 @@ import { ModulosDeLaEmpresaRepository } from './modules/modulos-de-la-empresa.re
 import { PlatformModulesController } from './modules/platform-modules.controller';
 import { PublicFeaturesController } from './modules/public-features.controller';
 import { CompanyStatusController } from './company-status.controller';
+import { CompanyAdminsController } from './company-admins.controller';
+import { CompanyAdminsService } from './application/company-admins.service';
 import { CompanyStatusService } from './application/company-status.service';
 import { CompanyStatusHistory } from './entities/company-status-history.entity';
 import { AdminModule } from '../admin/admin.module';
@@ -45,6 +47,7 @@ import { StockModule } from '../stock/stock.module';
 import { UsersModule } from '../users/users.module';
 import { OnboardingRun } from './onboarding/entities/onboarding-run.entity';
 import { OnboardingCleanupCron } from './onboarding/onboarding-cleanup.cron';
+import { CompanyWatchCron } from './application/company-watch.cron';
 import { OnboardingCleanupService } from './onboarding/onboarding-cleanup.service';
 import { OnboardingController } from './onboarding/onboarding.controller';
 import { OnboardingService } from './onboarding/onboarding.service';
@@ -93,6 +96,7 @@ import { PlatformTemplatesService } from './templates/platform-templates.service
     MeFeaturesController,
     PublicFeaturesController,
     CompanyStatusController,
+    CompanyAdminsController,
     PlatformProcessListV3Controller,
     PlatformModulesV3Controller,
     CompanyModulesV3Controller,
@@ -114,10 +118,12 @@ import { PlatformTemplatesService } from './templates/platform-templates.service
     CompanyModulesService,
     EstadoDeLosModulos,
     CompanyStatusService,
+    CompanyAdminsService,
     PlatformTemplatesService,
     OnboardingService,
     OnboardingCleanupService,
     OnboardingCleanupCron,
+    CompanyWatchCron,
     NavCountersService,
   ],
 })

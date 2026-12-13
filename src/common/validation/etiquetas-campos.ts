@@ -498,6 +498,7 @@ export const ETIQUETAS_CAMPOS: Readonly<Record<string, string>> = {
   quantityFull: 'Cantidad de llenos',
   quantityPerMonth: 'Cantidad por mes',
   radiusStepsKm: 'Escalones de radio (km)',
+  action: 'Acción',
   reason: 'Motivo',
   expiresAt: 'Vencimiento',
   // Pausa de un proceso automático (monitor O3).

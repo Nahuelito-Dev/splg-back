@@ -92,6 +92,7 @@ export const ETIQUETAS_ENTIDADES: Readonly<Record<string, string>> = {
   PlatformTechnicalSetting: 'Ajuste técnico de un proceso',
   PlatformTemplate: 'Plantilla del alta guiada',
   OnboardingRun: 'Alta guiada de una empresa',
+  CompanyAdmin: 'Administrador de una empresa',
   VehicleAssignment: 'Asignación de vehículo',
   ProcessControl: 'Pausa de un proceso automático',
   AdminNotification: 'Notificación del panel',

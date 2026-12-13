@@ -1,9 +1,19 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Cron } from '@nestjs/schedule';
+import { pedirAvisoAlAdmin } from '../common/events/aviso-al-admin';
+import { diaArgentino } from '../common/utils/dias-argentina';
 import { RedisService } from '../redis/redis.service';
 import { ConRegistro } from '../process-run/process-run.recorder';
 import {
+  erroresAtrapados,
   marcarSaltada,
+  marcarSinTrabajo,
   registrarErrorAtrapado,
 } from '../process-run/process-run.context';
 import {
@@ -26,6 +36,7 @@ export class DocumentReadingCron {
     private readonly settings: DocumentReadingSettingsService,
     private readonly redis: RedisService,
     private readonly empresas: EmpresasParaProceso,
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
   @Cron('0 * * * * *')
   @ConRegistro(ProcessName.DOCUMENT_READING)
@@ -83,7 +94,12 @@ export class DocumentReadingCron {
       ) as (keyof DocumentReadingRunResult)[])
         total[key] += valor[key];
     }
-    if (total.distributors === 0) marcarSaltada();
+    if (total.distributors === 0) {
+      // Sin empresas con el lector habilitado no hay nada para hacer; con errores atrapados la corrida
+      // no es «sin trabajo»: tiene que verse.
+      if (erroresAtrapados() === 0) marcarSinTrabajo();
+      else marcarSaltada();
+    }
     return total;
   }
 
@@ -114,6 +130,37 @@ export class DocumentReadingCron {
       throw error;
     }
     await this.redis.setex(key, 31 * 24 * 60 * 60, String(ahora.getTime()));
+    if (result.budgetReached > 0) {
+      this.avisarTope(
+        distributorId,
+        empresa.nombre,
+        settings.monthlyBudgetUsd,
+        ahora,
+      );
+    }
     return result;
+  }
+
+  /**
+   * La empresa llegó al tope mensual del lector: un aviso a la plataforma por
+   * empresa y por mes (la clave lleva el mes argentino), así las corridas
+   * siguientes del mismo mes no lo repiten.
+   */
+  private avisarTope(
+    distributorId: string,
+    nombre: string | null,
+    topeUsd: number,
+    ahora: Date,
+  ): void {
+    if (!this.events) return;
+    const quien = nombre ?? 'Una empresa';
+    pedirAvisoAlAdmin(this.events, this.logger, {
+      distributorId: null,
+      kind: 'document_reading_budget_reached',
+      title: `Lector de documentos: ${quien} llegó al tope del mes`,
+      body: `${quien} llegó al tope mensual del lector de documentos (US$ ${topeUsd}). Los documentos que quedan sin leer esperan a que empiece el mes o a que se suba el tope.`,
+      link: { entity: 'company', id: distributorId },
+      dedupeKey: `document-reading-budget:${distributorId}:${diaArgentino(ahora).slice(0, 7)}`,
+    });
   }
 }

@@ -53,6 +53,7 @@ export enum ProcessName {
   EMAIL_OUTBOX_PROCESS = 'email_outbox_process',
   ONBOARDING_CLEANUP = 'onboarding_cleanup',
   LEAD_REMINDER = 'lead_reminder',
+  COMPANY_TRIAL_WATCH = 'company_trial_watch',
 }
 
 export enum ProcessRunStatus {
@@ -312,6 +313,11 @@ export const CATALOGO: Readonly<Record<ProcessName, ProcessCatalogEntry>> = {
     module: null,
     title: 'Leads: aviso de los nuevos sin tocar en 24 horas',
     periodSeconds: HORA,
+  },
+  [ProcessName.COMPANY_TRIAL_WATCH]: {
+    module: null,
+    title: 'Empresas: pruebas por vencer y empresas sin administrador',
+    periodSeconds: DIA,
   },
   [ProcessName.USER_SESSION_EXPIRY]: {
     module: null,

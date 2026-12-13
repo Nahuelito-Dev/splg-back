@@ -32,6 +32,9 @@ import { esDatoDeCredencialValido } from './credencial-de-correo';
 /** `code` del error de `contenidoConCredencial` cuando la plantilla no existe: reintentar no lo arregla. */
 export const CODIGO_DE_PLANTILLA_INVALIDA = 'invalid_template';
 
+/** Tipo (`email_outbox.type`) del correo con el enlace de acceso de un administrador de empresa. */
+export const TIPO_DE_CORREO_DE_ACCESO = 'COMPANY_ADMIN_ACCESS';
+
 /** Respuesta del pedido de reseteo, exista o no la cuenta. */
 const MENSAJE_DE_RESETEO =
   'Si el correo existe, te enviamos un enlace para restablecer la contraseña';
@@ -402,6 +405,50 @@ export class EmailService {
   }
 
   /**
+   * El correo con el enlace para crear (o volver a crear) la contraseña de un
+   * administrador de una empresa, pedido por la plataforma. Igual que el del
+   * alta: se encola con el `manager` del llamador, guarda sólo el nombre, la
+   * empresa y el slug, y el enlace lo genera la cola al enviar. Cada pedido
+   * lleva su propia clave: el límite de uno cada 5 minutos lo pone quien llama.
+   */
+  async encolarAccesoDeAdministrador(
+    manager: EntityManager,
+    acceso: {
+      to: string;
+      displayName: string;
+      companyName: string;
+      slug: string;
+      distributorId: string;
+      recipientUserId: string;
+      pedidoId: string;
+    },
+  ): Promise<void> {
+    const params = Object.fromEntries(
+      Object.entries({
+        displayName: acceso.displayName,
+        companyName: acceso.companyName,
+        slug: acceso.slug,
+      }).filter(([clave, valor]) => esDatoDeCredencialValido(clave, valor)),
+    );
+    await this.sendEmail({
+      to: acceso.to,
+      template: 'company-admin-access',
+      data: {
+        displayName: acceso.displayName,
+        companyName: acceso.companyName,
+      },
+      sinDetalleDelError: true,
+      credencial: { params, recipientUserId: acceso.recipientUserId },
+      manager,
+      registro: {
+        type: TIPO_DE_CORREO_DE_ACCESO,
+        distributorId: acceso.distributorId,
+      },
+      dedupeKey: `company-admin-access:${acceso.recipientUserId}:${acceso.pedidoId}`,
+    });
+  }
+
+  /**
    * El correo de un envío con credencial, armado en el momento de enviar: genera
    * el enlace con Firebase (el de reseteo reusa el caché de 30 min) y renderiza
    * la plantilla. Lo usa el trabajador de la cola; el enlace nunca se guarda.
@@ -424,7 +471,10 @@ export class EmailService {
           { url: this.enlaces.accionDeCuenta, handleCodeInApp: true },
         ),
       };
-    } else if (template === 'company-onboarding') {
+    } else if (
+      template === 'company-onboarding' ||
+      template === 'company-admin-access'
+    ) {
       // El enlace es el de reseteo de Firebase (la cuenta nace sin contraseña)
       // y vuelve al ingreso de la empresa. No se cachea: cada envío trae el suyo.
       const loginUrl =

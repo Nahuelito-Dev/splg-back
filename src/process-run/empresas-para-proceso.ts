@@ -70,6 +70,8 @@ interface Circuito {
 
 /** Lo que el proceso puede preguntar mientras trabaja una empresa. */
 export interface EmpresaEnCurso {
+  /** El nombre de la empresa, para los textos de los avisos; `null` si no figura. */
+  nombre: string | null;
   /**
    * Vuelve a consultar el acceso SIN caché (estado y módulo): se llama justo
    * antes de crear algo nuevo, porque el módulo se pudo apagar después de
@@ -304,6 +306,7 @@ export class EmpresasParaProceso {
     let circuito: Circuito | null = null;
     const contados: Record<string, number> = {};
     const empresa: EmpresaEnCurso = {
+      nombre: nombre ?? null,
       sigueHabilitada: () => this.corre(distributorId, opciones, true),
       contar: (contadores) => {
         for (const [k, v] of Object.entries(contadores)) {
