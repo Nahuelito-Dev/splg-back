@@ -51,10 +51,11 @@ describe('operación de los procesos (DISENO-OBSERVABILIDAD §6, D-O4 y D-O5)', 
     expect(corridaManual(ProcessName.PROCESS_RUN_PURGE)).toBe('no');
   });
 
-  it('todo se puede pausar menos la vigilancia y la depuración del propio monitor', () => {
+  it('todo se puede pausar menos la vigilancia y las depuraciones del propio monitor', () => {
     expect(Object.values(ProcessName).filter((p) => !esPausable(p))).toEqual([
       ProcessName.PROCESS_RUN_WATCH,
       ProcessName.PROCESS_RUN_PURGE,
+      ProcessName.INTEGRATION_PURGE,
     ]);
   });
 

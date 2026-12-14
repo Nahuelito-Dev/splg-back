@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   MercadoPagoConfig,
@@ -24,6 +29,9 @@ import {
 } from '../domain/ports/payment-gateway.port';
 import { normalizarDetalleDelEstado } from '../domain/payment-status.machine';
 import { errorMessage } from '../../common/errors/error-message';
+import { IntegracionObservada } from '../../observability/integraciones/integracion-observada';
+import { observarSiHay } from '../../observability/integraciones/observar';
+import { clasificarErrorDeMercadoPago } from './clasificar-error-de-mercadopago';
 import {
   MercadoPagoCredentialsService,
   ResolvedMercadoPagoCredentials,
@@ -95,8 +103,30 @@ export class MercadoPagoAdapter extends PaymentGatewayPort {
   constructor(
     private readonly configService: ConfigService,
     private readonly credentials: MercadoPagoCredentialsService,
+    @Optional() private readonly observada?: IntegracionObservada,
   ) {
     super();
+  }
+
+  /**
+   * Observa una llamada a Mercado Pago atribuida a la empresa dueña de la
+   * cuenta (la del sistema es de la plataforma): con la credencial de A
+   * rechazada sólo A lo ve. Un 4xx de negocio no es falla de la integración.
+   */
+  private observar<T>(
+    operacion: string,
+    cuenta: ResolvedMercadoPagoCredentials,
+    fn: () => Promise<T>,
+    ref?: { type: string; id: string },
+  ): Promise<T> {
+    return observarSiHay(
+      this.observada,
+      'mercadopago',
+      operacion,
+      cuenta.distributorId,
+      fn,
+      { clasificarError: clasificarErrorDeMercadoPago, ref },
+    );
   }
 
   private systemAccount(): { accessToken: string; webhookSecret: string } {
@@ -133,47 +163,53 @@ export class MercadoPagoAdapter extends PaymentGatewayPort {
     input: CreateCheckoutInput,
   ): Promise<CreateCheckoutResult> {
     const cuenta = await this.resolveCredentials(input.distributorId);
-    const preference = await new Preference(
-      this.clientFor(cuenta.accessToken),
-    ).create({
-      body: {
-        items: input.items.map((item) => ({
-          id: item.id,
-          title: item.title,
-          description: item.description ?? item.title,
-          category_id: CATEGORIA_DE_ITEMS,
-          quantity: item.quantity,
-          unit_price: item.unitPrice,
-          currency_id: 'ARS',
-        })),
-        payer: payerDeMercadoPago(input.payer),
-        ...(input.receiverAddress && {
-          shipments: {
-            receiver_address: direccionDeEntrega(input.receiverAddress),
+    const preference = await this.observar(
+      'preference_create',
+      cuenta,
+      () =>
+        new Preference(this.clientFor(cuenta.accessToken)).create({
+          body: {
+            items: input.items.map((item) => ({
+              id: item.id,
+              title: item.title,
+              description: item.description ?? item.title,
+              category_id: CATEGORIA_DE_ITEMS,
+              quantity: item.quantity,
+              unit_price: item.unitPrice,
+              currency_id: 'ARS',
+            })),
+            payer: payerDeMercadoPago(input.payer),
+            ...(input.receiverAddress && {
+              shipments: {
+                receiver_address: direccionDeEntrega(input.receiverAddress),
+              },
+            }),
+            ...(input.statementDescriptor && {
+              statement_descriptor: input.statementDescriptor,
+            }),
+            payment_methods: {
+              excluded_payment_types: TIPOS_DE_PAGO_EXCLUIDOS.map((id) => ({
+                id,
+              })),
+              installments: CUOTAS_MAXIMAS,
+            },
+            binary_mode: MODO_BINARIO,
+            external_reference: input.orderId,
+            ...(input.intentId && { metadata: { intent_id: input.intentId } }),
+            notification_url: this.notificationUrl(cuenta.credentialId),
+            back_urls: this.backUrls(),
+            auto_return: 'approved',
+            ...(input.expiresAt && {
+              expires: true,
+              expiration_date_from: fechaDeMercadoPago(
+                new Date(Date.now() - ADELANTO_DE_VIGENCIA_MINUTOS * 60 * 1000),
+              ),
+              expiration_date_to: fechaDeMercadoPago(input.expiresAt),
+            }),
           },
         }),
-        ...(input.statementDescriptor && {
-          statement_descriptor: input.statementDescriptor,
-        }),
-        payment_methods: {
-          excluded_payment_types: TIPOS_DE_PAGO_EXCLUIDOS.map((id) => ({ id })),
-          installments: CUOTAS_MAXIMAS,
-        },
-        binary_mode: MODO_BINARIO,
-        external_reference: input.orderId,
-        ...(input.intentId && { metadata: { intent_id: input.intentId } }),
-        notification_url: this.notificationUrl(cuenta.credentialId),
-        back_urls: this.backUrls(),
-        auto_return: 'approved',
-        ...(input.expiresAt && {
-          expires: true,
-          expiration_date_from: fechaDeMercadoPago(
-            new Date(Date.now() - ADELANTO_DE_VIGENCIA_MINUTOS * 60 * 1000),
-          ),
-          expiration_date_to: fechaDeMercadoPago(input.expiresAt),
-        }),
-      },
-    });
+      { type: 'order', id: input.orderId },
+    );
 
     if (!preference.init_point || !preference.id) {
       // No debería ocurrir con un access token válido; lo tratamos como error
@@ -199,9 +235,13 @@ export class MercadoPagoAdapter extends PaymentGatewayPort {
     credentialId?: string | null,
   ): Promise<GatewayPayment> {
     const cuenta = await this.resolveAccount(credentialId);
-    const payment = await new Payment(this.clientFor(cuenta.accessToken)).get({
-      id: paymentId,
-    });
+    const payment = await this.observar(
+      'payment_get',
+      cuenta,
+      () =>
+        new Payment(this.clientFor(cuenta.accessToken)).get({ id: paymentId }),
+      { type: 'payment', id: paymentId },
+    );
     return aPagoDeLaPasarela(payment, cuenta.distributorId);
   }
 
@@ -210,16 +250,16 @@ export class MercadoPagoAdapter extends PaymentGatewayPort {
     credentialId?: string | null,
   ): Promise<GatewayPayment[]> {
     const cuenta = await this.resolveAccount(credentialId);
-    const respuesta = await new Payment(
-      this.clientFor(cuenta.accessToken),
-    ).search({
-      options: {
-        external_reference: reference,
-        sort: 'date_created',
-        criteria: 'desc',
-        limit: 30,
-      },
-    });
+    const respuesta = await this.observar('payment_search', cuenta, () =>
+      new Payment(this.clientFor(cuenta.accessToken)).search({
+        options: {
+          external_reference: reference,
+          sort: 'date_created',
+          criteria: 'desc',
+          limit: 30,
+        },
+      }),
+    );
     return (respuesta.results ?? []).map((pago) =>
       aPagoDeLaPasarela(pago, cuenta.distributorId),
     );
@@ -230,26 +270,33 @@ export class MercadoPagoAdapter extends PaymentGatewayPort {
     credentialId?: string | null,
   ): Promise<GatewayChargeback> {
     const cuenta = await this.resolveAccount(credentialId);
-    const respuesta = await fetch(
-      `${URL_CONTRACARGOS}/${encodeURIComponent(chargebackId)}`,
-      {
-        headers: { Authorization: `Bearer ${cuenta.accessToken}` },
-        signal: AbortSignal.timeout(TIMEOUT_CONSULTA_MS),
+    const cuerpo = await this.observar(
+      'chargeback_get',
+      cuenta,
+      async () => {
+        const respuesta = await fetch(
+          `${URL_CONTRACARGOS}/${encodeURIComponent(chargebackId)}`,
+          {
+            headers: { Authorization: `Bearer ${cuenta.accessToken}` },
+            signal: AbortSignal.timeout(TIMEOUT_CONSULTA_MS),
+          },
+        );
+        if (!respuesta.ok) {
+          throw new ErrorDeLaPasarela(
+            `MercadoPago respondió ${respuesta.status} al consultar el contracargo ${chargebackId}`,
+            respuesta.status,
+          );
+        }
+        return (await respuesta.json()) as {
+          payments?: Array<string | number>;
+          amount?: number;
+          documentation_required?: boolean;
+          date_documentation_deadline?: string | null;
+          coverage_applied?: boolean | null;
+        };
       },
+      { type: 'chargeback', id: chargebackId },
     );
-    if (!respuesta.ok) {
-      throw new ErrorDeLaPasarela(
-        `MercadoPago respondió ${respuesta.status} al consultar el contracargo ${chargebackId}`,
-        respuesta.status,
-      );
-    }
-    const cuerpo = (await respuesta.json()) as {
-      payments?: Array<string | number>;
-      amount?: number;
-      documentation_required?: boolean;
-      date_documentation_deadline?: string | null;
-      coverage_applied?: boolean | null;
-    };
     return {
       // El id sale del aviso (texto): el de la respuesta puede pasar de 2^53 y
       // `JSON.parse` lo redondea.
@@ -267,13 +314,17 @@ export class MercadoPagoAdapter extends PaymentGatewayPort {
 
   async refundPayment(input: RefundPaymentInput): Promise<RefundPaymentResult> {
     const cuenta = await this.resolveAccount(input.credentialId);
-    const refund = await new PaymentRefund(
-      this.clientFor(cuenta.accessToken),
-    ).create({
-      payment_id: input.gatewayPaymentId,
-      body: { amount: input.amount },
-      requestOptions: { idempotencyKey: input.idempotencyKey },
-    });
+    const refund = await this.observar(
+      'refund_create',
+      cuenta,
+      () =>
+        new PaymentRefund(this.clientFor(cuenta.accessToken)).create({
+          payment_id: input.gatewayPaymentId,
+          body: { amount: input.amount },
+          requestOptions: { idempotencyKey: input.idempotencyKey },
+        }),
+      { type: 'payment', id: String(input.gatewayPaymentId) },
+    );
     if (refund.id === undefined || refund.id === null) {
       throw new Error('MercadoPago no devolvió el id de la devolución');
     }
@@ -295,10 +346,12 @@ export class MercadoPagoAdapter extends PaymentGatewayPort {
       ),
       expiration_date_to: fechaDeMercadoPago(ahora),
     } as PreferenceRequest;
-    await new Preference(this.clientFor(cuenta.accessToken)).update({
-      id: preferenceId,
-      updatePreferenceRequest: cambios,
-    });
+    await this.observar('preference_update', cuenta, () =>
+      new Preference(this.clientFor(cuenta.accessToken)).update({
+        id: preferenceId,
+        updatePreferenceRequest: cambios,
+      }),
+    );
   }
 
   async verifyWebhookSignature(

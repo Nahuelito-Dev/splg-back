@@ -52,6 +52,8 @@ export const CATEGORIA_POR_TIPO: Readonly<Record<string, CategoriaDeAviso>> = {
   document_reading_budget_reached: 'integrations',
   payment_lookup_failed: 'integrations',
   payment_alert_unprocessed: 'integrations',
+  integration_down: 'integrations',
+  integration_recovered: 'integrations',
 
   // Lo de negocio de cada empresa.
   chat_attachment_blocked: 'operations',

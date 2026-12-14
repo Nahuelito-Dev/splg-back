@@ -44,6 +44,37 @@ describe('sanitizarError', () => {
     expect(sanitizarError('x '.repeat(600)).length).toBeLessThanOrEqual(300);
   });
 
+  it('quita la query string de cualquier URL, tenga o no una clave conocida', () => {
+    const limpio = sanitizarError(
+      'GET https://api.x/pagos/9?cliente=ana&nonce=zzz fallo; luego http://h.test/a?b=1',
+    );
+    expect(limpio).toBe(
+      'GET https://api.x/pagos/9?[oculto] fallo; luego http://h.test/a?[oculto]',
+    );
+  });
+
+  it('quita la query string de una ruta relativa, sin tocar las preguntas del texto', () => {
+    expect(
+      sanitizarError(
+        'GET /v1/resource?opaque=s3cr3t falló ("/a/b?x=1") ¿reintento?',
+      ),
+    ).toBe('GET /v1/resource?[oculto] falló ("/a/b?[oculto]") ¿reintento?');
+  });
+
+  it('respeta el tope que se le pide', () => {
+    expect(sanitizarError('x '.repeat(600), 1000).length).toBeGreaterThan(300);
+    expect(sanitizarError('x '.repeat(600), 1000).length).toBeLessThanOrEqual(
+      1000,
+    );
+  });
+
+  it('tapa claves dentro de un cuerpo JSON', () => {
+    const limpio = sanitizarError(
+      '{"access_token":"APP_USR-abc","email":"a@b.com","phone":"+54 351 555-1234"}',
+    );
+    expect(limpio).not.toMatch(/APP_USR|a@b\.com|555-1234/);
+  });
+
   it('deja intacto un mensaje común', () => {
     expect(sanitizarError('connect ECONNREFUSED 127.0.0.1:5432')).toBe(
       'connect ECONNREFUSED 127.0.0.1:5432',

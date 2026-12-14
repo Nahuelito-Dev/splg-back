@@ -183,7 +183,10 @@ export class DocumentReadingService {
 
     registro.attempts += 1;
     const opcionesConEjemplos = await this.conEjemplos(distributorId, opciones);
-    const lectura = await this.lector.leer(archivo, opcionesConEjemplos);
+    const lectura = await this.lector.leer(archivo, {
+      ...opcionesConEjemplos,
+      distributorId,
+    });
     // Sólo un intento que llegó al proveedor (con consumo) cuenta para el gasto del mes;
     // un error de red no mueve de mes lo que ya se había gastado.
     if (lectura) registro.attemptedAt = new Date();

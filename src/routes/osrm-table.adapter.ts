@@ -1,6 +1,9 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { errorMessage } from '../common/errors/error-message';
+import { textoDeError } from '../observability/integraciones/clasificacion';
+import { IntegracionObservada } from '../observability/integraciones/integracion-observada';
+import { observarSiHay } from '../observability/integraciones/observar';
 import { urlDeOsrm } from './osrm-url';
 import { PuntoDeRuta } from './polyline';
 import {
@@ -25,6 +28,12 @@ export const TIMEOUT_MS = 8000;
 export const PLAZO_TOTAL_MS = 15000;
 /** Plazo del despacho: ofrecer un pedido no puede esperar más que esto a OSRM; después, línea recta. */
 export const PLAZO_DESPACHO_MS = 2500;
+
+/** Los dos puntos del sondeo: dos esquinas del centro de Córdoba. */
+const PUNTOS_DE_SONDEO: readonly PuntoDeRuta[] = [
+  { lat: -31.4201, lng: -64.1888 },
+  { lat: -31.4167, lng: -64.183 },
+];
 
 interface OsrmTable {
   code?: string;
@@ -51,6 +60,7 @@ export class OsrmTableMatrixAdapter extends RouteMatrixPort {
   constructor(
     private readonly config: ConfigService,
     @Inject(ROUTES_FETCH) private readonly http: FetchFn,
+    @Optional() private readonly observada?: IntegracionObservada,
   ) {
     super();
   }
@@ -62,20 +72,57 @@ export class OsrmTableMatrixAdapter extends RouteMatrixPort {
       this.logger.warn('Sin OSRM configurado: matriz en línea recta');
       return haversineMatrix(points);
     }
-    try {
-      const matriz = await this.deOsrm(base, points);
-      if (matriz.approximatedPairs) {
-        this.logger.warn(
-          `OSRM /table sin camino en ${matriz.approximatedPairs} pares: se completaron con la línea recta`,
-        );
-      }
-      return matriz;
-    } catch (error) {
-      this.logger.warn(
-        `OSRM /table falló, matriz en línea recta: ${errorMessage(error)}`,
-      );
-      return haversineMatrix(points);
-    }
+    const motivo = { texto: null as string | null };
+    return observarSiHay(
+      this.observada,
+      'osrm',
+      'table',
+      null,
+      async () => {
+        try {
+          const matriz = await this.deOsrm(base, points);
+          if (matriz.approximatedPairs) {
+            this.logger.warn(
+              `OSRM /table sin camino en ${matriz.approximatedPairs} pares: se completaron con la línea recta`,
+            );
+          }
+          return matriz;
+        } catch (error) {
+          this.logger.warn(
+            `OSRM /table falló, matriz en línea recta: ${errorMessage(error)}`,
+          );
+          motivo.texto = textoDeError(error);
+          return haversineMatrix(points);
+        }
+      },
+      {
+        // Con OSRM caído el armado sigue en línea recta: eso es un fallback, no una falla.
+        clasificarResultado: (m) => (m.source === 'osrm' ? 'ok' : 'fallback'),
+        motivoDelFallback: () => motivo.texto,
+      },
+    );
+  }
+
+  /** ¿Hay un OSRM al que sondear? Sin URL (y fuera de desarrollo) no se llama a nadie. */
+  estaConfigurado(): boolean {
+    return urlDeOsrm(this.config) !== null;
+  }
+
+  /**
+   * Sondeo liviano (D-O6): una tabla de dos puntos con plazo corto. Lanza si
+   * OSRM no contesta bien; quien lo corre decide cómo contarlo.
+   */
+  async probe(plazoMs = 5000): Promise<void> {
+    const base = urlDeOsrm(this.config);
+    if (!base) throw new Error('OSRM no está configurado');
+    await this.pedir(
+      base,
+      PUNTOS_DE_SONDEO,
+      [0],
+      [1],
+      Date.now() + plazoMs,
+      plazoMs,
+    );
   }
 
   /**
@@ -98,35 +145,49 @@ export class OsrmTableMatrixAdapter extends RouteMatrixPort {
       this.logger.warn('Demasiados orígenes para /table: línea recta');
       return haversineDurationsTo(origins, destination);
     }
-    try {
-      const puntos = [...origins, destination];
-      const tabla = await this.pedir(
-        base,
-        puntos,
-        rango(0, origins.length),
-        [origins.length],
-        Date.now() + PLAZO_DESPACHO_MS,
-      );
-      const sources: MatrixProvider[] = [];
-      const minutes = origins.map((origen, i) => {
-        const seg = tabla.durations?.[i]?.[0];
-        if (seg === null) {
-          sources.push('haversine');
-          return haversinePair(origen, destination).minutes;
+    const motivo = { texto: null as string | null };
+    return observarSiHay(
+      this.observada,
+      'osrm',
+      'table',
+      null,
+      async () => {
+        try {
+          const puntos = [...origins, destination];
+          const tabla = await this.pedir(
+            base,
+            puntos,
+            rango(0, origins.length),
+            [origins.length],
+            Date.now() + PLAZO_DESPACHO_MS,
+          );
+          const sources: MatrixProvider[] = [];
+          const minutes = origins.map((origen, i) => {
+            const seg = tabla.durations?.[i]?.[0];
+            if (seg === null) {
+              sources.push('haversine');
+              return haversinePair(origen, destination).minutes;
+            }
+            if (typeof seg !== 'number') {
+              throw new Error(`respuesta incompleta del origen ${i}`);
+            }
+            sources.push('osrm');
+            return seg / 60;
+          });
+          return { minutes, source: 'osrm', sources } as DurationsToDestination;
+        } catch (error) {
+          this.logger.warn(
+            `OSRM /table falló, tiempos en línea recta: ${errorMessage(error)}`,
+          );
+          motivo.texto = textoDeError(error);
+          return haversineDurationsTo(origins, destination);
         }
-        if (typeof seg !== 'number') {
-          throw new Error(`respuesta incompleta del origen ${i}`);
-        }
-        sources.push('osrm');
-        return seg / 60;
-      });
-      return { minutes, source: 'osrm', sources };
-    } catch (error) {
-      this.logger.warn(
-        `OSRM /table falló, tiempos en línea recta: ${errorMessage(error)}`,
-      );
-      return haversineDurationsTo(origins, destination);
-    }
+      },
+      {
+        clasificarResultado: (d) => (d.source === 'osrm' ? 'ok' : 'fallback'),
+        motivoDelFallback: () => motivo.texto,
+      },
+    );
   }
 
   private async deOsrm(
@@ -188,6 +249,7 @@ export class OsrmTableMatrixAdapter extends RouteMatrixPort {
     fuentes: number[],
     destinos: number[],
     vence: number,
+    topePorPedidoMs: number = TIMEOUT_MS,
   ): Promise<OsrmTable> {
     const queda = vence - Date.now();
     if (queda <= 0) throw new Error('se agotó el plazo de la matriz');
@@ -204,7 +266,7 @@ export class OsrmTableMatrixAdapter extends RouteMatrixPort {
     const control = new AbortController();
     const timer = setTimeout(
       () => control.abort(),
-      Math.min(TIMEOUT_MS, queda),
+      Math.min(topePorPedidoMs, queda),
     );
     try {
       const res = await this.http(url, { signal: control.signal });

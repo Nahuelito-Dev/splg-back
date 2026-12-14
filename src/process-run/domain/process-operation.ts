@@ -67,6 +67,7 @@ const CORRIDA_MANUAL: Readonly<Partial<Record<ProcessName, CorridaManual>>> = {
   [ProcessName.PAYMENT_INBOX_PROCESS]: 'global',
   [ProcessName.S3_ORPHANS_RETRY]: 'global',
   [ProcessName.COMPANY_TRIAL_WATCH]: 'global',
+  [ProcessName.INTEGRATION_PROBE]: 'global',
 };
 
 export function corridaManual(proceso: ProcessName): CorridaManual {
@@ -101,6 +102,7 @@ export function recorreEmpresas(proceso: ProcessName): boolean {
 const NO_PAUSABLES: ReadonlySet<ProcessName> = new Set([
   ProcessName.PROCESS_RUN_WATCH,
   ProcessName.PROCESS_RUN_PURGE,
+  ProcessName.INTEGRATION_PURGE,
 ]);
 
 export function esPausable(proceso: ProcessName): boolean {

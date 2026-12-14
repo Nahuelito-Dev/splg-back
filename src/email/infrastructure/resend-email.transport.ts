@@ -1,6 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Resend } from 'resend';
+import { IntegracionObservada } from '../../observability/integraciones/integracion-observada';
+import { observarSiHay } from '../../observability/integraciones/observar';
 import { MARCA_DE_LOS_MAILS } from '../marca';
 import { TipoDeErrorDelCorreo } from '../outbox/domain/email-outbox';
 import {
@@ -14,6 +16,7 @@ import {
 } from '../redireccion-de-desarrollo';
 import {
   clasificarErrorDeResend,
+  clasificarErrorDeTransporte,
   ErrorDeResend,
 } from './clasificar-error-de-resend';
 
@@ -46,7 +49,10 @@ export class ResendEmailTransport extends EmailTransportPort {
 
   private readonly plazoMs = PLAZO_DE_ENVIO_MS;
 
-  constructor(private readonly config: ConfigService) {
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly observada?: IntegracionObservada,
+  ) {
     super();
     const resendApiKey = this.config.get<string>('RESEND_API_KEY');
     this.resend = resendApiKey ? new Resend(resendApiKey) : null;
@@ -76,6 +82,57 @@ export class ResendEmailTransport extends EmailTransportPort {
         'not_configured',
       );
     }
+    // Sin clave no se llama a nadie: no cuenta como llamada a la integración.
+    return observarSiHay(
+      this.observada,
+      'resend',
+      'send',
+      null,
+      () => this.enviar(cliente, mensaje, opciones),
+      { clasificarError: clasificarErrorDeTransporte },
+    );
+  }
+
+  /** ¿Hay clave del proveedor? Sin ella no hay nada que sondear. */
+  estaConfigurado(): boolean {
+    return this.resend !== null;
+  }
+
+  /**
+   * Sondeo liviano (D-O6): listar los dominios, con plazo corto. No manda
+   * ningún correo. Lanza si Resend no contesta bien.
+   */
+  async probe(plazoMs = 5000): Promise<void> {
+    const cliente = this.resend;
+    if (!cliente) throw new Error('Resend no está configurado');
+    let temporizador: NodeJS.Timeout | undefined;
+    const vencido = new Promise<never>((_, rechazar) => {
+      temporizador = setTimeout(
+        () =>
+          rechazar(
+            new ErrorDeTransporte(
+              TipoDeErrorDelCorreo.TIMEOUT,
+              `Resend no respondió en ${plazoMs / 1000} s`,
+            ),
+          ),
+        plazoMs,
+      );
+    });
+    try {
+      const respuesta = await Promise.race([cliente.domains.list(), vencido]);
+      if (respuesta.error) {
+        throw clasificarErrorDeResend(respuesta.error as ErrorDeResend);
+      }
+    } finally {
+      clearTimeout(temporizador);
+    }
+  }
+
+  private async enviar(
+    cliente: Resend,
+    mensaje: MensajeDeCorreo,
+    opciones: { idempotencyKey: string },
+  ): Promise<{ providerId: string | null }> {
     const { to, subject, html, text } = this.redireccion
       ? redirigirCorreo(mensaje, this.redireccion)
       : mensaje;

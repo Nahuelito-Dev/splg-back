@@ -1,5 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { IntegracionObservada } from '../../observability/integraciones/integracion-observada';
+import { observarSiHay } from '../../observability/integraciones/observar';
+import type { ClasificacionDeError } from '../../observability/integraciones/integraciones';
 import {
   MercadoPagoReportsPort,
   MpReportRef,
@@ -55,6 +58,27 @@ export function estadoDelReporte(status: unknown): MpReportStatus {
 }
 
 /**
+ * Qué cuenta como falla de la integración: un rechazo del pedido (4xx) o una
+ * respuesta que no es lo esperado de un reporte no es una caída de Mercado Pago;
+ * la credencial rechazada, el plazo vencido y la falta de servicio sí cuentan.
+ */
+export function clasificarErrorDeLosReportes(
+  error: unknown,
+): ClasificacionDeError {
+  if (!(error instanceof MpReportsError)) return 'error';
+  switch (error.kind) {
+    case 'unauthorized':
+      return 'rejected';
+    case 'timeout':
+      return 'timeout';
+    case 'rejected':
+      return 'business';
+    default:
+      return 'error';
+  }
+}
+
+/**
  * Adaptador HTTP de los reportes de liberaciones de Mercado Pago.
  * Doc: https://www.mercadopago.com.ar/developers/en/docs/reports/released-money/api
  * (crear: POST /v1/account/release_report; lista: GET .../list;
@@ -66,12 +90,14 @@ export class MercadoPagoReportsAdapter extends MercadoPagoReportsPort {
   constructor(
     private readonly config: ConfigService,
     private readonly credentials: MercadoPagoCredentialsService,
+    @Optional() private readonly observada?: IntegracionObservada,
   ) {
     super();
   }
 
   async requestReport(request: MpReportRequest): Promise<MpReportRequested> {
     const respuesta = await this.llamar(
+      'report_request',
       BASE_URL,
       {
         method: 'POST',
@@ -102,6 +128,7 @@ export class MercadoPagoReportsAdapter extends MercadoPagoReportsPort {
 
   async listReports(distributorId?: string | null): Promise<MpReportRef[]> {
     const respuesta = await this.llamar(
+      'report_list',
       `${BASE_URL}/list`,
       { method: 'GET' },
       distributorId,
@@ -128,6 +155,7 @@ export class MercadoPagoReportsAdapter extends MercadoPagoReportsPort {
     distributorId?: string | null,
   ): Promise<string> {
     const respuesta = await this.llamar(
+      'report_download',
       `${BASE_URL}/${encodeURIComponent(fileName)}`,
       { method: 'GET' },
       distributorId,
@@ -137,17 +165,21 @@ export class MercadoPagoReportsAdapter extends MercadoPagoReportsPort {
   }
 
   private async llamar(
+    operacion: 'report_request' | 'report_list' | 'report_download',
     url: string,
     init: { method: 'GET' | 'POST'; body?: string },
     distributorId?: string | null,
     timeoutMs = TIMEOUT_MS,
   ): Promise<Response> {
     let token: string;
+    let dueño: string | null;
     try {
-      ({ accessToken: token } = await this.credentials.resolve(distributorId, {
+      const cuenta = await this.credentials.resolve(distributorId, {
         accessToken: this.config.get<string>('MP_ACCESS_TOKEN') || '',
         webhookSecret: '',
-      }));
+      });
+      token = cuenta.accessToken;
+      dueño = cuenta.distributorId;
     } catch (error) {
       throw new MpReportsError(
         'not_configured',
@@ -162,6 +194,23 @@ export class MercadoPagoReportsAdapter extends MercadoPagoReportsPort {
         'Mercado Pago no está configurado en el servidor (falta MP_ACCESS_TOKEN)',
       );
     }
+    // Sin cuenta no se llamó a nadie: sólo lo que sale a la red cuenta como llamada.
+    return observarSiHay(
+      this.observada,
+      'mercadopago',
+      operacion,
+      dueño,
+      () => this.pedir(url, init, token, timeoutMs),
+      { clasificarError: clasificarErrorDeLosReportes },
+    );
+  }
+
+  private async pedir(
+    url: string,
+    init: { method: 'GET' | 'POST'; body?: string },
+    token: string,
+    timeoutMs: number,
+  ): Promise<Response> {
     let respuesta: Response;
     try {
       respuesta = await fetch(url, {

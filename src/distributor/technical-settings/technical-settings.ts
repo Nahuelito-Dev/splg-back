@@ -15,7 +15,10 @@ import {
 export interface AjusteTecnico {
   /** `proceso.campo`: identifica al ajuste en la base y en la API. */
   key: string;
-  process: ProcesoAutomatico | ConfigurableProcess.SCHEDULED_TASKS;
+  process:
+    | ProcesoAutomatico
+    | ConfigurableProcess.SCHEDULED_TASKS
+    | typeof PROCESO_DEL_SONDEO;
   processTitle: string;
   field: string;
   label: string;
@@ -102,10 +105,35 @@ const DE_LOS_PROCESOS: AjusteTecnico[] = (
     })),
 );
 
+/** El sondeo de las integraciones es un proceso de la plataforma: su ajuste no es de ninguna empresa. */
+export const PROCESO_DEL_SONDEO = 'integration_probe';
+export const CLAVE_DE_LA_FRECUENCIA_DEL_SONDEO = claveDeAjuste(
+  PROCESO_DEL_SONDEO,
+  'frequencyMinutes',
+);
+/** El sondeo dispara cada 5 minutos: la frecuencia es un múltiplo de ese tic. */
+export const TIC_DEL_SONDEO_MIN = 5;
+
+const DE_LA_PLATAFORMA: AjusteTecnico[] = [
+  {
+    key: CLAVE_DE_LA_FRECUENCIA_DEL_SONDEO,
+    process: PROCESO_DEL_SONDEO,
+    processTitle: 'Sondeo de las integraciones',
+    field: 'frequencyMinutes',
+    label: 'Cada cuánto se sondean los servicios externos',
+    unit: 'min',
+    min: TIC_DEL_SONDEO_MIN,
+    max: 60,
+    step: TIC_DEL_SONDEO_MIN,
+    default: TIC_DEL_SONDEO_MIN,
+  },
+];
+
 /** Todos los ajustes técnicos, en el orden en que se muestran. */
 export const AJUSTES_TECNICOS: readonly AjusteTecnico[] = [
   ...DE_LAS_TAREAS,
   ...DE_LOS_PROCESOS,
+  ...DE_LA_PLATAFORMA,
 ];
 
 export const ajustesDe = (proceso: string): readonly AjusteTecnico[] =>

@@ -181,6 +181,12 @@ const PLATAFORMA = [
   'DELETE /v3/platform/processes/:process/pause',
   'POST /v3/platform/processes/:process/companies/:distributorId/circuit/reset',
   'GET /v3/platform/companies/:id/modules',
+  // Monitor O5 (API v3): servicios externos, su bitácora, el sondeo y lo de cada empresa.
+  'GET /v3/platform/system/integrations',
+  'GET /v3/platform/system/integrations/:integration',
+  'GET /v3/platform/system/integrations/:integration/events',
+  'POST /v3/platform/system/integrations/:integration/probe',
+  'GET /v3/platform/companies/:id/integrations',
   // Contadores de pendientes del menú de la plataforma.
   'GET /v3/platform/nav-counters',
   // TEMPORAL: prueba de Sentry, fuera de producción (se borra con observability/debug).

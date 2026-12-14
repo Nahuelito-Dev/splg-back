@@ -5,14 +5,22 @@ import {
   Disposicion,
   disposicionSegura,
 } from './content-disposition';
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import {
+  Injectable,
+  InternalServerErrorException,
+  Optional,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadBucketCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { IntegracionObservada } from '../observability/integraciones/integracion-observada';
+import { observarSiHay } from '../observability/integraciones/observar';
+import { clasificarErrorDeS3 } from './clasificar-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { readS3Settings } from './s3.config';
 
@@ -48,29 +56,41 @@ export class S3Service {
   private readonly bucket: string;
   private readonly signedUrlTtlSeconds: number;
 
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    @Optional() private readonly observada?: IntegracionObservada,
+  ) {
     const settings = readS3Settings(config);
     this.bucket = settings.bucket;
     this.signedUrlTtlSeconds = settings.signedUrlTtlSeconds;
     this.client = new S3Client(settings.client);
   }
 
+  /** Cada llamada a S3 se observa como `s3` (§7.3); un objeto inexistente no es una falla. */
+  private observar<T>(operacion: string, fn: () => Promise<T>): Promise<T> {
+    return observarSiHay(this.observada, 's3', operacion, null, fn, {
+      clasificarError: clasificarErrorDeS3,
+    });
+  }
+
   async put({ key, body, contentType }: S3ObjectInput): Promise<void> {
-    await this.client.send(
-      new PutObjectCommand({
-        Bucket: this.bucket,
-        Key: key,
-        Body: body,
-        ContentType: contentType,
-        ServerSideEncryption: 'AES256',
-      }),
+    await this.observar('put', () =>
+      this.client.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Body: body,
+          ContentType: contentType,
+          ServerSideEncryption: 'AES256',
+        }),
+      ),
     );
   }
 
   /** Contenido de un objeto del bucket (sólo para archivos chicos que el back arma: logos, sellos). */
   async get(key: string): Promise<Buffer> {
-    const { Body } = await this.client.send(
-      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+    const { Body } = await this.observar('get', () =>
+      this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key })),
     );
     if (!Body)
       throw new InternalServerErrorException(
@@ -80,9 +100,21 @@ export class S3Service {
   }
 
   async remove(key: string): Promise<void> {
-    await this.client.send(
-      new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
+    await this.observar('delete', () =>
+      this.client.send(
+        new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
+      ),
     );
+  }
+
+  /**
+   * Sondeo liviano (D-O6): `HeadBucket` con plazo corto. Lanza si el bucket no
+   * responde; quien lo corre decide cómo contarlo.
+   */
+  async probe(plazoMs = 5000): Promise<void> {
+    await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }), {
+      abortSignal: AbortSignal.timeout(plazoMs),
+    });
   }
 
   async getSignedDownload(
@@ -118,9 +150,14 @@ export class S3Service {
     let expiresAt = new Date(Date.now() + expiresIn * 1000);
     // Con credenciales temporales (rol IAM) la URL deja de servir cuando vence
     // la sesión, aunque el TTL sea mayor: `expiresAt` toma el menor de los dos.
-    const { expiration } = await this.client.config.credentials();
+    const { expiration, url } = await this.observar('sign', async () => {
+      const credenciales = await this.client.config.credentials();
+      return {
+        expiration: credenciales.expiration,
+        url: await getSignedUrl(this.client, command, { expiresIn }),
+      };
+    });
     if (expiration && expiration < expiresAt) expiresAt = expiration;
-    const url = await getSignedUrl(this.client, command, { expiresIn });
     const soporte = auditContext.getStore()?.soporte;
     if (soporte) soporte.archivos = (soporte.archivos ?? 0) + 1;
     return { url, expiresAt };

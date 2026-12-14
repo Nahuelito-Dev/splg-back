@@ -37,6 +37,8 @@ export interface EjemploDeCorreccion {
 }
 
 export interface OpcionesDeLectura {
+  /** La empresa que pide la lectura: sólo para atribuir la llamada en el monitoreo de integraciones. */
+  distributorId?: string;
   /** Si el sistema ya sabe qué documento es (p. ej. el comprobante de una cuota). */
   tipoEsperado?: TipoDeDocumento;
   /** Lo que el sistema espera encontrar, para que el lector marque diferencias. */

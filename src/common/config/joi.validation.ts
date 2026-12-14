@@ -31,6 +31,10 @@ export const JoiValidationSchema = Joi.object({
     .default(48),
   // Días que se conserva el historial de corridas de los procesos automáticos (siempre queda la última de cada uno).
   PROCESS_RUN_RETENTION_DAYS: Joi.number().integer().min(1).default(30),
+  // Días que se conserva la telemetría de los servicios externos: llamadas por minuto, eventos, y los eventos de pagos de Mercado Pago (el plazo de un contracargo).
+  INTEGRATION_MINUTE_RETENTION_DAYS: Joi.number().integer().min(1).default(7),
+  INTEGRATION_EVENT_RETENTION_DAYS: Joi.number().integer().min(1).default(30),
+  PAYMENT_EVENT_RETENTION_DAYS: Joi.number().integer().min(1).default(180),
   // Correos: cuántos se mandan por segundo (el tope depende del plan del proveedor).
   EMAIL_SEND_RATE_PER_SECOND: Joi.number().min(0.1).max(10).default(2),
   // Alta guiada: minutos tras los que un intento sin terminar se da por abandonado y se limpia su cuenta.
